@@ -6,7 +6,7 @@
     <title>Locus — локальный векторный редактор для десктопа</title>
     <meta
       name="description"
-      content="Locus — быстрый и лёгкий векторный редактор для Linux и Windows со светлой бумажной темой, булевыми операциями, живыми эффектами и ИИ-ассистентом."
+      content="Locus — быстрый и лёгкий векторный редактор для Linux и Windows: кривые Безье, булевы операции, полиграфия (CMYK, вылеты, печатный PDF), автономный Preflight и учебный практикум."
     />
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
     <link rel="stylesheet" href="styles.css" />
@@ -17,7 +17,7 @@
         <a class="brand" href="#top">
           <img src="assets/icon.svg" alt="Locus" width="28" height="28" />
           <span class="brand-name">Locus</span>
-          <span class="badge">v1.1.0</span>
+          <span class="badge">v2.0.0</span>
         </a>
 
         <nav class="nav" aria-label="Основная навигация">
@@ -49,19 +49,19 @@
             </div>
             <h1>Векторная графика на тёплой бумаге, без облака и подписок</h1>
             <p class="lead">
-              Locus — лёгкий десктопный редактор для иллюстраций, иконок и макетов.
-              Кривые Безье, булевы операции, живые эффекты в инспекторе, экспорт в
-              <code>.svg</code>, <code>.ai</code>, <code>.psd</code> и ИИ-помощник,
-              который откатывается одним <code>Ctrl+Z</code>.
+              Locus — лёгкий десктопный редактор для иллюстраций, макетов и печати.
+              Кривые Безье, булевы операции, вылеты и <code>CMYK</code>, печатный PDF с
+              метками реза, автономный Preflight, практикум <code>.locus-task</code> и
+              опциональный ИИ-помощник с откатом одним <code>Ctrl+Z</code>.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#download">Скачать Locus v1.1.0</a>
+              <a class="btn btn-primary" href="#download">Скачать Locus v2.0.0</a>
               <a class="btn btn-secondary" href="#demo">Попробовать на холсте</a>
             </div>
             <ul class="hero-meta">
               <li>Лицензия MIT</li>
               <li>Tauri v2 + Rust + Paper.js</li>
-              <li>Без телеметрии и аккаунтов</li>
+              <li>Офлайн · без телеметрии и аккаунтов</li>
             </ul>
           </div>
 
@@ -259,40 +259,71 @@
               <span class="feature-key mono">B · Trace</span>
               <h3>Умные примитивы и векторизация</h3>
               <p>
-                Эллипс, скруглённый прямоугольник, многоугольник, звезда и капсула с живыми
-                параметрами. Встроенная трассировка растра (<code>Image Trace</code>) в Ч/Б и
+                Эллипс, прямоугольник, многоугольник, звезда, капсула и клякса с живыми
+                параметрами. Трассировка растра (<code>Image Trace</code>) в Ч/Б и
                 цветном режиме.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">Warp · 3D</span>
-              <h3>Живые эффекты в инспекторе</h3>
+              <h3>Живые эффекты и 4 темы</h3>
               <p>
                 Редактирование без модальных окон: <code>Warp</code>, <code>ZigZag</code>,
                 <code>Roughen</code>, <code>Round Corners</code>, 3D-поворот и экструзия,
-                размытие по Гауссу, тень, свечение и разбор оформления (<code>Expand</code>).
+                размытие, тень, свечение и разбор оформления (<code>Expand</code>).
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">T · Font</span>
-              <h3>Текст, кириллица и свои шрифты</h3>
+              <h3>Текст, честный курсив и шрифты</h3>
               <p>
-                6 встроенных семейств (<code>Inter</code>, <code>Manrope</code>,
-                <code>Golos Text</code>, <code>Playfair Display</code>,
-                <code>JetBrains Mono</code>, <code>Unbounded</code>), импорт
-                <code>.ttf/.otf/.woff2</code> в проект, текст по контуру и перевод в кривые.
+                6 встроенных кириллических семейств с настоящим курсивом
+                (<code>Italic</code> / <code>BoldItalic</code>), импорт
+                <code>.ttf/.otf/.woff2</code>, многострочные блоки, текст по контуру и
+                перевод в кривые.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">CMYK · PDF</span>
+              <h3>Полиграфия и печатный PDF</h3>
+              <p>
+                Единицы <code>px / mm / cm</code>, пресеты (визитка <code>90×50</code>,
+                евробуклет, <code>A5–A3</code>), вылеты, охранная зона, модульная сетка,
+                глобальные свотчи, <code>DeviceCMYK</code> и PDF с <code>TrimBox</code> и
+                метками реза.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">Preflight</span>
+              <h3>Автономный Preflight</h3>
+              <p>
+                Проверка макета без ИИ и сети: контраст, мелкий кегль, выход за
+                артборд, эффективный DPI растра, вылеты, охранная зона, составной чёрный
+                (<code>TIL</code>) и предупреждения об RGB-растре.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">.locus-task</span>
+              <h3>Практикум и классный режим</h3>
+              <p>
+                Учебные задания со встроенным брифом, живым чек-листом, автопроверкой
+                требований и сдачей одним ZIP (исходник, PDF, PNG и HTML-отчёт).
+                <code>classroom.json</code> скрывает ИИ на занятиях.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">Ctrl+K</span>
-              <h3>ИИ-ассистент и Preflight</h3>
+              <h3>Опциональный ИИ-ассистент</h3>
               <p>
-                Управление сценой через Tool Calling, перекраска по палитре референса и
-                проверка макета (контраст, кегль под <code>300 dpi</code>, выход за артборд).
-                Gemini, Anthropic, Ollama и OpenAI-совместимые API; откат одним <code>Ctrl+Z</code>.
+                Управление сценой через Tool Calling, вложения изображений и перекраска по
+                палитре референса. Gemini, Anthropic, Ollama и OpenAI-совместимые API;
+                откат одним <code>Ctrl+Z</code>.
               </p>
             </article>
 
@@ -302,7 +333,7 @@
               <p>
                 Импорт редактируемых <code>.svg</code> (включая Drag &amp; Drop), хранение в
                 <code>.locus</code> (ZIP со шрифтами и ресурсами), экспорт в <code>.svg</code>,
-                векторный <code>.ai</code> (PDF), многослойный <code>.psd</code>, <code>.png/.jpg</code>.
+                векторный <code>.ai</code>, многослойный <code>.psd</code>, <code>.png/.jpg</code>.
               </p>
             </article>
           </div>
@@ -346,7 +377,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Скачать Locus v1.1.0</h2>
+              <h2>Скачать Locus v2.0.0</h2>
               <p>Готовые сборки для Linux и Windows публикуются на GitHub Releases.</p>
             </div>
             <div class="os-tabs" role="tablist" aria-label="Выбор операционной системы">
@@ -413,6 +444,16 @@
               <strong>Windows Installer</strong>
               <p>Стандартный MSI-пакет для системного развёртывания.</p>
             </a>
+            <a
+              class="download-card"
+              href="https://github.com/qualbyyy/locus/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="mono">.zip (Portable)</span>
+              <strong>Portable для Windows</strong>
+              <p>Запуск без установки и прав администратора, подходит для компьютерных классов.</p>
+            </a>
           </div>
 
           <div class="source-box">
@@ -436,7 +477,7 @@
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="assets/icon.svg" alt="" width="20" height="20" />
-          <span>Locus v1.1.0 · MIT License © qualbyy</span>
+          <span>Locus v2.0.0 · MIT License © qualbyy</span>
         </div>
         <div class="footer-links">
           <a href="https://github.com/qualbyyy/locus" target="_blank" rel="noopener noreferrer">GitHub</a>
