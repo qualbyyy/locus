@@ -575,7 +575,7 @@ export function Toolbar({
               left: popoverCoords ? `${popoverCoords.left}px` : '-9999px',
               top: popoverCoords ? `${popoverCoords.top}px` : '-9999px',
             }}
-            className="animate-fade-in fixed z-[80] min-w-[228px] max-w-[264px] rounded-md border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink shadow-xl"
+            className="fixed z-[80] min-w-[228px] max-w-[264px] rounded-md border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink"
           >
             {drawerOpen ? (
               <div className="flex flex-col gap-2">

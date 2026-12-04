@@ -1,15 +1,19 @@
+import { useEffect, useState } from 'react';
 import {
   AlignCenter,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   CaseLower,
   CaseSensitive,
   CaseUpper,
+  Italic,
   Rows3,
   Spline,
   Type,
 } from 'lucide-react';
 import type { TextCaseMode, TextSplitMode } from '../../core/commands';
+import { hasItalicFont, subscribeFonts } from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
 import { Checkbox, Select, Slider } from '../controls';
@@ -63,6 +67,7 @@ const ALIGN_BUTTONS: Array<{
   { id: 'left', Icon: AlignLeft, label: 'По левому' },
   { id: 'center', Icon: AlignCenter, label: 'По центру' },
   { id: 'right', Icon: AlignRight, label: 'По правому' },
+  { id: 'justify', Icon: AlignJustify, label: 'По ширине' },
 ];
 
 export function InspectorText({
@@ -79,6 +84,9 @@ export function InspectorText({
   onApplyTextPathArc,
   onUploadFont,
 }: InspectorTextProps) {
+  const [, setFontsTick] = useState(0);
+  useEffect(() => subscribeFonts(() => setFontsTick((t) => t + 1)), []);
+
   const hostPathMeta = layer.pathId
     ? availablePaths.find((p) => p.id === layer.pathId)
     : undefined;
@@ -87,6 +95,8 @@ export function InspectorText({
   const canSplitLines = !layer.pathId && (layer.content || '').split('\n').filter((l) => l.trim().length > 0).length >= 2;
   const canSplitChars = Array.from(layer.content || '').filter((c) => c.trim().length > 0).length >= 2;
   const textStroke = layer.stroke ?? null;
+  const italicAvailable = hasItalicFont(layer.fontFamily);
+  const isItalic = italicAvailable && layer.fontStyle === 'italic';
 
   return (
     <div
@@ -115,7 +125,14 @@ export function InspectorText({
         <span className="text-[11px] text-paper-muted">Шрифт</span>
         <FontFamilySelect
           value={layer.fontFamily}
-          onChange={(fontFamily) => onUpdateLayers([layer.id], { fontFamily })}
+          onChange={(fontFamily) =>
+            onUpdateLayers([layer.id], {
+              fontFamily,
+              ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily)
+                ? { fontStyle: 'normal' }
+                : {}),
+            })
+          }
           onUploadFont={onUploadFont}
         />
       </div>
@@ -133,6 +150,31 @@ export function InspectorText({
             label="Bold 700"
             onClick={() => onUpdateLayers([layer.id], { fontWeight: 700 })}
           />
+          <button
+            type="button"
+            aria-label="Курсив"
+            aria-pressed={isItalic}
+            disabled={!italicAvailable}
+            title={
+              italicAvailable
+                ? 'Курсив (Italic)'
+                : 'У этого шрифта нет курсивного начертания (выберите Inter, Playfair Display, JetBrains Mono или загрузите Italic .ttf)'
+            }
+            onClick={() =>
+              onUpdateLayers([layer.id], {
+                fontStyle: isItalic ? 'normal' : 'italic',
+              })
+            }
+            className={`flex h-6 w-8 shrink-0 items-center justify-center rounded border transition-colors ${
+              !italicAvailable
+                ? 'cursor-not-allowed border-paper-border bg-paper-bg text-paper-muted opacity-45'
+                : isItalic
+                  ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
+                  : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+            }`}
+          >
+            <Italic className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
         </div>
       </div>
 
@@ -167,7 +209,24 @@ export function InspectorText({
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-paper-muted">Регистр</span>
+        <span className="text-[11px] text-paper-muted">Регистр (без изменения исходного текста)</span>
+        <div className="flex gap-1">
+          <SegmentedButton
+            active={(layer.textTransform ?? 'none') === 'none'}
+            label="Как есть"
+            onClick={() => onUpdateLayers([layer.id], { textTransform: 'none' })}
+          />
+          <SegmentedButton
+            active={layer.textTransform === 'uppercase'}
+            label="ПРОПИСНЫЕ"
+            onClick={() => onUpdateLayers([layer.id], { textTransform: 'uppercase' })}
+          />
+          <SegmentedButton
+            active={layer.textTransform === 'lowercase'}
+            label="строчные"
+            onClick={() => onUpdateLayers([layer.id], { textTransform: 'lowercase' })}
+          />
+        </div>
         <div className="grid grid-cols-3 gap-1">
           <button
             type="button"
@@ -198,6 +257,40 @@ export function InspectorText({
           </button>
         </div>
       </div>
+
+      {!layer.pathId && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-paper-muted">Формат текстового блока</span>
+          <div className="flex gap-1">
+            <SegmentedButton
+              active={!layer.boxWidth}
+              label="Точечный"
+              onClick={() => onUpdateLayers([layer.id], { boxWidth: undefined })}
+            />
+            <SegmentedButton
+              active={Boolean(layer.boxWidth && layer.boxWidth > 0)}
+              label="Текстовый блок"
+              onClick={() =>
+                onUpdateLayers([layer.id], {
+                  boxWidth: layer.boxWidth && layer.boxWidth > 0 ? layer.boxWidth : 280,
+                })
+              }
+            />
+          </div>
+          {layer.boxWidth && layer.boxWidth > 0 ? (
+            <NumberField
+              label="Ширина блока (px)"
+              value={layer.boxWidth}
+              min={24}
+              max={10000}
+              onCommit={(boxWidth) => onUpdateLayers([layer.id], { boxWidth })}
+            />
+          ) : null}
+          <span className="text-[10px] text-paper-muted">
+            Автоперенос строк внутри заданной ширины (тяните боковой маркер на холсте)
+          </span>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Выравнивание</span>

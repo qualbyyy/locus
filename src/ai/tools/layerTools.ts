@@ -72,7 +72,7 @@ interface LayerPatch {
   fontWeight?: 400 | 700;
   lineHeight?: number;
   letterSpacing?: number;
-  align?: 'left' | 'center' | 'right';
+  align?: 'left' | 'center' | 'right' | 'justify';
 }
 
 function parseLayerPatch(raw: unknown): LayerPatch {
@@ -143,7 +143,7 @@ function parseLayerPatch(raw: unknown): LayerPatch {
     patch.letterSpacing = readNumberValue(obj.letterSpacing, 'patch.letterSpacing', -20, 200);
   }
   if (obj.align !== undefined) {
-    patch.align = requiredEnum(obj, 'align', ['left', 'center', 'right'] as const);
+    patch.align = requiredEnum(obj, 'align', ['left', 'center', 'right', 'justify'] as const);
   }
 
   return patch;
@@ -538,7 +538,7 @@ export const LAYER_TOOLS: ToolSpec[] = [
               fontWeight: { type: 'integer', description: 'Жирность: 400 или 700' },
               lineHeight: { type: 'number' },
               letterSpacing: { type: 'number' },
-              align: { type: 'string', enum: ['left', 'center', 'right'] },
+              align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
             },
           },
         },

@@ -375,7 +375,7 @@ export function InspectorEffects({
               <span>Добавить</span>
             </button>
             {menuOpen && hasAvailableItems && (
-              <div className="absolute right-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1 shadow-lg">
+              <div className="absolute right-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
                 {availableCategories.map((category, idx) => (
                   <div
                     key={category.title}

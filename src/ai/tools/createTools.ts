@@ -150,7 +150,7 @@ function createText(args: Record<string, unknown>): Record<string, unknown> {
     fontWeight: optionalFontWeight(args, 'fontWeight'),
     lineHeight: optionalNumber(args, 'lineHeight', 0.6, 4, 1.2),
     letterSpacing: optionalNumber(args, 'letterSpacing', -20, 200, 0),
-    align: optionalEnum(args, 'align', ['left', 'center', 'right'] as const),
+    align: optionalEnum(args, 'align', ['left', 'center', 'right', 'justify'] as const),
     fill: (() => {
       const color = optionalColor(args, 'fill');
       return color === null ? undefined : color;
@@ -281,7 +281,7 @@ export const CREATE_TOOLS: ToolSpec[] = [
           fontWeight: { type: 'integer', description: 'Жирность: 400 или 700' },
           lineHeight: { type: 'number', description: 'Межстрочный интервал, 0.6..4' },
           letterSpacing: { type: 'number', description: 'Трекинг, px' },
-          align: { type: 'string', enum: ['left', 'center', 'right'] },
+          align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
           fill: { type: 'string', description: 'Цвет текста hex #rrggbb' },
           rotation: { type: 'number', description: 'Поворот в градусах' },
           opacity: { type: 'number', description: 'Прозрачность, 0..1' },

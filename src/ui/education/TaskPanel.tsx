@@ -1,0 +1,260 @@
+import { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Circle,
+  ClipboardCheck,
+  Download,
+  PanelLeftClose,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { documentFileBaseName } from '../../core/documentFile';
+import type { Scene } from '../../core/types';
+import { buildTaskSubmissionZip, evaluateTask } from '../../education/taskEvaluator';
+import { useTaskStore } from '../../education/taskStore';
+import { saveFileBytes } from '../../platform/io';
+
+interface TaskPanelProps {
+  scene: Scene;
+  onRunPreflight: () => void;
+  onOpenDocSetup: () => void;
+  onNotice: (message: string) => void;
+}
+
+export function TaskPanel({
+  scene,
+  onRunPreflight,
+  onOpenDocSetup,
+  onNotice,
+}: TaskPanelProps) {
+  const activeTask = useTaskStore((s) => s.activeTask);
+  const isPanelOpen = useTaskStore((s) => s.isPanelOpen);
+  const manualCheckedIds = useTaskStore((s) => s.manualCheckedIds);
+  const studentName = useTaskStore((s) => s.studentName);
+  const studentGroup = useTaskStore((s) => s.studentGroup);
+  const setPanelOpen = useTaskStore((s) => s.setPanelOpen);
+  const closeTask = useTaskStore((s) => s.closeTask);
+  const toggleManualCriterion = useTaskStore((s) => s.toggleManualCriterion);
+  const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
+
+  const [isExporting, setIsExporting] = useState(false);
+
+  const manualSet = useMemo(() => new Set(manualCheckedIds), [manualCheckedIds]);
+
+  const summary = useMemo(() => {
+    if (!activeTask) return null;
+    return evaluateTask(activeTask, scene, manualSet);
+  }, [activeTask, manualSet, scene]);
+
+  if (!activeTask || !isPanelOpen || !summary) return null;
+
+  const progressPct =
+    summary.totalCount > 0
+      ? Math.round((summary.passedCount / summary.totalCount) * 100)
+      : 0;
+
+  const handleSubmit = async () => {
+    const trimmedName = studentName.trim();
+    const trimmedGroup = studentGroup.trim();
+    if (!trimmedName) {
+      onNotice('Укажите ФИО студента перед сдачей работы');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const zipBytes = await buildTaskSubmissionZip(
+        activeTask,
+        scene,
+        { name: trimmedName, group: trimmedGroup || 'Без группы' },
+        manualSet
+      );
+      const base = documentFileBaseName(activeTask.title);
+      const who = documentFileBaseName(trimmedName);
+      const target = await saveFileBytes(zipBytes, {
+        defaultName: `${base}_${who}.zip`,
+        filters: [{ name: 'Архив сдачи работы', extensions: ['zip'] }],
+      });
+      if (target !== null) {
+        onNotice(`Работа упакована: ${target}`);
+      }
+    } catch (err) {
+      onNotice(
+        err instanceof Error ? err.message : 'Не удалось собрать архив работы'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  return (
+    <aside className="animate-slide-in-left flex w-[296px] shrink-0 flex-col border-r border-paper-border bg-paper-panel text-paper-ink">
+      <div className="flex items-start justify-between gap-2 border-b border-paper-border px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-paper-accent">
+            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">{activeTask.course || 'Практикум'}</span>
+          </div>
+          <h2 className="mt-0.5 text-[13px] font-semibold leading-snug text-paper-ink">
+            {activeTask.title}
+          </h2>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setPanelOpen(false)}
+            title="Свернуть панель задания"
+            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={closeTask}
+            title="Закрыть задание"
+            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 space-y-3.5 overflow-y-auto px-3 py-3">
+        <div className="rounded border border-paper-border bg-paper-bg p-2.5 text-[12px] leading-relaxed text-paper-ink">
+          {activeTask.brief}
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+            <span className="font-medium text-paper-muted">Критерии оценки</span>
+            <span
+              className={`font-semibold ${
+                summary.allPassed ? 'text-emerald-600' : 'text-paper-ink'
+              }`}
+            >
+              {summary.passedCount} / {summary.totalCount}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-border">
+            <div
+              className={`h-full transition-all ${
+                summary.allPassed ? 'bg-emerald-500' : 'bg-paper-accent'
+              }`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          <ul className="mt-2.5 space-y-1.5">
+            {summary.results.map(({ criterion, passed, detail }) => {
+              const isManual = criterion.kind === 'custom_checklist';
+              const content = (
+                <div className="flex items-start gap-2 text-left">
+                  {passed ? (
+                    <CheckCircle2
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"
+                      strokeWidth={2}
+                    />
+                  ) : (
+                    <Circle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-muted"
+                      strokeWidth={1.75}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`text-[12px] font-medium leading-snug ${
+                        passed ? 'text-paper-ink' : 'text-paper-ink'
+                      }`}
+                    >
+                      {criterion.title}
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-paper-muted">
+                      {detail}
+                    </div>
+                  </div>
+                </div>
+              );
+
+              return (
+                <li
+                  key={criterion.id}
+                  className={`rounded border px-2 py-1.5 ${
+                    passed
+                      ? 'border-emerald-500/35 bg-emerald-500/5'
+                      : 'border-paper-border bg-paper-bg'
+                  }`}
+                >
+                  {isManual ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleManualCriterion(criterion.id)}
+                      className="w-full cursor-pointer text-left"
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    content
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={onRunPreflight}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            Проверка к печати
+          </button>
+          <button
+            type="button"
+            onClick={onOpenDocSetup}
+            className="flex items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
+            title="Параметры листа, DPI и вылетов"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+            Лист
+          </button>
+        </div>
+
+        <div className="space-y-2 border-t border-paper-border pt-3">
+          <div className="text-[11px] font-medium text-paper-muted">
+            Сдача работы преподавателю (.zip)
+          </div>
+          <input
+            type="text"
+            value={studentName}
+            onChange={(e) => setStudentInfo({ name: e.target.value })}
+            placeholder="ФИО студента"
+            className="h-7 w-full rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+          />
+          <input
+            type="text"
+            value={studentGroup}
+            onChange={(e) => setStudentInfo({ group: e.target.value })}
+            placeholder="Группа (например, Д-21)"
+            className="h-7 w-full rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+          />
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={() => void handleSubmit()}
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {isExporting ? 'Упаковка работы…' : 'Сдать работу (.zip)'}
+          </button>
+          <p className="text-[10px] leading-snug text-paper-muted">
+            Внутри архива: макет .locus, печатный PDF, превью PNG и HTML-отчёт по критериям.
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}

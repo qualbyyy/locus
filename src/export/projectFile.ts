@@ -17,7 +17,7 @@ import {
 } from '../core/fonts';
 import { flattenLayers } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
-import type { Artboard, Layer, Scene } from '../core/types';
+import type { Artboard, FontStyle, Layer, Scene } from '../core/types';
 
 export const LOCUS_SCENE_ENTRY = 'scene.json';
 export const LOCUS_ASSET_DIR = 'assets';
@@ -34,6 +34,7 @@ interface StoredFontManifestEntry {
   family: string;
   fileName: string;
   weight: 400 | 700;
+  style?: FontStyle;
   mimeType: string;
   entryName: string;
 }
@@ -87,12 +88,33 @@ function sanitizeScene(scene: Scene): Scene {
     height: scene.height,
     dpi: scene.dpi,
     background: scene.background,
+    ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
+    ...(scene.print !== undefined ? { print: scene.print } : {}),
+    ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
     ...(scene.artboards && scene.artboards.length > 0
       ? { artboards: scene.artboards }
       : {}),
     ...(scene.guides && scene.guides.length > 0 ? { guides: scene.guides } : {}),
     layers: scene.layers,
   };
+}
+
+function isValidLayoutGrid(grid: unknown): boolean {
+  if (!grid || typeof grid !== 'object') return false;
+  const g = grid as Record<string, unknown>;
+  return (
+    typeof g.enabled === 'boolean' &&
+    isFiniteNum(g.columns) &&
+    g.columns >= 1 &&
+    g.columns <= 24 &&
+    isFiniteNum(g.gutter) &&
+    g.gutter >= 0 &&
+    isFiniteNum(g.marginX) &&
+    g.marginX >= 0 &&
+    isFiniteNum(g.marginY) &&
+    g.marginY >= 0 &&
+    typeof g.color === 'string'
+  );
 }
 
 function isValidArtboard(ab: unknown): ab is Artboard {
@@ -112,7 +134,8 @@ function isValidArtboard(ab: unknown): ab is Artboard {
     typeof a.height === 'number' &&
     Number.isFinite(a.height) &&
     a.height > 0 &&
-    typeof a.background === 'string'
+    typeof a.background === 'string' &&
+    (a.layoutGrid === undefined || isValidLayoutGrid(a.layoutGrid))
   );
 }
 
@@ -185,7 +208,7 @@ function isValidLayerNode(value: unknown, depth: number): value is Layer {
   }
 }
 
-function isValidScene(value: unknown): value is Scene {
+export function isValidScene(value: unknown): value is Scene {
   if (!value || typeof value !== 'object') return false;
   const s = value as Partial<Scene>;
   if (
@@ -228,6 +251,45 @@ function isValidScene(value: unknown): value is Scene {
   ) {
     return false;
   }
+  if (
+    s.unit !== undefined &&
+    s.unit !== 'px' &&
+    s.unit !== 'mm' &&
+    s.unit !== 'cm'
+  ) {
+    return false;
+  }
+  if (s.print !== undefined) {
+    if (!s.print || typeof s.print !== 'object') return false;
+    const p = s.print as Partial<NonNullable<Scene['print']>>;
+    if (
+      !isFiniteNum(p.bleedMm) ||
+      p.bleedMm < 0 ||
+      !isFiniteNum(p.safeMarginMm) ||
+      p.safeMarginMm < 0 ||
+      (p.colorMode !== 'rgb' && p.colorMode !== 'cmyk')
+    ) {
+      return false;
+    }
+  }
+  if (s.swatches !== undefined) {
+    if (
+      !Array.isArray(s.swatches) ||
+      !s.swatches.every((sw) => {
+        if (!sw || typeof sw !== 'object') return false;
+        const item = sw as unknown as Record<string, unknown>;
+        return (
+          typeof item.id === 'string' &&
+          item.id.length > 0 &&
+          typeof item.name === 'string' &&
+          typeof item.color === 'string' &&
+          typeof item.global === 'boolean'
+        );
+      })
+    ) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -257,6 +319,7 @@ export async function buildLocusArchive(scene: Scene): Promise<Uint8Array> {
         family: font.family,
         fileName: font.fileName,
         weight: font.weight,
+        style: font.style ?? 'normal',
         mimeType: font.mimeType,
         entryName,
       };
@@ -276,6 +339,7 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     family: string;
     fileName: string;
     weight: 400 | 700;
+    style?: FontStyle;
     mimeType: string;
     bytes: Uint8Array;
   }>;
@@ -342,6 +406,7 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     family: string;
     fileName: string;
     weight: 400 | 700;
+    style?: FontStyle;
     mimeType: string;
     bytes: Uint8Array;
   }> = [];
@@ -374,6 +439,12 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
             family: meta.family,
             fileName: typeof meta.fileName === 'string' ? meta.fileName : `${meta.family}.ttf`,
             weight: meta.weight === 700 ? 700 : 400,
+            style:
+              meta.style === 'italic'
+                ? 'italic'
+                : meta.style === 'normal'
+                  ? 'normal'
+                  : undefined,
             mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : 'font/ttf',
             bytes: await readBoundedBytes(fontFile),
           });
@@ -428,6 +499,7 @@ export async function openLocusFromBytes(bytes: Uint8Array): Promise<Scene> {
           family: font.family,
           fileName: font.fileName,
           weight: font.weight,
+          style: font.style,
           bytes: font.bytes,
         })
       );

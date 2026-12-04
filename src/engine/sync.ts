@@ -1,4 +1,5 @@
 import { getAsset, getAssetImageElement } from '../core/assets';
+import { resolveEffectiveFontStyle } from '../core/fonts';
 import { findLayerPath } from '../core/layerTree';
 import {
   IDENTITY_MATRIX,
@@ -38,6 +39,7 @@ import {
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from './textOnPath';
+import { layoutTextLayer } from './textLayout';
 
 export function applyLayerMatrixToItem(
   scope: paper.PaperScope,
@@ -256,9 +258,10 @@ function appendTextPointPair(
       fontFamily: layer.fontFamily,
       fontWeight: layer.fontWeight === 700 ? 'bold' : 'normal',
       fontSize: layer.fontSize,
-      justification: opts.justification,
+      justification: opts.justification === 'justify' ? 'left' : opts.justification,
       applyMatrix: false,
     });
+    item.fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
     if (opts.tracking && Math.abs(opts.tracking) > 1e-4) {
       item.tracking = opts.tracking;
     }
@@ -360,35 +363,43 @@ export function buildTextLayerItem(
     return group;
   }
 
-  const lines = (layer.content || '').split('\n');
-  const step = layer.fontSize * layer.lineHeight;
+  const layout = layoutTextLayer(layer);
   const localBox = computeLayerLocalBBox(layer);
   const tracking =
     Math.abs(layer.letterSpacing ?? 0) > 1e-4
       ? ((layer.letterSpacing ?? 0) / Math.max(1, layer.fontSize)) * 1000
       : 0;
+  const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
 
   const strokePass: paper.PointText[] = [];
   const fillPass: paper.PointText[] = [];
-  lines.forEach((line, index) => {
-    const baselineY = layer.fontSize * 0.85 + index * step;
-    const tempGroup = new scope.Group({ applyMatrix: false });
-    appendTextPointPair(scope, tempGroup, layer, line, {
-      point: new scope.Point(0, baselineY),
-      justification: layer.align,
-      localBox,
-      tracking,
-    });
-    for (const child of tempGroup.removeChildren()) {
-      if (child instanceof scope.PointText) {
-        if (child.data?.textPass === 'stroke') {
-          strokePass.push(child);
-        } else {
-          fillPass.push(child);
+  layout.lines.forEach((line) => {
+    const itemsToDraw: Array<{ text: string; x: number; just: TextLayer['align'] }> =
+      line.justified
+        ? line.words.map((w) => ({ text: w.text, x: w.x, just: 'left' }))
+        : hasBox || layer.align === 'justify'
+          ? [{ text: line.text, x: line.x, just: 'left' }]
+          : [{ text: line.text, x: 0, just: layer.align }];
+
+    for (const part of itemsToDraw) {
+      const tempGroup = new scope.Group({ applyMatrix: false });
+      appendTextPointPair(scope, tempGroup, layer, part.text, {
+        point: new scope.Point(part.x, line.baselineY),
+        justification: part.just,
+        localBox,
+        tracking,
+      });
+      for (const child of tempGroup.removeChildren()) {
+        if (child instanceof scope.PointText) {
+          if (child.data?.textPass === 'stroke') {
+            strokePass.push(child);
+          } else {
+            fillPass.push(child);
+          }
         }
       }
+      tempGroup.remove();
     }
-    tempGroup.remove();
   });
 
   for (const item of strokePass) group.addChild(item);

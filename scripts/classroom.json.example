@@ -1,0 +1,6 @@
+{
+  "classroomMode": true,
+  "aiEnabled": false,
+  "portableDataDir": "./locus-data",
+  "courseLabel": "Учебный класс"
+}

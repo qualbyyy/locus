@@ -13,7 +13,15 @@ import { computeLayerBBoxWithMatrix } from '../core/math';
 import { isGradientPaint } from '../core/paint';
 import { useEditorStore } from '../core/store';
 import type { Layer, Paint, PathLayer, TextLayer } from '../core/types';
+import {
+  contrastRatio,
+  normalizeHexColor,
+  parseHexRgb,
+  relativeLuminance,
+} from '../core/colorCmyk';
 import { quantizeRgbaPixels } from '../engine/imageTrace';
+
+export { contrastRatio, normalizeHexColor, parseHexRgb, relativeLuminance };
 
 function collectVisibleLayerIds(
   layers: Layer[],
@@ -34,48 +42,6 @@ export interface ExtractedPaletteColor {
   rgb: [number, number, number];
   ratio: number;
   luminance: number;
-}
-
-export function normalizeHexColor(raw: string): string | null {
-  const s = raw.trim().toLowerCase();
-  if (/^#[0-9a-f]{6}$/.test(s)) return s;
-  if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
-  if (/^#[0-9a-f]{3}$/.test(s)) {
-    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
-  }
-  return null;
-}
-
-export function parseHexRgb(hex: string): [number, number, number] | null {
-  const norm = normalizeHexColor(hex);
-  if (!norm) return null;
-  const r = Number.parseInt(norm.slice(1, 3), 16);
-  const g = Number.parseInt(norm.slice(3, 5), 16);
-  const b = Number.parseInt(norm.slice(5, 7), 16);
-  return [r, g, b];
-}
-
-function srgbToLinear(channel8: number): number {
-  const c = channel8 / 255;
-  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-export function relativeLuminance(hex: string): number {
-  const rgb = parseHexRgb(hex);
-  if (!rgb) return 0;
-  return (
-    0.2126 * srgbToLinear(rgb[0]) +
-    0.7152 * srgbToLinear(rgb[1]) +
-    0.0722 * srgbToLinear(rgb[2])
-  );
-}
-
-export function contrastRatio(hexA: string, hexB: string): number {
-  const l1 = relativeLuminance(hexA);
-  const l2 = relativeLuminance(hexB);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 export function extractPaletteFromRgba(

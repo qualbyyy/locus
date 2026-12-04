@@ -1,3 +1,5 @@
+import type { CmykColor } from './colorCmyk';
+
 export type ToolType =
   | 'select'
   | 'node'
@@ -193,6 +195,10 @@ export type BuiltinFontFamily =
   | 'Unbounded';
 
 export type FontFamily = BuiltinFontFamily | (string & {});
+export type FontStyle = 'normal' | 'italic';
+
+export type TextAlign = 'left' | 'center' | 'right' | 'justify';
+export type TextTransform = 'none' | 'uppercase' | 'lowercase';
 
 export interface TextLayer extends BaseLayer {
   type: 'text';
@@ -200,11 +206,14 @@ export interface TextLayer extends BaseLayer {
   fontSize: number;
   fontFamily: FontFamily;
   fontWeight: 400 | 700;
+  fontStyle?: FontStyle;
   lineHeight: number;     // По умолчанию 1.2
   letterSpacing?: number; // px, по умолчанию 0
   fill: Paint;
   stroke?: StrokeStyle | null;
-  align: 'left' | 'center' | 'right';
+  align: TextAlign;
+  textTransform?: TextTransform;
+  boxWidth?: number;      // Если задано — автоперенос слов внутри ширины блока
   pathId?: string;
   pathOffset?: number;         // 0..100%
   pathFlip?: boolean;
@@ -226,6 +235,15 @@ export interface GroupLayer extends BaseLayer {
 
 export type Layer = PathLayer | TextLayer | ImageLayer | GroupLayer;
 
+export interface LayoutGrid {
+  enabled: boolean;
+  columns: number;    // 1..24
+  gutter: number;     // межколонник (px)
+  marginX: number;    // боковые поля (px)
+  marginY: number;    // верхнее/нижнее поля (px)
+  color: string;      // оттенок сетки
+}
+
 export interface Artboard {
   id: string;
   name: string;
@@ -234,12 +252,29 @@ export interface Artboard {
   width: number;
   height: number;
   background: string;
+  layoutGrid?: LayoutGrid;
 }
 
 export interface Guide {
   id: string;
   orientation: 'horizontal' | 'vertical';
   position: number;
+}
+
+export type DocumentUnit = 'px' | 'mm' | 'cm';
+
+export interface PrintSettings {
+  bleedMm: number;       // Вылеты под обрез (0, 2, 3, 5 мм)
+  safeMarginMm: number;  // Охранная зона от края реза (обычно 3–5 мм)
+  colorMode: 'rgb' | 'cmyk';
+}
+
+export interface ColorSwatch {
+  id: string;
+  name: string;        // «Фирменный синий», «Текст 100K»
+  color: string;       // уникальный '#rrggbb' среди глобальных свотчей
+  cmyk?: CmykColor;    // точные печатные каналы (используются в CMYK PDF)
+  global: boolean;     // при изменении обновляет все совпадения в сцене
 }
 
 export interface Scene {
@@ -249,6 +284,9 @@ export interface Scene {
   height: number;
   dpi: number;       // 72 по умолчанию, 300 для A4 Print
   background: string;
+  unit?: DocumentUnit;
+  print?: PrintSettings;
+  swatches?: ColorSwatch[];
   artboards?: Artboard[];
   guides?: Guide[];
   layers: Layer[];   // Порядок отрисовки: снизу вверх (0 = самый нижний слой)
@@ -260,6 +298,9 @@ export interface DocumentPreset {
   width: number;
   height: number;
   dpi: number;
+  unit?: DocumentUnit;
+  print?: PrintSettings;
+  category?: 'digital' | 'print';
 }
 
 export interface AssetEntry {
@@ -307,6 +348,7 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     width: 1080,
     height: 1080,
     dpi: 72,
+    category: 'digital',
   },
   {
     id: 'stories',
@@ -314,6 +356,7 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     width: 1080,
     height: 1920,
     dpi: 72,
+    category: 'digital',
   },
   {
     id: 'desktop',
@@ -321,6 +364,7 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     width: 1920,
     height: 1080,
     dpi: 72,
+    category: 'digital',
   },
   {
     id: 'a4',
@@ -328,11 +372,54 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     width: 2480,
     height: 3508,
     dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+  },
+  {
+    id: 'business_card_ru',
+    label: 'Визитка РФ (90×50 мм)',
+    width: 1063,
+    height: 591,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 2, safeMarginMm: 4, colorMode: 'cmyk' },
+  },
+  {
+    id: 'euro_flyer',
+    label: 'Евробуклет / Листовка (99×210 мм)',
+    width: 1169,
+    height: 2480,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+  },
+  {
+    id: 'a5_print',
+    label: 'Открытка / Флаер A5 (148×210 мм)',
+    width: 1748,
+    height: 2480,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+  },
+  {
+    id: 'a3_print',
+    label: 'Плакат / Афиша A3 (297×420 мм)',
+    width: 3508,
+    height: 4961,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
   },
 ];
 
 export function createDefaultScene(
-  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background'>>
+  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>>
 ): Scene {
   return {
     version: 1,
@@ -341,6 +428,8 @@ export function createDefaultScene(
     height: init?.height ?? 1080,
     dpi: init?.dpi ?? 72,
     background: init?.background ?? '#ffffff',
+    ...(init?.unit !== undefined ? { unit: init.unit } : {}),
+    ...(init?.print !== undefined ? { print: { ...init.print } } : {}),
     layers: [],
   };
 }

@@ -16,6 +16,7 @@ import {
 import { useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene, SelectedNodeRef, ToolType } from '../core/types';
+import { formatDimensions } from '../core/units';
 import { CanvasRulers } from '../ui/CanvasRulers';
 import { InlineTextEditor, useInlineTextEditing } from './canvas/InlineTextEditor';
 import { useCanvasPointerRouter } from './canvas/useCanvasPointerRouter';
@@ -205,7 +206,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         data-tour="canvas.root"
         onPointerMove={pointer.handleContainerPointerMove}
         onPointerLeave={pointer.handleContainerPointerLeave}
-        className={`relative flex-1 overflow-hidden bg-paper-canvas ${cursorClass}`}
+        className={`relative isolate flex-1 overflow-hidden bg-paper-canvas ${cursorClass}`}
         style={
           canvasBackdrop
             ? {
@@ -219,6 +220,8 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         <canvas ref={rigState.canvasRef} className="block h-full w-full outline-none" />
         {showRulers && (
           <CanvasRulers
+            unit={scene.unit ?? 'px'}
+            dpi={scene.dpi}
             viewToProject={viewport.rulerViewToProject}
             projectToView={viewport.rulerProjectToView}
             viewTick={viewport.viewTick}
@@ -241,7 +244,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
 
         {groupTrail.length > 0 && editingGroupId && (
           <div
-            className={`animate-rise absolute z-20 flex items-center gap-1 rounded border border-paper-border bg-paper-panel px-2 py-1 text-[11px] text-paper-ink shadow ${
+            className={`animate-rise absolute z-20 flex items-center gap-1 rounded border border-paper-border bg-paper-panel px-2 py-1 text-[11px] text-paper-ink ${
               showRulers
                 ? 'left-7 top-7 max-w-[calc(100%-40px)]'
                 : 'left-3 top-3 max-w-[calc(100%-24px)]'
@@ -306,10 +309,22 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
             </>
           )}
           <span>
-            {activeAb.width} × {activeAb.height} px
+            {formatDimensions(activeAb.width, activeAb.height, scene.unit ?? 'px', scene.dpi)}
           </span>
           <span className="text-paper-border">•</span>
           <span>{scene.dpi} DPI</span>
+          {scene.print && (
+            <>
+              <span className="text-paper-border">•</span>
+              <span>{scene.print.colorMode.toUpperCase()}</span>
+              {scene.print.bleedMm > 0 && (
+                <>
+                  <span className="text-paper-border">•</span>
+                  <span>вылеты {scene.print.bleedMm} мм</span>
+                </>
+              )}
+            </>
+          )}
           {showPerfStats && (
             <>
               <span className="text-paper-border">•</span>

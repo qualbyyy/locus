@@ -1,7 +1,7 @@
 import { extractArtboardScene, getActiveArtboard } from '../core/artboards';
 import { assetToDataUrl, bytesToDataUrl } from '../core/assets';
 import { extractSelectionScene } from './selectionScene';
-import { getProjectFontBytes } from '../core/fonts';
+import { getProjectFontBytes, resolveEffectiveFontStyle } from '../core/fonts';
 import { flattenLayers } from '../core/layerTree';
 import {
   clamp,
@@ -28,6 +28,7 @@ import {
   hasRasterEffects,
   resolveEffectivePathGeometry,
 } from '../engine/effects';
+import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
 import {
   buildOffsetPathSubPath,
   computeTextOnPathLocalBBox,
@@ -153,11 +154,16 @@ function buildTextPathDefs(
 function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
   const hostPath = resolveHostPathLayer(allSceneLayers, layer.pathId);
   const sid = safeSvgId(layer.id);
+  const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
+  const effectiveAnchor =
+    hasBox || layer.align === 'justify' ? 'start' : textAnchor(layer.align);
+  const fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
   const attrs: string[] = [
     `font-family="${escapeXml(layer.fontFamily)}"`,
     `font-weight="${layer.fontWeight}"`,
+    ...(fontStyle === 'italic' ? [`font-style="italic"`] : []),
     `font-size="${formatNumber(layer.fontSize)}"`,
-    `text-anchor="${textAnchor(layer.align)}"`,
+    `text-anchor="${effectiveAnchor}"`,
     `fill="${
       isGradientPaint(layer.fill)
         ? `url(#grad-fill-${sid})`
@@ -212,7 +218,7 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
   }
 
   if (hostPath) {
-    const singleLine = (layer.content || '').replace(/\r?\n/g, ' ');
+    const singleLine = applyTextTransform(layer.content || '', layer.textTransform).replace(/\r?\n/g, ' ');
     const basePct = clamp(layer.pathOffset ?? 0, 0, 100);
     const isClosed = Boolean(pickPrimaryHostSubPath(hostPath.subpaths)?.closed);
     const startOffset =
@@ -226,16 +232,24 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
     return `<text ${attrs.join(' ')}><textPath href="#textpath-${sid}" startOffset="${formatNumber(startOffset)}%">${escapeXml(singleLine)}</textPath></text>`;
   }
 
-  const lines = (layer.content || '').split('\n');
-  if (lines.length === 1) {
-    return `<text ${attrs.join(' ')} x="0" y="${formatNumber(textBaselineY(layer, 0))}">${escapeXml(lines[0])}</text>`;
+  const layout = layoutTextLayer(layer);
+  if (!hasBox && layout.lines.length === 1 && !layout.lines[0].justified) {
+    return `<text ${attrs.join(' ')} x="0" y="${formatNumber(layout.lines[0].baselineY)}">${escapeXml(layout.lines[0].text)}</text>`;
   }
 
-  const spans = lines
-    .map(
-      (line, i) =>
-        `<tspan x="0" y="${formatNumber(textBaselineY(layer, i))}">${escapeXml(line)}</tspan>`
-    )
+  const spans = layout.lines
+    .map((line) => {
+      if (line.justified) {
+        return line.words
+          .map(
+            (w) =>
+              `<tspan x="${formatNumber(w.x)}" y="${formatNumber(line.baselineY)}">${escapeXml(w.text)}</tspan>`
+          )
+          .join('');
+      }
+      const xPos = hasBox || layer.align === 'justify' ? line.x : 0;
+      return `<tspan x="${formatNumber(xPos)}" y="${formatNumber(line.baselineY)}">${escapeXml(line.text)}</tspan>`;
+    })
     .join('');
   return `<text ${attrs.join(' ')}>${spans}</text>`;
 }
@@ -560,9 +574,11 @@ function buildCustomFontStyleDefs(visibleLayers: Layer[]): string {
   const seen = new Set<string>();
   for (const layer of visibleLayers) {
     if (layer.type !== 'text') continue;
-    const entry = getProjectFontBytes(layer.fontFamily, layer.fontWeight);
+    const fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
+    const entry = getProjectFontBytes(layer.fontFamily, layer.fontWeight, fontStyle);
     if (!entry) continue;
-    const key = `${entry.family.toLowerCase()}:${entry.weight}`;
+    const entryStyle = entry.style ?? 'normal';
+    const key = `${entry.family.toLowerCase()}:${entry.weight}:${entryStyle}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const safeMime = /^font\/(woff2|woff|ttf|otf)$/i.test(entry.mimeType)
@@ -574,7 +590,7 @@ function buildCustomFontStyleDefs(visibleLayers: Layer[]): string {
     }
     const escapedFamily = escapeCssString(entry.family);
     rules.push(
-      `@font-face{font-family:'${escapedFamily}';font-weight:${entry.weight};src:url('${dataUrl}');}`
+      `@font-face{font-family:'${escapedFamily}';font-weight:${entry.weight};font-style:${entryStyle};src:url('${dataUrl}');}`
     );
   }
   return rules.length > 0 ? `<style>${rules.join('')}</style>` : '';

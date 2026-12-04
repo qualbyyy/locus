@@ -58,11 +58,12 @@ export function applyDraftToPaper(
       applyPathStyleToPaperItem(ctx.scope, item, merged as PathLayer);
     } else if (
       merged.type === 'text' &&
-      merged.pathId &&
-      ('pathOffset' in patch ||
-        'pathBaselineOffset' in patch ||
-        'align' in patch ||
-        'pathFlip' in patch)
+      ('boxWidth' in patch ||
+        (merged.pathId &&
+          ('pathOffset' in patch ||
+            'pathBaselineOffset' in patch ||
+            'align' in patch ||
+            'pathFlip' in patch)))
     ) {
       rebuildTextLayerItemInPlace(ctx, merged as TextLayer, layers);
     } else if (

@@ -248,8 +248,22 @@ export async function writeAppConfigBytes(
   MEMORY_BYTES_FALLBACK.set(relPath, data);
 }
 
+interface PortableReadResult {
+  active: boolean;
+  content: string | null;
+}
+
 export async function readAppConfigText(relPath: string): Promise<string | null> {
   if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const portable = await invoke<PortableReadResult>('read_portable_config', { relPath });
+      if (portable.active) {
+        return portable.content;
+      }
+    } catch {
+      // Переход к AppConfig при недоступности портативного хранилища
+    }
     const { BaseDirectory, exists, readTextFile } = await import('@tauri-apps/plugin-fs');
     const found = await exists(relPath, { baseDir: BaseDirectory.AppConfig });
     if (!found) {
@@ -269,6 +283,18 @@ export async function writeAppConfigText(
   content: string
 ): Promise<void> {
   if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const writtenPortable = await invoke<boolean>('write_portable_config', {
+        relPath,
+        content,
+      });
+      if (writtenPortable) {
+        return;
+      }
+    } catch {
+      // Переход к AppConfig
+    }
     const { BaseDirectory, writeTextFile } = await import('@tauri-apps/plugin-fs');
     await ensureAppConfigDir(relPath);
     await writeTextFile(relPath, content, { baseDir: BaseDirectory.AppConfig });
@@ -288,6 +314,17 @@ export async function writeAppConfigText(
 
 export async function removeAppConfigFile(relPath: string): Promise<void> {
   if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const removedPortable = await invoke<boolean>('remove_portable_config', {
+        relPath,
+      });
+      if (removedPortable) {
+        return;
+      }
+    } catch {
+      // Переход к AppConfig
+    }
     const { BaseDirectory, remove } = await import('@tauri-apps/plugin-fs');
     await remove(relPath, { baseDir: BaseDirectory.AppConfig }).catch(() => {});
     return;

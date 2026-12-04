@@ -9,6 +9,8 @@ import { clearClipboard } from '../clipboard';
 import { clearProjectFonts } from '../fonts';
 import { cloneLayersWithRemappedRefs, mapLayerTree } from '../layerTree';
 import { clamp, computeLayerWorldBBox, normalizePathLayer } from '../math';
+import { isGradientPaint } from '../paint';
+import { clampCmyk, hexToCmyk, normalizeHexColor, type CmykColor } from '../colorCmyk';
 import {
   pauseHistory,
   resetHistoryPause,
@@ -18,13 +20,56 @@ import {
 import {
   createDefaultScene,
   type Artboard,
+  type ColorSwatch,
+  type DocumentUnit,
   type Guide,
+  type LayoutGrid,
+  type Paint,
+  type PrintSettings,
   type Scene,
 } from '../types';
 import { commitScene, createLayerId, validateSelectionAgainstScene } from './helpers';
 
+function normalizePrintSettings(raw: PrintSettings): PrintSettings {
+  return {
+    bleedMm: Number(clamp(Number.isFinite(raw.bleedMm) ? raw.bleedMm : 0, 0, 50).toFixed(2)),
+    safeMarginMm: Number(clamp(Number.isFinite(raw.safeMarginMm) ? raw.safeMarginMm : 0, 0, 50).toFixed(2)),
+    colorMode: raw.colorMode === 'cmyk' ? 'cmyk' : 'rgb',
+  };
+}
+
+function samePrintSettings(a: PrintSettings | undefined, b: PrintSettings | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.bleedMm === b.bleedMm && a.safeMarginMm === b.safeMarginMm && a.colorMode === b.colorMode;
+}
+
+function normalizeLayoutGrid(raw: LayoutGrid): LayoutGrid {
+  return {
+    enabled: Boolean(raw.enabled),
+    columns: clamp(Math.round(Number.isFinite(raw.columns) ? raw.columns : 12), 1, 24),
+    gutter: Math.max(0, Math.round(Number.isFinite(raw.gutter) ? raw.gutter : 0)),
+    marginX: Math.max(0, Math.round(Number.isFinite(raw.marginX) ? raw.marginX : 0)),
+    marginY: Math.max(0, Math.round(Number.isFinite(raw.marginY) ? raw.marginY : 0)),
+    color: typeof raw.color === 'string' && raw.color.trim() ? raw.color.trim() : '#ef4444',
+  };
+}
+
+function sameLayoutGrid(a: LayoutGrid | undefined, b: LayoutGrid | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.enabled === b.enabled &&
+    a.columns === b.columns &&
+    a.gutter === b.gutter &&
+    a.marginX === b.marginX &&
+    a.marginY === b.marginY &&
+    a.color === b.color
+  );
+}
+
 export function resetDocument(
-  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background'>>
+  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>>
 ): Scene {
   clearAssets();
   clearProjectFonts();
@@ -66,7 +111,7 @@ export function loadScene(scene: Scene): Scene {
 }
 
 export function updateArtboard(
-  patch: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background'>>
+  patch: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>>
 ): Scene {
   const activeId = useEditorStore.getState().activeArtboardId;
   return commitScene((scene) => {
@@ -74,6 +119,15 @@ export function updateArtboard(
       patch.name !== undefined ? patch.name.trim() || scene.name : scene.name;
     const nextDpi =
       patch.dpi !== undefined ? clamp(Math.round(patch.dpi), 72, 600) : scene.dpi;
+    const nextUnit: DocumentUnit | undefined =
+      patch.unit !== undefined ? patch.unit : scene.unit;
+    const nextPrint: PrintSettings | undefined =
+      patch.print !== undefined ? normalizePrintSettings(patch.print) : scene.print;
+    const metaChanged =
+      nextName !== scene.name ||
+      nextDpi !== scene.dpi ||
+      nextUnit !== scene.unit ||
+      !samePrintSettings(nextPrint, scene.print);
 
     if (scene.artboards && scene.artboards.length > 0) {
       let artboardsChanged = false;
@@ -99,7 +153,7 @@ export function updateArtboard(
         return { ...ab, width: w, height: h, background: bg };
       });
 
-      if (!artboardsChanged && nextName === scene.name && nextDpi === scene.dpi) {
+      if (!artboardsChanged && !metaChanged) {
         return scene;
       }
 
@@ -108,6 +162,8 @@ export function updateArtboard(
         ...scene,
         name: nextName,
         dpi: nextDpi,
+        ...(nextUnit !== undefined ? { unit: nextUnit } : {}),
+        ...(nextPrint !== undefined ? { print: nextPrint } : {}),
         width: first.width,
         height: first.height,
         background: first.background,
@@ -124,10 +180,9 @@ export function updateArtboard(
     const nextBg = patch.background ?? scene.background;
 
     if (
-      nextName === scene.name &&
+      !metaChanged &&
       nextWidth === scene.width &&
       nextHeight === scene.height &&
-      nextDpi === scene.dpi &&
       nextBg === scene.background
     ) {
       return scene;
@@ -140,6 +195,8 @@ export function updateArtboard(
       height: nextHeight,
       dpi: nextDpi,
       background: nextBg,
+      ...(nextUnit !== undefined ? { unit: nextUnit } : {}),
+      ...(nextPrint !== undefined ? { print: nextPrint } : {}),
     };
   });
 }
@@ -202,6 +259,7 @@ export function duplicateArtboard(
       width: source.width,
       height: source.height,
       background: source.background,
+      ...(source.layoutGrid ? { layoutGrid: { ...source.layoutGrid } } : {}),
     };
 
     let nextLayers = scene.layers;
@@ -247,7 +305,7 @@ export function duplicateArtboard(
 export function updateArtboardById(
   artboardId: string,
   patch: Partial<
-    Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background'>
+    Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
   >
 ): Scene {
   return commitScene((scene) => {
@@ -256,6 +314,10 @@ export function updateArtboardById(
     if (idx === -1) return scene;
 
     const target = base[idx];
+    const nextGrid =
+      patch.layoutGrid !== undefined
+        ? normalizeLayoutGrid(patch.layoutGrid)
+        : target.layoutGrid;
     const nextAb: Artboard = {
       ...target,
       name: patch.name !== undefined ? patch.name.trim() || target.name : target.name,
@@ -270,6 +332,7 @@ export function updateArtboardById(
           ? clamp(Math.round(patch.height), 64, 16000)
           : target.height,
       background: patch.background ?? target.background,
+      ...(nextGrid ? { layoutGrid: nextGrid } : {}),
     };
 
     if (
@@ -278,7 +341,8 @@ export function updateArtboardById(
       nextAb.y === target.y &&
       nextAb.width === target.width &&
       nextAb.height === target.height &&
-      nextAb.background === target.background
+      nextAb.background === target.background &&
+      sameLayoutGrid(nextAb.layoutGrid, target.layoutGrid)
     ) {
       return scene;
     }
@@ -290,7 +354,8 @@ export function updateArtboardById(
       nextArtboards.length > 1 ||
       first.x !== 0 ||
       first.y !== 0 ||
-      first.name !== 'Артборд 1';
+      first.name !== 'Артборд 1' ||
+      Boolean(first.layoutGrid);
 
     return {
       ...scene,
@@ -316,7 +381,11 @@ export function deleteArtboard(artboardId: string): boolean {
     const first = next[0];
     fallbackId = first.id;
     const keepArray =
-      next.length > 1 || first.x !== 0 || first.y !== 0 || first.name !== 'Артборд 1';
+      next.length > 1 ||
+      first.x !== 0 ||
+      first.y !== 0 ||
+      first.name !== 'Артборд 1' ||
+      Boolean(first.layoutGrid);
 
     const result: Scene = {
       version: 1,
@@ -326,6 +395,9 @@ export function deleteArtboard(artboardId: string): boolean {
       dpi: scene.dpi,
       background: first.background,
       layers: scene.layers,
+      ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
+      ...(scene.print !== undefined ? { print: scene.print } : {}),
+      ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
       ...(keepArray ? { artboards: next } : {}),
       ...(scene.guides && scene.guides.length > 0 ? { guides: scene.guides } : {}),
     };
@@ -462,4 +534,185 @@ export function runCommandBatch(fn: () => void): void {
   } else {
     resumeHistory();
   }
+}
+
+function replaceHexInPaint(
+  paint: Paint | null | undefined,
+  oldHex: string,
+  nextHex: string
+): { paint: Paint | null | undefined; changed: boolean } {
+  if (!paint) return { paint, changed: false };
+  if (typeof paint === 'string') {
+    const norm = normalizeHexColor(paint);
+    if (norm === oldHex) {
+      return { paint: nextHex, changed: true };
+    }
+    return { paint, changed: false };
+  }
+  if (isGradientPaint(paint)) {
+    let anyChanged = false;
+    const nextStops = paint.stops.map((s) => {
+      const norm = normalizeHexColor(s.color);
+      if (norm === oldHex) {
+        anyChanged = true;
+        return { ...s, color: nextHex };
+      }
+      return s;
+    });
+    if (!anyChanged) return { paint, changed: false };
+    return {
+      paint: { ...paint, stops: nextStops },
+      changed: true,
+    };
+  }
+  return { paint, changed: false };
+}
+
+export function addColorSwatch(params: {
+  name?: string;
+  color: string;
+  cmyk?: CmykColor;
+  global?: boolean;
+}): ColorSwatch | null {
+  const norm = normalizeHexColor(params.color);
+  if (!norm) return null;
+  const isGlobal = params.global !== false;
+  let result: ColorSwatch | null = null;
+
+  commitScene((scene) => {
+    const existing = scene.swatches ?? [];
+    if (isGlobal) {
+      const dup = existing.find(
+        (sw) => sw.global && normalizeHexColor(sw.color) === norm
+      );
+      if (dup) {
+        result = dup;
+        return scene;
+      }
+    }
+    const created: ColorSwatch = {
+      id: createLayerId('sw'),
+      name: params.name?.trim() || norm.toUpperCase(),
+      color: norm,
+      cmyk: params.cmyk ? clampCmyk(params.cmyk) : hexToCmyk(norm),
+      global: isGlobal,
+    };
+    result = created;
+    return {
+      ...scene,
+      swatches: [...existing, created],
+    };
+  });
+
+  return result;
+}
+
+export function removeColorSwatch(swatchId: string): boolean {
+  let removed = false;
+  commitScene((scene) => {
+    const existing = scene.swatches;
+    if (!existing || existing.length === 0) return scene;
+    const next = existing.filter((sw) => sw.id !== swatchId);
+    if (next.length === existing.length) return scene;
+    removed = true;
+    if (next.length === 0) {
+      const copy = { ...scene };
+      delete copy.swatches;
+      return copy;
+    }
+    return { ...scene, swatches: next };
+  });
+  return removed;
+}
+
+export function updateGlobalSwatch(
+  swatchId: string,
+  nextColor: string,
+  nextCmyk?: CmykColor,
+  nextName?: string
+): boolean {
+  const nextHex = normalizeHexColor(nextColor);
+  if (!nextHex) return false;
+
+  let updated = false;
+  commitScene((scene) => {
+    const existing = scene.swatches;
+    if (!existing || existing.length === 0) return scene;
+    const target = existing.find((sw) => sw.id === swatchId);
+    if (!target) return scene;
+
+    const oldHex = normalizeHexColor(target.color) ?? target.color.toLowerCase();
+    if (
+      target.global &&
+      nextHex !== oldHex &&
+      existing.some(
+        (sw) => sw.id !== swatchId && sw.global && normalizeHexColor(sw.color) === nextHex
+      )
+    ) {
+      return scene;
+    }
+
+    const resolvedCmyk = nextCmyk ? clampCmyk(nextCmyk) : hexToCmyk(nextHex);
+    const resolvedName = nextName !== undefined ? nextName.trim() || target.name : target.name;
+
+    const nextSwatches = existing.map((sw) =>
+      sw.id === swatchId
+        ? {
+            ...sw,
+            name: resolvedName,
+            color: nextHex,
+            cmyk: resolvedCmyk,
+          }
+        : sw
+    );
+
+    let layersChanged = false;
+    const nextLayers =
+      target.global && oldHex !== nextHex
+        ? mapLayerTree(scene.layers, (layer) => {
+            if (layer.type === 'path') {
+              const f = replaceHexInPaint(layer.fill, oldHex, nextHex);
+              const s = layer.stroke
+                ? replaceHexInPaint(layer.stroke.color, oldHex, nextHex)
+                : { paint: undefined, changed: false };
+              if (!f.changed && !s.changed) return layer;
+              layersChanged = true;
+              return {
+                ...layer,
+                fill: f.paint ?? null,
+                stroke:
+                  layer.stroke && s.changed && s.paint
+                    ? { ...layer.stroke, color: s.paint }
+                    : layer.stroke,
+              };
+            }
+            if (layer.type === 'text') {
+              const f = replaceHexInPaint(layer.fill, oldHex, nextHex);
+              const s = layer.stroke
+                ? replaceHexInPaint(layer.stroke.color, oldHex, nextHex)
+                : { paint: undefined, changed: false };
+              if (!f.changed && !s.changed) return layer;
+              layersChanged = true;
+              return {
+                ...layer,
+                fill: f.paint ?? layer.fill,
+                stroke:
+                  layer.stroke && s.changed && s.paint
+                    ? { ...layer.stroke, color: s.paint }
+                    : layer.stroke,
+              };
+            }
+            return layer;
+          })
+        : scene.layers;
+
+    updated = true;
+    return {
+      ...scene,
+      swatches: nextSwatches,
+      ...(layersChanged ? { layers: nextLayers } : {}),
+    };
+  });
+
+  return updated;
 }

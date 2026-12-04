@@ -29,6 +29,8 @@ export type AlignMode =
   | 'distribute_v'
   | 'artboard_center';
 
+export type AlignReference = 'auto' | 'selection' | 'artboard';
+
 export function nudgeLayers(
   layerIds: string[],
   dx: number,
@@ -58,7 +60,11 @@ export function nudgeLayers(
   });
 }
 
-export function alignLayers(layerIds: string[], mode: AlignMode): Scene {
+export function alignLayers(
+  layerIds: string[],
+  mode: AlignMode,
+  reference: AlignReference = 'auto'
+): Scene {
   if (layerIds.length === 0) {
     return useEditorStore.getState().scene;
   }
@@ -139,7 +145,9 @@ export function alignLayers(layerIds: string[], mode: AlignMode): Scene {
       }
     } else {
       let refBox = { x: ab.x, y: ab.y, width: ab.width, height: ab.height };
-      if (targets.length > 1) {
+      const useSelectionBounds =
+        reference === 'selection' || (reference === 'auto' && targets.length > 1);
+      if (useSelectionBounds && targets.length > 1) {
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;

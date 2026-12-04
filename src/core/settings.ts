@@ -47,6 +47,7 @@ export interface AppSettings {
   gridOpacity: number;
   showRulers: boolean;
   showGuides: boolean;
+  showPrintMarks: boolean;
   snapToGuides: boolean;
   snapToGrid: boolean;
   snapToObjects: boolean;
@@ -59,6 +60,7 @@ export interface AppSettings {
   autosaveIntervalSec: number;
   wheelZoomSpeed: number;
   showPerfStats: boolean;
+  hideAi: boolean;
   customShortcuts: Record<string, string>;
   tutorial: TutorialProgress;
   ai: AIConfig;
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gridOpacity: 0.16,
   showRulers: false,
   showGuides: true,
+  showPrintMarks: true,
   snapToGuides: true,
   snapToGrid: false,
   snapToObjects: true,
@@ -103,6 +106,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autosaveIntervalSec: 45,
   wheelZoomSpeed: 1,
   showPerfStats: false,
+  hideAi: false,
   customShortcuts: {},
   tutorial: { ...DEFAULT_TUTORIAL_PROGRESS },
   ai: { ...DEFAULT_AI_CONFIG },
@@ -205,6 +209,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     ),
     showRulers: readBool(src.showRulers, DEFAULT_SETTINGS.showRulers),
     showGuides: readBool(src.showGuides, DEFAULT_SETTINGS.showGuides),
+    showPrintMarks: readBool(src.showPrintMarks, DEFAULT_SETTINGS.showPrintMarks),
     snapToGuides: readBool(src.snapToGuides, DEFAULT_SETTINGS.snapToGuides),
     snapToGrid: readBool(src.snapToGrid, DEFAULT_SETTINGS.snapToGrid),
     snapToObjects: readBool(src.snapToObjects, DEFAULT_SETTINGS.snapToObjects),
@@ -236,6 +241,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       )
     ),
     showPerfStats: readBool(src.showPerfStats, DEFAULT_SETTINGS.showPerfStats),
+    hideAi: readBool(src.hideAi, DEFAULT_SETTINGS.hideAi),
     customShortcuts,
     tutorial,
     ai: {

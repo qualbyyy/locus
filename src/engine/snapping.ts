@@ -1,4 +1,5 @@
-import type { BBox, Guide, Point2D } from '../core/types';
+import { computeArtboardLayoutGrid } from '../core/artboards';
+import type { BBox, Guide, LayoutGrid, Point2D } from '../core/types';
 
 export interface SmartGuideLine {
   orientation: 'vertical' | 'horizontal';
@@ -14,6 +15,7 @@ export interface SnapOptions {
   snapToArtboard: boolean;
   snapToGuides?: boolean;
   manualGuides?: Guide[];
+  layoutGrid?: LayoutGrid;
   thresholdWorld: number;
 }
 
@@ -147,6 +149,35 @@ export function snapBoundsMove(
           pos: guide.position,
           spanStart: spanXStart,
           spanEnd: spanXEnd,
+        });
+      }
+    }
+  }
+
+  if (opts.layoutGrid?.enabled) {
+    const computedGrid = computeArtboardLayoutGrid({
+      id: 'snap_ab',
+      name: '',
+      x: abX,
+      y: abY,
+      width: artboard.width,
+      height: artboard.height,
+      background: '#ffffff',
+      layoutGrid: opts.layoutGrid,
+    });
+    if (computedGrid) {
+      for (const vx of computedGrid.verticalSnapLines) {
+        xTargets.push({
+          pos: vx,
+          spanStart: abY,
+          spanEnd: abY + artboard.height,
+        });
+      }
+      for (const hy of computedGrid.horizontalSnapLines) {
+        yTargets.push({
+          pos: hy,
+          spanStart: abX,
+          spanEnd: abX + artboard.width,
         });
       }
     }

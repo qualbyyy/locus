@@ -2,7 +2,9 @@ import { findLayerById, flattenLayers } from '../core/layerTree';
 import type { Layer, PathLayer } from '../core/types';
 import {
   renderGridOverlay,
+  renderLayoutGridOverlay,
   renderManualGuidesOverlay,
+  renderPrintMarksOverlay,
   renderSmartGuidesOverlay,
 } from './overlay/gridAndGuidesOverlay';
 import {
@@ -57,7 +59,9 @@ export function renderOverlay(
     if (state.grid) {
       renderGridOverlay(scope, overlayLayer, state.scene, state.grid, zoom);
     }
+    renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
     renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
+    renderPrintMarksOverlay(scope, overlayLayer, state.scene, state.showPrintMarks, zoom);
 
     const allLayers = flattenLayers(state.scene.layers);
     const selectedSet = new Set(state.selectedIds);

@@ -7,6 +7,7 @@ import {
   type Psd,
 } from 'ag-psd';
 import { extractArtboardScene, getActiveArtboard } from '../core/artboards';
+import { resolveEffectiveFontStyle } from '../core/fonts';
 import {
   IDENTITY_MATRIX,
   computeLayerBBoxWithMatrix,
@@ -16,6 +17,7 @@ import {
   type Matrix2D,
 } from '../core/math';
 import { getEffectsPadding } from '../engine/effects';
+import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
 import { getPrimaryColor } from '../core/paint';
 import type {
   BlendMode,
@@ -63,11 +65,31 @@ function toPsdBlendMode(mode?: BlendMode): PsdBlendMode | undefined {
 function textLayerData(layer: TextLayer, parentMatrix: Matrix2D): PsdLayer['text'] {
   const { r, g, b } = colorToRgb(getPrimaryColor(layer.fill, '#1c1b1a'));
   const world = decomposeMatrix(multiplyMatrices(parentMatrix, getLayerMatrix(layer)));
+  const resolvedText =
+    layer.boxWidth && layer.boxWidth > 0 && !layer.pathId
+      ? layoutTextLayer(layer)
+          .lines.map((l) => l.text)
+          .join('\r')
+      : applyTextTransform(layer.content, layer.textTransform);
   return {
-    text: layer.content,
+    text: resolvedText,
     transform: [world.scaleX, 0, 0, world.scaleY, 0, 0],
     style: {
-      font: { name: `${layer.fontFamily}-${layer.fontWeight === 700 ? 'Bold' : 'Regular'}` },
+      font: {
+        name: (() => {
+          const isItalic =
+            resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle) === 'italic';
+          const suffix =
+            layer.fontWeight === 700
+              ? isItalic
+                ? 'BoldItalic'
+                : 'Bold'
+              : isItalic
+                ? 'Italic'
+                : 'Regular';
+          return `${layer.fontFamily}-${suffix}`;
+        })(),
+      },
       fontSize: layer.fontSize,
       fillColor: { r, g, b },
       tracking: Math.round(((layer.letterSpacing ?? 0) / Math.max(1, layer.fontSize)) * 1000),

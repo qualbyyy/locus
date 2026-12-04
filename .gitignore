@@ -10,3 +10,4 @@ src-tauri/gen/
 *.locus
 test-results/
 playwright-report/
+*.fig

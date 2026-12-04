@@ -5,7 +5,9 @@ import {
   getSceneArtboards,
 } from '../core/artboards';
 import { getAsset } from '../core/assets';
-import { loadFontBytes } from '../core/fonts';
+import { hexToCmyk, normalizeHexColor, type CmykColor } from '../core/colorCmyk';
+import { loadFontBytes, resolveEffectiveFontStyle } from '../core/fonts';
+import { flattenLayers } from '../core/layerTree';
 import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
@@ -17,17 +19,21 @@ import {
   multiplyMatrices,
   type Matrix2D,
 } from '../core/math';
+import { clonePaint, cloneStroke, getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, sanitizeDashArray } from '../core/paint';
+import { mmToPt } from '../core/units';
 import {
   computeTextOnPathLocalBBox,
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from '../engine/textOnPath';
-import { getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, sanitizeDashArray } from '../core/paint';
+import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
+import { convertTextLayerToOutlines } from '../engine/textOutlines';
 import type {
   BBox,
   BlendMode,
   GradientPaint,
   Layer,
+  Paint,
   PathLayer,
   Scene,
   TextLayer,
@@ -46,6 +52,7 @@ import {
   PDFOperatorNames,
   PDFPage,
   PDFRef,
+  cmyk,
   rgb,
   appendBezierCurve,
   clip,
@@ -56,15 +63,19 @@ import {
   fillAndStroke,
   LineCapStyle,
   LineJoinStyle,
+  lineTo,
   moveTo,
   popGraphicsState,
   pushGraphicsState,
+  rectangle,
   setDashPattern,
+  setFillingCmykColor,
   setFillingRgbColor,
   setGraphicsState,
   setLineCap,
   setLineJoin,
   setLineWidth,
+  setStrokingCmykColor,
   setStrokingRgbColor,
   stroke,
 } from 'pdf-lib';
@@ -75,11 +86,55 @@ import {
   type MappedPoint,
 } from './pathData';
 
+export type PdfColorSpace = 'rgb' | 'cmyk';
+
 export interface AiExportOptions {
   /** Вписать фон артборда первым прямоугольником (по умолчанию `true`). */
   includeBackground?: boolean;
   /** ID артборда или `'all'` для многостраничного `.ai`. */
   artboardId?: string | 'all';
+  colorSpace?: PdfColorSpace;
+  includeBleed?: boolean;
+  cropMarks?: boolean;
+  outlineText?: boolean;
+}
+
+export interface PrintExportInspection {
+  hasRasterImages: boolean;
+  hasGradients: boolean;
+  textLayerCount: number;
+  bleedMm: number;
+  colorMode: PdfColorSpace;
+}
+
+export function inspectSceneForPrintExport(scene: Scene): PrintExportInspection {
+  let hasRasterImages = false;
+  let hasGradients = false;
+  let textLayerCount = 0;
+
+  for (const layer of flattenLayers(scene.layers)) {
+    if (!layer.visible) continue;
+    if (layer.type === 'image') {
+      hasRasterImages = true;
+    } else if (layer.type === 'text') {
+      textLayerCount += 1;
+      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
+        hasGradients = true;
+      }
+    } else if (layer.type === 'path') {
+      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
+        hasGradients = true;
+      }
+    }
+  }
+
+  return {
+    hasRasterImages,
+    hasGradients,
+    textLayerCount,
+    bleedMm: Math.max(0, scene.print?.bleedMm ?? 0),
+    colorMode: scene.print?.colorMode ?? 'rgb',
+  };
 }
 
 function fmtNum(v: number): number {
@@ -108,6 +163,67 @@ function toRgb(color: string) {
   const rgba = parseColorToRgba(color);
   if (!rgba) return rgb(0, 0, 0);
   return rgb(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255);
+}
+
+function isInvisibleColor(color: Paint | null | undefined): boolean {
+  if (!color) return true;
+  if (isGradientPaint(color)) return false;
+  const trimmed = color.trim().toLowerCase();
+  if (!trimmed || trimmed === 'none' || trimmed === 'transparent') return true;
+  const rgba = parseColorToRgba(trimmed);
+  return rgba !== null && rgba[3] <= 0;
+}
+
+function toCmykChannels(
+  color: string,
+  swatchCmykByHex?: Map<string, CmykColor>
+): [number, number, number, number] {
+  const rgba = parseColorToRgba(color);
+  const hex = rgba
+    ? `#${Math.round(rgba[0]).toString(16).padStart(2, '0')}${Math.round(rgba[1]).toString(16).padStart(2, '0')}${Math.round(rgba[2]).toString(16).padStart(2, '0')}`
+    : color;
+  const norm = normalizeHexColor(hex);
+  const swatchCmyk = norm ? swatchCmykByHex?.get(norm) : undefined;
+  const c = swatchCmyk ?? hexToCmyk(hex);
+  return [c.c / 100, c.m / 100, c.y / 100, c.k / 100];
+}
+
+function toPdfRectColor(
+  color: string,
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>
+) {
+  if (colorSpace === 'cmyk') {
+    const [c, m, y, k] = toCmykChannels(color, swatchCmykByHex);
+    return cmyk(c, m, y, k);
+  }
+  return toRgb(color);
+}
+
+function toFillColorOp(
+  color: string,
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>
+): PDFOperator {
+  if (colorSpace === 'cmyk') {
+    const [c, m, y, k] = toCmykChannels(color, swatchCmykByHex);
+    return setFillingCmykColor(c, m, y, k);
+  }
+  const c = toRgb(color);
+  return setFillingRgbColor(c.red, c.green, c.blue);
+}
+
+function toStrokeColorOp(
+  color: string,
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>
+): PDFOperator {
+  if (colorSpace === 'cmyk') {
+    const [c, m, y, k] = toCmykChannels(color, swatchCmykByHex);
+    return setStrokingCmykColor(c, m, y, k);
+  }
+  const c = toRgb(color);
+  return setStrokingRgbColor(c.red, c.green, c.blue);
 }
 
 function lineCapStyle(cap: 'butt' | 'round' | 'square' | undefined): LineCapStyle {
@@ -366,11 +482,17 @@ function paintPath(
   sceneHeight: number,
   scale: number,
   graphicsState: string | null,
-  patternCounter: { value: number }
+  patternCounter: { value: number },
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>
 ): void {
   const { subpaths, extrudeFaces } = resolveEffectivePathGeometry(layer);
-  const hasFill = Boolean(layer.fill);
-  const hasStroke = Boolean(layer.stroke && layer.stroke.width > 0);
+  const hasFill = !isInvisibleColor(layer.fill);
+  const hasStroke = Boolean(
+    layer.stroke &&
+      layer.stroke.width > 0 &&
+      !isInvisibleColor(layer.stroke.color)
+  );
   const localBox = computeSubPathsBBox(subpaths);
 
   page.pushOperators(pushGraphicsState());
@@ -379,8 +501,7 @@ function paintPath(
   }
 
   for (const face of extrudeFaces) {
-    const fc = toRgb(face.fill);
-    page.pushOperators(setFillingRgbColor(fc.red, fc.green, fc.blue));
+    page.pushOperators(toFillColorOp(face.fill, colorSpace, swatchCmykByHex));
     traceSubPaths(page, face.subpaths, worldMatrix, sceneHeight, scale);
     page.pushOperators(fill());
   }
@@ -405,8 +526,7 @@ function paintPath(
         ])
       );
     } else {
-      const c = toRgb(layer.fill as string);
-      page.pushOperators(setFillingRgbColor(c.red, c.green, c.blue));
+      page.pushOperators(toFillColorOp(layer.fill as string, colorSpace, swatchCmykByHex));
     }
   }
   if (hasStroke) {
@@ -430,8 +550,7 @@ function paintPath(
         ])
       );
     } else {
-      const c = toRgb(s.color);
-      page.pushOperators(setStrokingRgbColor(c.red, c.green, c.blue));
+      page.pushOperators(toStrokeColorOp(s.color, colorSpace, swatchCmykByHex));
     }
     page.pushOperators(
       setLineWidth(fmtNum(s.width * scale)),
@@ -490,10 +609,11 @@ async function resolveFont(
   layer: TextLayer,
   cache: FontCache
 ): Promise<{ font: PDFFont; resourceName: string }> {
-  const key = `${layer.fontFamily}:${layer.fontWeight}`;
+  const fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
+  const key = `${layer.fontFamily}:${layer.fontWeight}:${fontStyle}`;
   let font = cache.fonts.get(key);
   if (!font) {
-    const bytes = await loadFontBytes(layer.fontFamily, layer.fontWeight);
+    const bytes = await loadFontBytes(layer.fontFamily, layer.fontWeight, fontStyle);
     font = await cache.doc.embedFont(bytes, { subset: true });
     cache.fonts.set(key, font);
   }
@@ -523,19 +643,27 @@ function drawTextLayer(
   scale: number,
   graphicsState: string | null,
   patternCounter: { value: number },
-  sceneLayers: Layer[]
+  sceneLayers: Layer[],
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>
 ): void {
   const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);
   const localBox = hostPath
     ? computeTextOnPathLocalBBox(layer, hostPath, sceneLayers)
     : computeLayerLocalBBox(layer);
-  const lines = (layer.content || '').split('\n');
   const size = layer.fontSize * scale;
   const tracking = (layer.letterSpacing ?? 0) * scale;
   const a = worldMatrix.a;
   const b = -worldMatrix.b;
   const c = -worldMatrix.c;
   const d = worldMatrix.d;
+
+  const pdfMeasure = (txt: string): number =>
+    txt
+      ? font.widthOfTextAtSize(txt, size) / scale +
+        Math.max(0, txt.length - 1) * (layer.letterSpacing ?? 0)
+      : 0;
+  const textLayout = hostPath ? null : layoutTextLayer(layer, pdfMeasure);
 
   const fillPatternName = isGradientPaint(layer.fill)
     ? registerGradientPattern(
@@ -549,18 +677,23 @@ function drawTextLayer(
       )
     : null;
 
-  const hasStroke = Boolean(layer.stroke && layer.stroke.width > 0);
-  const strokeColor =
+  const hasFill = !isInvisibleColor(layer.fill);
+  const hasStroke = Boolean(
+    layer.stroke &&
+      layer.stroke.width > 0 &&
+      !isInvisibleColor(layer.stroke.color)
+  );
+  const strokeColorStr =
     hasStroke && layer.stroke
-      ? toRgb(getPrimaryColor(layer.stroke.color, '#1c1b1a'))
+      ? getPrimaryColor(layer.stroke.color, '#1c1b1a')
       : null;
 
   const emitTextPass = (isStrokePass: boolean) => {
     page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginText));
-    if (isStrokePass && layer.stroke && strokeColor) {
+    if (isStrokePass && layer.stroke && strokeColorStr) {
       page.pushOperators(
         PDFOperator.of(PDFOperatorNames.SetTextRenderingMode, [num(1)]),
-        setStrokingRgbColor(strokeColor.red, strokeColor.green, strokeColor.blue),
+        toStrokeColorOp(strokeColorStr, colorSpace, swatchCmykByHex),
         setLineWidth(layer.stroke.width * scale),
         setLineCap(lineCapStyle(layer.stroke.lineCap)),
         setLineJoin(lineJoinStyle(layer.stroke.lineJoin))
@@ -579,10 +712,7 @@ function drawTextLayer(
           ])
         );
       } else {
-        const fillColor = toRgb(layer.fill as string);
-        page.pushOperators(
-          setFillingRgbColor(fillColor.red, fillColor.green, fillColor.blue)
-        );
+        page.pushOperators(toFillColorOp(layer.fill as string, colorSpace, swatchCmykByHex));
       }
     }
     page.pushOperators(
@@ -591,8 +721,12 @@ function drawTextLayer(
     );
 
     if (hostPath) {
+      const transformedTextLayer =
+        layer.textTransform && layer.textTransform !== 'none'
+          ? { ...layer, content: applyTextTransform(layer.content, layer.textTransform) }
+          : layer;
       const placements = computeTextOnPathPlacements(
-        layer,
+        transformedTextLayer,
         hostPath,
         (ch) => Math.max(0.5, font.widthOfTextAtSize(ch, size) / scale),
         sceneLayers
@@ -625,21 +759,20 @@ function drawTextLayer(
           PDFOperator.of(PDFOperatorNames.ShowText, [font.encodeText(p.char)])
         );
       }
-    } else {
-      for (let i = 0; i < lines.length; i += 1) {
-        const line = lines[i];
-        const baselineY = layer.fontSize * 0.85 + i * layer.fontSize * layer.lineHeight;
-        const widthPx =
-          font.widthOfTextAtSize(line, size) / scale +
-          Math.max(0, line.length - 1) * (layer.letterSpacing ?? 0);
-        const shiftX = layer.align === 'center' ? -widthPx / 2 : layer.align === 'right' ? -widthPx : 0;
-        const anchor = applyMatrixToPoint(worldMatrix, { x: shiftX, y: baselineY });
-        const px = anchor.x * scale;
-        const py = (sceneHeight - anchor.y) * scale;
-        page.pushOperators(
-          PDFOperator.of(PDFOperatorNames.SetTextMatrix, [num(a), num(b), num(c), num(d), num(px), num(py)]),
-          PDFOperator.of(PDFOperatorNames.ShowText, [font.encodeText(line)])
-        );
+    } else if (textLayout) {
+      for (const line of textLayout.lines) {
+        const parts = line.justified
+          ? line.words.map((w) => ({ text: w.text, x: w.x }))
+          : [{ text: line.text, x: line.x }];
+        for (const part of parts) {
+          const anchor = applyMatrixToPoint(worldMatrix, { x: part.x, y: line.baselineY });
+          const px = anchor.x * scale;
+          const py = (sceneHeight - anchor.y) * scale;
+          page.pushOperators(
+            PDFOperator.of(PDFOperatorNames.SetTextMatrix, [num(a), num(b), num(c), num(d), num(px), num(py)]),
+            PDFOperator.of(PDFOperatorNames.ShowText, [font.encodeText(part.text)])
+          );
+        }
       }
     }
     page.pushOperators(PDFOperator.of(PDFOperatorNames.EndText));
@@ -652,7 +785,9 @@ function drawTextLayer(
   if (hasStroke) {
     emitTextPass(true);
   }
-  emitTextPass(false);
+  if (hasFill) {
+    emitTextPass(false);
+  }
   page.pushOperators(popGraphicsState());
 }
 
@@ -830,6 +965,8 @@ async function drawLayerList(
   parentMatrix: Matrix2D,
   fontCache: FontCache,
   patternCounter: { value: number },
+  colorSpace: PdfColorSpace,
+  swatchCmykByHex?: Map<string, CmykColor>,
   sceneLayers: Layer[] = layers,
   parentOpacity = 1
 ): Promise<void> {
@@ -891,13 +1028,15 @@ async function drawLayerList(
         worldMatrix,
         fontCache,
         patternCounter,
+        colorSpace,
+        swatchCmykByHex,
         sceneLayers,
         effectiveOpacity
       );
       page.pushOperators(popGraphicsState());
     } else if (layer.type === 'path') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
-      paintPath(page, layer, worldMatrix, sceneHeight, scale, graphicsState, patternCounter);
+      paintPath(page, layer, worldMatrix, sceneHeight, scale, graphicsState, patternCounter, colorSpace, swatchCmykByHex);
     } else if (layer.type === 'text') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
       const { font, resourceName } = await resolveFont(page, layer, fontCache);
@@ -911,7 +1050,9 @@ async function drawLayerList(
         scale,
         graphicsState,
         patternCounter,
-        sceneLayers
+        sceneLayers,
+        colorSpace,
+        swatchCmykByHex
       );
     } else {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
@@ -929,6 +1070,93 @@ async function drawLayerList(
   closeClip();
 }
 
+async function outlineLayerTree(
+  layers: Layer[],
+  rootLayers: Layer[]
+): Promise<Layer[]> {
+  const result: Layer[] = [];
+  for (const layer of layers) {
+    if (layer.type === 'group') {
+      result.push({
+        ...layer,
+        children: await outlineLayerTree(layer.children, rootLayers),
+      });
+    } else if (layer.type === 'text') {
+      if (!layer.visible) {
+        result.push(layer);
+        continue;
+      }
+      const hostPath = resolveHostPathLayer(rootLayers, layer.pathId);
+      const outline = await convertTextLayerToOutlines(layer, hostPath, rootLayers);
+      const outlinedLayer: PathLayer = {
+        id: layer.id,
+        name: layer.name,
+        type: 'path',
+        visible: layer.visible,
+        locked: layer.locked,
+        x: outline ? outline.x : 0,
+        y: outline ? outline.y : 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: layer.opacity,
+        ...(layer.blendMode ? { blendMode: layer.blendMode } : {}),
+        subpaths: outline ? outline.subpaths : [],
+        fillRule: outline ? outline.fillRule : 'evenodd',
+        fill: outline ? clonePaint(layer.fill) : null,
+        stroke: outline ? cloneStroke(layer.stroke ?? null) : null,
+        ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
+        ...(layer.effects ? { effects: layer.effects } : {}),
+      };
+      result.push(outlinedLayer);
+    } else {
+      result.push(layer);
+    }
+  }
+  return result;
+}
+
+function drawCropMarks(
+  page: PDFPage,
+  trimX: number,
+  trimY: number,
+  trimW: number,
+  trimH: number,
+  gapPt: number,
+  lenPt: number,
+  colorSpace: PdfColorSpace
+): void {
+  const x0 = trimX;
+  const y0 = trimY;
+  const x1 = trimX + trimW;
+  const y1 = trimY + trimH;
+
+  const segments: Array<[number, number, number, number]> = [
+    [x0 - gapPt - lenPt, y0, x0 - gapPt, y0],
+    [x0, y0 - gapPt - lenPt, x0, y0 - gapPt],
+    [x1 + gapPt, y0, x1 + gapPt + lenPt, y0],
+    [x1, y0 - gapPt - lenPt, x1, y0 - gapPt],
+    [x0 - gapPt - lenPt, y1, x0 - gapPt, y1],
+    [x0, y1 + gapPt, x0, y1 + gapPt + lenPt],
+    [x1 + gapPt, y1, x1 + gapPt + lenPt, y1],
+    [x1, y1 + gapPt, x1, y1 + gapPt + lenPt],
+  ];
+
+  page.pushOperators(
+    pushGraphicsState(),
+    colorSpace === 'cmyk' ? setStrokingCmykColor(1, 1, 1, 1) : setStrokingRgbColor(0, 0, 0),
+    setLineWidth(0.25),
+    setLineCap(LineCapStyle.Butt)
+  );
+  for (const [sx, sy, ex, ey] of segments) {
+    page.pushOperators(
+      moveTo(fmtNum(sx), fmtNum(sy)),
+      lineTo(fmtNum(ex), fmtNum(ey))
+    );
+  }
+  page.pushOperators(stroke(), popGraphicsState());
+}
+
 async function renderScenePage(
   doc: PDFDocument,
   pageScene: Scene,
@@ -936,22 +1164,76 @@ async function renderScenePage(
   fontCache: FontCache
 ): Promise<void> {
   const scale = ptPerPx(pageScene);
-  const page = doc.addPage([
-    Math.max(1, fmtNum(pageScene.width * scale)),
-    Math.max(1, fmtNum(pageScene.height * scale)),
-  ]);
+  const colorSpace: PdfColorSpace = options.colorSpace === 'cmyk' ? 'cmyk' : 'rgb';
+  const swatchCmykByHex = new Map<string, CmykColor>();
+  if (colorSpace === 'cmyk' && pageScene.swatches) {
+    for (const sw of pageScene.swatches) {
+      if (!sw.cmyk) continue;
+      const norm = normalizeHexColor(sw.color);
+      if (norm) swatchCmykByHex.set(norm, sw.cmyk);
+    }
+  }
+  const trimW = Math.max(1, fmtNum(pageScene.width * scale));
+  const trimH = Math.max(1, fmtNum(pageScene.height * scale));
+  const bleedMm = options.includeBleed ? Math.max(0, pageScene.print?.bleedMm ?? 0) : 0;
+  const bleedPt = mmToPt(bleedMm);
+  const hasCropMarks = Boolean(options.cropMarks);
+  const markGapPt = hasCropMarks ? Math.max(mmToPt(2), bleedPt) : 0;
+  const markLenPt = hasCropMarks ? mmToPt(5) : 0;
+  const originOffset = hasCropMarks ? markGapPt + markLenPt + mmToPt(2) : bleedPt;
+
+  const mediaW = trimW + originOffset * 2;
+  const mediaH = trimH + originOffset * 2;
+  const page = doc.addPage([mediaW, mediaH]);
+
+  if (options.includeBleed || hasCropMarks) {
+    page.setMediaBox(0, 0, mediaW, mediaH);
+    page.setBleedBox(
+      originOffset - bleedPt,
+      originOffset - bleedPt,
+      trimW + bleedPt * 2,
+      trimH + bleedPt * 2
+    );
+    page.setTrimBox(originOffset, originOffset, trimW, trimH);
+  }
+
+  const renderLayers = options.outlineText
+    ? await outlineLayerTree(pageScene.layers, pageScene.layers)
+    : pageScene.layers;
+
+  const hasBoxWrapper = originOffset > 0;
+  if (hasBoxWrapper) {
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(
+        fmtNum(originOffset - bleedPt),
+        fmtNum(originOffset - bleedPt),
+        fmtNum(trimW + bleedPt * 2),
+        fmtNum(trimH + bleedPt * 2)
+      ),
+      clip(),
+      endPath(),
+      PDFOperator.of(PDFOperatorNames.ConcatTransformationMatrix, [
+        num(1),
+        num(0),
+        num(0),
+        num(1),
+        num(originOffset),
+        num(originOffset),
+      ])
+    );
+  }
 
   if (
     options.includeBackground !== false &&
-    pageScene.background &&
-    pageScene.background !== 'transparent'
+    !isInvisibleColor(pageScene.background)
   ) {
-    const bg = toRgb(pageScene.background);
+    const bg = toPdfRectColor(pageScene.background, colorSpace, swatchCmykByHex);
     page.drawRectangle({
-      x: 0,
-      y: 0,
-      width: fmtNum(pageScene.width * scale),
-      height: fmtNum(pageScene.height * scale),
+      x: -bleedPt,
+      y: -bleedPt,
+      width: fmtNum(trimW + bleedPt * 2),
+      height: fmtNum(trimH + bleedPt * 2),
       color: bg,
     });
   }
@@ -960,13 +1242,32 @@ async function renderScenePage(
   await drawLayerList(
     page,
     doc,
-    pageScene.layers,
+    renderLayers,
     pageScene.height,
     scale,
     IDENTITY_MATRIX,
     fontCache,
-    patternCounter
+    patternCounter,
+    colorSpace,
+    swatchCmykByHex
   );
+
+  if (hasBoxWrapper) {
+    page.pushOperators(popGraphicsState());
+  }
+
+  if (hasCropMarks) {
+    drawCropMarks(
+      page,
+      originOffset,
+      originOffset,
+      trimW,
+      trimH,
+      markGapPt,
+      markLenPt,
+      colorSpace
+    );
+  }
 }
 
 /**

@@ -65,9 +65,14 @@ import {
   wobbleLayers,
 } from './core/commands';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
+import {
+  isAiDisabled,
+  isClassroomModeActive,
+  useRuntimePolicyStore,
+} from './core/runtimePolicy';
 import { useSettingsStore } from './core/settings';
 import { useCanRedo, useCanUndo, useEditorStore } from './core/store';
-import type { Artboard, Scene } from './core/types';
+import type { Artboard, DocumentUnit, PrintSettings, Scene } from './core/types';
 import type { BooleanOp } from './engine/booleans';
 import type { ImageTraceOptions } from './engine/imageTrace';
 import { isCanvasZoomWheel } from './engine/zoom';
@@ -79,12 +84,19 @@ import { isVectorEffectKind, type EffectTarget } from './ui/inspector/EffectCont
 import { EffectModal } from './ui/inspector/EffectModal';
 import { Inspector } from './ui/Inspector';
 import { LayersPanel } from './ui/LayersPanel';
+import { PreflightModal } from './ui/PreflightModal';
+import { PrintExportModal } from './ui/PrintExportModal';
 import { RasterExportModal } from './ui/RasterExportModal';
 import { SettingsModal, type SettingsTabId } from './ui/SettingsModal';
 import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
 import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
+import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
+import { TaskPanel } from './ui/education/TaskPanel';
+import { evaluateTask } from './education/taskEvaluator';
+import { activateLoadedTask, useTaskStore } from './education/taskStore';
+import type { LocusTask } from './education/taskTypes';
 import { TutorialModal } from './ui/tutorial/TutorialModal';
 import { TutorialSpotlight } from './ui/tutorial/TutorialSpotlight';
 import { dismissTutorialWelcome } from './tutorial/progress';
@@ -131,6 +143,25 @@ export function App() {
 
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
+  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi);
+  const classroomMode = isClassroomModeActive(runtimePolicy);
+
+  const activeTask = useTaskStore((s) => s.activeTask);
+  const isTaskPanelOpen = useTaskStore((s) => s.isPanelOpen);
+  const manualCheckedIds = useTaskStore((s) => s.manualCheckedIds);
+  const setTaskPanelOpen = useTaskStore((s) => s.setPanelOpen);
+
+  const activeTaskSummary = useMemo(() => {
+    if (!activeTask) return null;
+    const summary = evaluateTask(activeTask, scene, new Set(manualCheckedIds));
+    return {
+      title: activeTask.title,
+      passed: summary.passedCount,
+      total: summary.totalCount,
+      isPanelOpen: isTaskPanelOpen,
+    };
+  }, [activeTask, isTaskPanelOpen, manualCheckedIds, scene]);
 
   const [isStartModalOpen, setIsStartModalOpen] = useState(true);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -139,6 +170,9 @@ export function App() {
   const [isCommandBarOpen, setIsCommandBarOpen] = useState(false);
   const [preflightTrigger, setPreflightTrigger] = useState(0);
   const [rasterExportOpen, setRasterExportOpen] = useState(false);
+  const [printExportOpen, setPrintExportOpen] = useState(false);
+  const [preflightOpen, setPreflightOpen] = useState(false);
+  const [taskBuilderOpen, setTaskBuilderOpen] = useState(false);
   const [rasterExportFormat, setRasterExportFormat] = useState<'png' | 'jpg'>('png');
   const [rasterExportScope, setRasterExportScope] =
     useState<'artboard' | 'selection'>('artboard');
@@ -187,7 +221,14 @@ export function App() {
 
   useEffect(() => {
     void useSettingsStore.getState().loadSettings();
+    void useRuntimePolicyStore.getState().loadRuntimePolicy();
   }, []);
+
+  useEffect(() => {
+    if (aiDisabled) {
+      setIsCommandBarOpen(false);
+    }
+  }, [aiDisabled]);
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -217,14 +258,20 @@ export function App() {
     []
   );
 
+  const openPrintExport = useCallback(() => {
+    setContextMenu(null);
+    setPrintExportOpen(true);
+  }, []);
+
   const handleFitArtboard = useCallback(() => {
     canvasRef.current?.fitArtboard();
   }, []);
 
   const openCommandBar = useCallback(() => {
     setContextMenu(null);
+    if (aiDisabled) return;
     setIsCommandBarOpen(true);
-  }, []);
+  }, [aiDisabled]);
 
   const closeCommandBar = useCallback(() => {
     setIsCommandBarOpen(false);
@@ -232,8 +279,7 @@ export function App() {
 
   const handleRunPreflight = useCallback(() => {
     setContextMenu(null);
-    setIsCommandBarOpen(true);
-    setPreflightTrigger((n) => n + 1);
+    setPreflightOpen(true);
   }, []);
 
   const {
@@ -400,6 +446,12 @@ export function App() {
     showNotice(next ? 'Направляющие показаны' : 'Направляющие скрыты');
   }, [showNotice, updateSettings]);
 
+  const handleTogglePrintMarks = useCallback(() => {
+    const next = !useSettingsStore.getState().settings.showPrintMarks;
+    updateSettings({ showPrintMarks: next });
+    showNotice(next ? 'Разметка печати показана' : 'Разметка печати скрыта');
+  }, [showNotice, updateSettings]);
+
   const handleToggleSnapToGuides = useCallback(() => {
     const next = !useSettingsStore.getState().settings.snapToGuides;
     updateSettings({ snapToGuides: next });
@@ -466,7 +518,10 @@ export function App() {
     height: number;
     dpi: number;
     background: string;
+    unit?: DocumentUnit;
+    print?: PrintSettings;
   }) => {
+    useTaskStore.getState().closeTask();
     resetDocument(opts);
     const showWelcomeHintOnce = () => {
       const st = useSettingsStore.getState();
@@ -558,11 +613,11 @@ export function App() {
   const handleUpdateActiveArtboard = useCallback(
     (
       patch: Partial<
-        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background'>
-      > & { dpi?: number }
+        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
+      > & { dpi?: number; unit?: DocumentUnit; print?: PrintSettings }
     ) => {
       const abPatch: Partial<
-        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background'>
+        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
       > = {};
       if (patch.name !== undefined) abPatch.name = patch.name;
       if (patch.x !== undefined) abPatch.x = patch.x;
@@ -570,11 +625,18 @@ export function App() {
       if (patch.width !== undefined) abPatch.width = patch.width;
       if (patch.height !== undefined) abPatch.height = patch.height;
       if (patch.background !== undefined) abPatch.background = patch.background;
+      if (patch.layoutGrid !== undefined) abPatch.layoutGrid = patch.layoutGrid;
       const hasAbPatch = Object.keys(abPatch).length > 0;
-      if (patch.dpi === undefined && !hasAbPatch) return;
+      const hasScenePatch =
+        patch.dpi !== undefined || patch.unit !== undefined || patch.print !== undefined;
+      if (!hasScenePatch && !hasAbPatch) return;
       runCommandBatch(() => {
-        if (patch.dpi !== undefined) {
-          updateArtboard({ dpi: patch.dpi });
+        if (hasScenePatch) {
+          updateArtboard({
+            ...(patch.dpi !== undefined ? { dpi: patch.dpi } : {}),
+            ...(patch.unit !== undefined ? { unit: patch.unit } : {}),
+            ...(patch.print !== undefined ? { print: patch.print } : {}),
+          });
         }
         if (hasAbPatch) {
           updateArtboardById(useEditorStore.getState().activeArtboardId, abPatch);
@@ -692,6 +754,9 @@ export function App() {
     isAcademyOpen,
     isCommandBarOpen,
     rasterExportOpen,
+    printExportOpen,
+    preflightOpen,
+    aiDisabled,
     isUnsavedOpen,
     effectModalTarget,
     setActiveTool,
@@ -729,12 +794,16 @@ export function App() {
     showGrid: settings.showGrid,
     showRulers: settings.showRulers,
     showGuides: settings.showGuides,
+    showPrintMarks: settings.showPrintMarks,
     snapEnabled,
     snapToGuides: settings.snapToGuides,
     outlineMode,
     showToolbar,
     showLayers,
     showInspector,
+    hasActiveTask: Boolean(activeTask),
+    showTaskPanel: isTaskPanelOpen,
+    aiDisabled,
     canvasRef,
     requestNewProject,
     requestOpenProject,
@@ -743,6 +812,7 @@ export function App() {
     handleImportSvg,
     handleQuickExportPng,
     openRasterExport,
+    openPrintExport,
     handleExportDocument,
     handleExportSelectionSvg,
     handleExportSelectionRaster,
@@ -770,6 +840,7 @@ export function App() {
     handleToggleGrid,
     handleToggleRulers,
     handleToggleGuides,
+    handleTogglePrintMarks,
     handleToggleSnap,
     handleToggleSnapToGuides,
     handleClearGuides,
@@ -778,6 +849,8 @@ export function App() {
     setShowLayers,
     openCommandBar,
     handleRunPreflight,
+    openTaskBuilder: () => setTaskBuilderOpen(true),
+    toggleTaskPanel: () => setTaskPanelOpen(!isTaskPanelOpen),
     showNotice,
   });
 
@@ -964,6 +1037,12 @@ export function App() {
         onUndo={undoCommand}
         onRedo={redoCommand}
         onOpenCommandBar={openCommandBar}
+        onRunPreflight={handleRunPreflight}
+        activeTaskSummary={activeTaskSummary}
+        onToggleTaskPanel={() => setTaskPanelOpen(!isTaskPanelOpen)}
+        aiDisabled={aiDisabled}
+        classroomMode={classroomMode}
+        courseLabel={runtimePolicy.courseLabel}
         onFitArtboard={handleFitArtboard}
         onOpenSettings={() => openSettingsTab(null)}
       />
@@ -988,6 +1067,16 @@ export function App() {
             onFitArtboard={handleFitArtboard}
           />
         )}
+
+        <TaskPanel
+          scene={scene}
+          onRunPreflight={handleRunPreflight}
+          onOpenDocSetup={() => {
+            deselectAllLayers();
+            setShowInspector(true);
+          }}
+          onNotice={showNotice}
+        />
 
         <PaperCanvas
           ref={canvasRef}
@@ -1065,6 +1154,8 @@ export function App() {
                 onDuplicateArtboard={handleDuplicateArtboard}
                 onDeleteArtboard={handleDeleteArtboard}
                 onUpdateArtboard={handleUpdateActiveArtboard}
+                showPrintMarks={settings.showPrintMarks}
+                onTogglePrintMarks={handleTogglePrintMarks}
                 onExportArtboard={handleExportArtboard}
                 onImportBackgroundImage={() => void handleImportBackgroundImage()}
                 onUpdateLayers={updateLayers}
@@ -1123,6 +1214,7 @@ export function App() {
             hasGroupSelected: contextMenu.layerIds.some(
               (id) => findLayerById(scene.layers, id)?.type === 'group'
             ),
+            aiDisabled,
           })}
           onAction={handleContextMenuAction}
           onClose={() => setContextMenu(null)}
@@ -1177,7 +1269,7 @@ export function App() {
       )}
 
       <CommandBar
-        isOpen={isCommandBarOpen}
+        isOpen={!aiDisabled && isCommandBarOpen}
         preflightTrigger={preflightTrigger}
         onPreflightConsumed={() => setPreflightTrigger(0)}
         onClose={closeCommandBar}
@@ -1187,7 +1279,7 @@ export function App() {
         }}
       />
 
-      <AiTaskIndicator onOpen={openCommandBar} />
+      {!aiDisabled && <AiTaskIndicator onOpen={openCommandBar} />}
 
       <StartModal
         isOpen={isStartModalOpen}
@@ -1196,6 +1288,23 @@ export function App() {
         onOpenProject={requestOpenProject}
         onRestoreDraft={handleRestoreDraft}
         onOpenTutorial={openTutorial}
+        onOpenTask={(task: LocusTask) => {
+          activateLoadedTask(task);
+          setIsStartModalOpen(false);
+          requestAnimationFrame(() => {
+            canvasRef.current?.fitArtboard();
+          });
+          showNotice(`Задание «${task.title}» открыто`);
+        }}
+        onOpenDemoScene={(demoScene: Scene) => {
+          useTaskStore.getState().closeTask();
+          loadScene(structuredClone(demoScene));
+          setIsStartModalOpen(false);
+          requestAnimationFrame(() => {
+            canvasRef.current?.fitArtboard();
+          });
+          showNotice(`Демо «${demoScene.name}» открыто`);
+        }}
       />
 
       <SettingsModal
@@ -1229,6 +1338,46 @@ export function App() {
         onClose={() => setRasterExportOpen(false)}
         onExported={(target) => showNotice(`Экспортировано: ${target}`)}
         onError={(msg) => showNotice(msg)}
+      />
+
+      <PrintExportModal
+        isOpen={printExportOpen}
+        scene={scene}
+        activeArtboardId={activeArtboardId}
+        onClose={() => setPrintExportOpen(false)}
+        onExported={(target) => showNotice(`Экспортирован печатный PDF: ${target}`)}
+        onError={(msg) => showNotice(msg)}
+      />
+
+      <PreflightModal
+        isOpen={preflightOpen}
+        scene={scene}
+        activeArtboardId={activeArtboardId}
+        onClose={() => setPreflightOpen(false)}
+        onFocusLayer={(layerId) => {
+          setSelectedIds([layerId]);
+          setSelectedNode(null);
+          requestAnimationFrame(() => {
+            canvasRef.current?.zoomToSelection();
+          });
+        }}
+        onFixPureBlack={(layerId) => {
+          updateLayers([layerId], { fill: '#000000' });
+          showNotice('Применён чистый чёрный 100% Black (0/0/0/100)');
+        }}
+        onOutlineAllText={async (ids) => {
+          await handleConvertToOutlines(ids);
+          showNotice('Текст переведён в кривые');
+        }}
+        onOpenPrintExport={openPrintExport}
+      />
+
+      <TaskBuilderModal
+        isOpen={taskBuilderOpen}
+        currentScene={scene}
+        onClose={() => setTaskBuilderOpen(false)}
+        onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
+        onError={showNotice}
       />
 
       <UnsavedChangesModal

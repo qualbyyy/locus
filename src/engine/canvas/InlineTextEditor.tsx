@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deleteLayers, updateLayers } from '../../core/commands';
+import { buildCanvasFontString, resolveEffectiveFontStyle } from '../../core/fonts';
 import { findLayerById, getLayerWorldMatrix } from '../../core/layerTree';
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
 import { getPrimaryColor } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
 import type { Scene, TextLayer } from '../../core/types';
+import { layoutTextLayer } from '../textLayout';
 import { computeTextOnPathLocalBBox, resolveHostPathLayer } from '../textOnPath';
 
 export interface EditingTextState {
@@ -36,7 +38,7 @@ function measureTextDraftWorldWidth(layer: TextLayer, draft: string): number {
   const tracking = layer.letterSpacing ?? 0;
   let maxW = layer.fontSize * 2.5;
   if (ctx) {
-    ctx.font = `${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
+    ctx.font = buildCanvasFontString(layer);
     for (const line of lines) {
       const trackingExtra = Math.max(0, line.length - 1) * tracking;
       const w = ctx.measureText(line).width + trackingExtra;
@@ -187,11 +189,18 @@ export function InlineTextEditor({
   const pathBox = hostPath
     ? computeTextOnPathLocalBBox(editingLayer, hostPath, scene.layers)
     : null;
-  const lines = (editingText.draft || '').split('\n');
-  const worldWidth = measureTextDraftWorldWidth(editingLayer, editingText.draft);
-  const boxWidthPx = Math.max(80, worldWidth * zoom);
+  const draftLayer: TextLayer = { ...editingLayer, content: editingText.draft };
+  const hasBox = Boolean(editingLayer.boxWidth && editingLayer.boxWidth > 0);
+  const layout = layoutTextLayer(draftLayer);
+  const worldWidth = hasBox
+    ? editingLayer.boxWidth!
+    : measureTextDraftWorldWidth(editingLayer, editingText.draft);
+  const boxWidthPx = Math.max(hasBox ? 24 : 80, worldWidth * zoom);
   const lineStepPx = editingLayer.fontSize * editingLayer.lineHeight * zoom;
-  const boxHeightPx = Math.max(lineStepPx, lines.length * lineStepPx + 4);
+  const boxHeightPx = Math.max(
+    lineStepPx,
+    (hasBox ? layout.height * zoom : (editingText.draft || '').split('\n').length * lineStepPx) + 4
+  );
   const anchorWorld = pathBox
     ? applyMatrixToPoint(worldM, {
         x: pathBox.x + pathBox.width / 2,
@@ -268,10 +277,14 @@ export function InlineTextEditor({
               height: `${boxHeightPx}px`,
               fontFamily: `"${editingLayer.fontFamily}", sans-serif`,
               fontWeight: editingLayer.fontWeight,
+              fontStyle: resolveEffectiveFontStyle(editingLayer.fontFamily, editingLayer.fontStyle),
               fontSize: `${editingLayer.fontSize * zoom}px`,
               lineHeight: String(editingLayer.lineHeight),
               letterSpacing: `${(editingLayer.letterSpacing ?? 0) * zoom}px`,
               textAlign: editingLayer.align,
+              textTransform: editingLayer.textTransform ?? 'none',
+              whiteSpace: hasBox ? 'pre-wrap' : 'pre',
+              wordBreak: hasBox ? 'break-word' : 'normal',
               color: getPrimaryColor(editingLayer.fill, '#1c1b1a'),
               transformOrigin: `${originX}px 0px`,
               transform: `rotate(${worldTransform.rotation}deg) scale(${worldTransform.scaleX}, ${worldTransform.scaleY})`,

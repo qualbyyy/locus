@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Redo2, Settings, Sparkles, Undo2 } from 'lucide-react';
+import {
+  ClipboardCheck,
+  GraduationCap,
+  Redo2,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Undo2,
+} from 'lucide-react';
 import { MenuBar, type MenuBarActions, type MenuBarState } from './MenuBar';
+
+export interface ActiveTaskSummary {
+  title: string;
+  passed: number;
+  total: number;
+  isPanelOpen: boolean;
+}
 
 interface TopBarProps {
   documentName: string;
@@ -14,6 +29,12 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenCommandBar: () => void;
+  onRunPreflight?: () => void;
+  activeTaskSummary?: ActiveTaskSummary | null;
+  onToggleTaskPanel?: () => void;
+  aiDisabled?: boolean;
+  classroomMode?: boolean;
+  courseLabel?: string | null;
   onFitArtboard: () => void;
   onOpenSettings: () => void;
 }
@@ -30,6 +51,12 @@ export function TopBar({
   onUndo,
   onRedo,
   onOpenCommandBar,
+  onRunPreflight,
+  activeTaskSummary,
+  onToggleTaskPanel,
+  aiDisabled = false,
+  classroomMode = false,
+  courseLabel = null,
   onFitArtboard,
   onOpenSettings,
 }: TopBarProps) {
@@ -136,21 +163,63 @@ export function TopBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <button
-          type="button"
-          data-tour="topbar.commandBar"
-          onClick={onOpenCommandBar}
-          title="Командная строка и ИИ (Ctrl+K)"
-          className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink hover:border-paper-accent"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-          <span className="hidden whitespace-nowrap text-paper-muted lg:inline">
-            Команда ИИ…
+        {classroomMode && (
+          <span
+            title="Включён учебный режим (без ИИ)"
+            className="hidden h-7 items-center gap-1 rounded border border-paper-border bg-paper-bg px-2 text-[11px] font-medium text-paper-muted lg:flex"
+          >
+            <GraduationCap className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            <span className="whitespace-nowrap">{courseLabel || 'Учебный режим'}</span>
           </span>
-          <kbd className="rounded border border-paper-border bg-paper-panel px-1 py-0.2 font-display text-[10px] text-paper-muted">
-            Ctrl+K
-          </kbd>
-        </button>
+        )}
+
+        {activeTaskSummary && onToggleTaskPanel && (
+          <button
+            type="button"
+            onClick={onToggleTaskPanel}
+            title={`Задание: ${activeTaskSummary.title}`}
+            className={`flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] ${
+              activeTaskSummary.isPanelOpen
+                ? 'border-paper-accent bg-paper-accent/10 text-paper-ink'
+                : 'border-paper-border bg-paper-bg text-paper-ink hover:border-paper-accent'
+            }`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            <span className="whitespace-nowrap">
+              {activeTaskSummary.passed}/{activeTaskSummary.total}
+            </span>
+          </button>
+        )}
+
+        {onRunPreflight && (
+          <button
+            type="button"
+            onClick={onRunPreflight}
+            title="Проверка макета перед печатью (Preflight)"
+            className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink hover:border-paper-accent"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
+          </button>
+        )}
+
+        {!aiDisabled && (
+          <button
+            type="button"
+            data-tour="topbar.commandBar"
+            onClick={onOpenCommandBar}
+            title="Командная строка и ИИ (Ctrl+K)"
+            className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink hover:border-paper-accent"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            <span className="hidden whitespace-nowrap text-paper-muted lg:inline">
+              Команда ИИ…
+            </span>
+            <kbd className="rounded border border-paper-border bg-paper-panel px-1 py-0.2 font-display text-[10px] text-paper-muted">
+              Ctrl+K
+            </kbd>
+          </button>
+        )}
 
         <span className="h-4 w-px bg-paper-border" />
 

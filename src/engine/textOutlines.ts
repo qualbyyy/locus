@@ -3,6 +3,7 @@ import paper from 'paper/dist/paper-core';
 import {
   createFontkitFont,
   loadFontBytes,
+  resolveEffectiveFontStyle,
   subscribeFonts,
 } from '../core/fonts';
 import {
@@ -14,11 +15,12 @@ import {
   multiplyMatrices,
 } from '../core/math';
 import { getLayerWorldMatrix, getParentWorldMatrix } from '../core/layerTree';
-import type { Layer, PathLayer, Point2D, SubPath, TextLayer } from '../core/types';
+import type { FontStyle, Layer, PathLayer, Point2D, SubPath, TextLayer } from '../core/types';
 import {
   buildTransformedPaperPath,
   resolveTextPathTracking,
 } from './textOnPath';
+import { applyTextTransform, layoutTextLayer } from './textLayout';
 
 export { createFontkitFont };
 
@@ -46,14 +48,16 @@ subscribeFonts(() => {
 
 async function getLoadedFont(
   family: TextLayer['fontFamily'],
-  weight: TextLayer['fontWeight']
+  weight: TextLayer['fontWeight'],
+  style: FontStyle = 'normal'
 ): Promise<Font> {
-  const key = `${family}:${weight}`;
+  const effectiveStyle = resolveEffectiveFontStyle(family, style);
+  const key = `${family}:${weight}:${effectiveStyle}`;
   const cached = fontObjectCache.get(key);
   if (cached) {
     return cached;
   }
-  const bytes = await loadFontBytes(family, weight);
+  const bytes = await loadFontBytes(family, weight, effectiveStyle);
   const font = createFontkitFont(bytes);
   fontObjectCache.set(key, font);
   return font;
@@ -150,11 +154,13 @@ export async function convertTextLayerToOutlines(
   pathLayer?: PathLayer | null,
   sceneLayers?: Layer[]
 ): Promise<TextOutlinesResult | null> {
-  const font = await getLoadedFont(layer.fontFamily, layer.fontWeight);
+  const font = await getLoadedFont(
+    layer.fontFamily,
+    layer.fontWeight,
+    layer.fontStyle ?? 'normal'
+  );
   const k = layer.fontSize / Math.max(1, font.unitsPerEm);
   const tracking = layer.letterSpacing ?? 0;
-  const step = layer.fontSize * layer.lineHeight;
-  const lines = (layer.content || '').split('\n');
   const worldSubpaths: SubPath[] = [];
 
   const scopes = (
@@ -296,7 +302,7 @@ export async function convertTextLayerToOutlines(
       if (curve) {
 
         const curveLen = curve.length;
-        const singleLine = (layer.content || '').replace(/\r?\n/g, ' ');
+        const singleLine = applyTextTransform(layer.content || '', layer.textTransform).replace(/\r?\n/g, ' ');
         if (singleLine.length > 0 && curveLen > 1e-4) {
           const run = font.layout(singleLine);
           const count = run.glyphs.length;
@@ -360,30 +366,26 @@ export async function convertTextLayerToOutlines(
         }
       }
     } else {
-      lines.forEach((line, lineIdx) => {
-        if (!line.length) return;
-        const run = font.layout(line);
-        const count = run.glyphs.length;
-        if (count === 0) return;
-
-        const lineWidth =
+      const fontMeasure = (txt: string): number => {
+        if (!txt) return 0;
+        const run = font.layout(txt);
+        return (
           run.positions.reduce((sum, pos) => sum + pos.xAdvance * k, 0) +
-          Math.max(0, count - 1) * tracking;
+          Math.max(0, run.glyphs.length - 1) * tracking
+        );
+      };
+      const layout = layoutTextLayer(layer, fontMeasure);
 
-        let penX =
-          layer.align === 'center'
-            ? -lineWidth / 2
-            : layer.align === 'right'
-              ? -lineWidth
-              : 0;
-        const baselineY = layer.fontSize * 0.85 + lineIdx * step;
-
-        for (let j = 0; j < count; j++) {
+      const layoutRunAt = (txt: string, startX: number, baselineY: number) => {
+        if (!txt.length) return;
+        const run = font.layout(txt);
+        const count = run.glyphs.length;
+        let penX = startX;
+        for (let j = 0; j < count; j += 1) {
           const glyph = run.glyphs[j];
           const pos = run.positions[j];
           const originX = penX + pos.xOffset * k;
           const originY = baselineY - pos.yOffset * k;
-
           const glyphSubpaths = extractGlyphSubpaths(glyph.path, (gx, gy) =>
             localToWorld(layer, {
               x: originX + gx * k,
@@ -395,7 +397,17 @@ export async function convertTextLayerToOutlines(
           }
           penX += pos.xAdvance * k + tracking;
         }
-      });
+      };
+
+      for (const line of layout.lines) {
+        if (line.justified) {
+          for (const word of line.words) {
+            layoutRunAt(word.text, word.x, line.baselineY);
+          }
+        } else {
+          layoutRunAt(line.text, line.x, line.baselineY);
+        }
+      }
     }
   } finally {
     scope.remove();

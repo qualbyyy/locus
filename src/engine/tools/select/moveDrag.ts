@@ -74,15 +74,16 @@ export function updateMoveDrag(
 
   let guides: SmartGuideLine[] | null = null;
   const settings = useSettingsStore.getState().settings;
+  const state = useEditorStore.getState();
+  const ab = getActiveArtboard(state.scene, state.activeArtboardId);
   const canSnap =
     !(event.ctrlKey || event.metaKey) &&
     (settings.snapToGrid ||
       settings.snapToObjects ||
       settings.snapToArtboard ||
+      Boolean(ab.layoutGrid?.enabled) ||
       (settings.snapToGuides && settings.showGuides));
   if (canSnap) {
-    const state = useEditorStore.getState();
-    const ab = getActiveArtboard(state.scene, state.activeArtboardId);
     const movingBox: BBox = {
       x: drag.initialWorldBBox.x + dx,
       y: drag.initialWorldBBox.y + dy,
@@ -100,6 +101,7 @@ export function updateMoveDrag(
         snapToArtboard: settings.snapToArtboard,
         snapToGuides: settings.snapToGuides && settings.showGuides,
         manualGuides: state.scene.guides,
+        layoutGrid: ab.layoutGrid,
         thresholdWorld:
           settings.snapThreshold / Math.max(0.05, ctx.scope.view.zoom),
       }

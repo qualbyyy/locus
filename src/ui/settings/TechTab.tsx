@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { useRuntimePolicyStore } from '../../core/runtimePolicy';
 import {
   type AppSettings,
   type SettingsPatch,
@@ -24,6 +25,8 @@ export function TechTab({
   onRestoreDraft,
 }: TechTabProps) {
   const lastAutosaveAt = useSettingsStore((s) => s.lastAutosaveAt);
+  const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
+  const forcedNoAi = runtimePolicy.classroomMode || !runtimePolicy.aiEnabled;
   const [confirmReset, setConfirmReset] = useState(false);
   const [draftState, setDraftState] = useState<{
     savedAt: number;
@@ -88,6 +91,18 @@ export function TechTab({
         onChange={(animationsEnabled) =>
           updateSettings({ animationsEnabled })
         }
+      />
+
+      <ToggleRow
+        label="Скрыть функции ИИ"
+        hint={
+          forcedNoAi
+            ? 'Учебный режим активирован политикой класса (classroom.json / --classroom)'
+            : 'Убирает кнопку ИИ, командную строку и вкладку настроек ИИ — удобно на занятиях'
+        }
+        checked={forcedNoAi ? true : settings.hideAi}
+        disabled={forcedNoAi}
+        onChange={(hideAi) => updateSettings({ hideAi })}
       />
 
       <ToggleRow

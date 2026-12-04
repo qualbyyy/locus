@@ -270,6 +270,45 @@ export function updateResizeSingleDrag(
   const rotDx = dx * cos + dy * sin;
   const rotDy = -dx * sin + dy * cos;
 
+  // Horizontal side handle on free text changes frame width (boxWidth) instead of stretching scaleX
+  if (
+    drag.layer.type === 'text' &&
+    !drag.layer.pathId &&
+    drag.moveY === 0 &&
+    drag.moveX !== 0 &&
+    !event.shiftKey
+  ) {
+    const absSx = Math.max(0.05, Math.abs(drag.layer.scaleX));
+    const nextBoxWidth = Math.max(24, Math.round((rotDx * drag.moveX) / absSx));
+    const newBoxX0 =
+      drag.layer.align === 'center'
+        ? -nextBoxWidth / 2
+        : drag.layer.align === 'right'
+          ? -nextBoxWidth
+          : 0;
+    const newBoxX1 = newBoxX0 + nextBoxWidth;
+    const newAnchorLocalX = drag.moveX === -1 ? newBoxX1 : newBoxX0;
+    const anchorOffset = localVectorToWorld(
+      {
+        rotation: drag.layer.rotation,
+        scaleX: drag.layer.scaleX,
+        scaleY: drag.layer.scaleY,
+      },
+      { x: newAnchorLocalX, y: drag.anchorLocal.y }
+    );
+    drag.hasMoved = true;
+    return new Map<string, Partial<Layer>>([
+      [
+        drag.layer.id,
+        {
+          boxWidth: nextBoxWidth,
+          x: drag.anchorScope.x - anchorOffset.x,
+          y: drag.anchorScope.y - anchorOffset.y,
+        },
+      ],
+    ]);
+  }
+
   let nextScaleX =
     drag.moveX !== 0 && Math.abs(drag.spanLocal.x) > 1e-6
       ? rotDx / drag.spanLocal.x

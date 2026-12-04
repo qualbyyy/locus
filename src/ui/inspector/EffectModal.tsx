@@ -192,7 +192,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="animate-rise flex w-full max-w-sm flex-col overflow-hidden rounded-md border border-paper-border bg-paper-panel shadow-xl"
+        className="animate-rise flex w-full max-w-sm flex-col overflow-hidden rounded-md border border-paper-border bg-paper-panel"
       >
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
           <div className="flex min-w-0 items-center gap-2">

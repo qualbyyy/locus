@@ -21,6 +21,7 @@ export interface ContextMenuTarget {
   layerIds: string[];
   hasCopiedLayers: boolean;
   hasGroupSelected?: boolean;
+  aiDisabled?: boolean;
 }
 
 export interface ContextMenuItem {
@@ -78,13 +79,17 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
       { id: 'bringForward', label: 'Переместить вперёд', separatorBefore: true },
       { id: 'sendBackward', label: 'Переместить назад' },
       { id: 'exportSelection', label: 'Экспорт выделенного…', separatorBefore: true },
-      {
-        id: 'ai',
-        label: 'ИИ…',
-        disabled: false,
-        separatorBefore: true,
-        emphasis: 'accent',
-      },
+      ...(target.aiDisabled
+        ? []
+        : [
+            {
+              id: 'ai' as const,
+              label: 'ИИ…',
+              disabled: false,
+              separatorBefore: true,
+              emphasis: 'accent' as const,
+            },
+          ]),
     ];
   }
 

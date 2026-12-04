@@ -347,7 +347,7 @@ export function CommandBar({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`animate-rise flex w-full max-w-[680px] flex-col overflow-hidden rounded-lg border bg-paper-panel text-paper-ink shadow-2xl ${
+        className={`animate-rise flex w-full max-w-[680px] flex-col overflow-hidden rounded-lg border bg-paper-panel text-paper-ink ${
           isDragOver ? 'border-paper-accent ring-2 ring-paper-accent/40' : 'border-paper-border'
         }`}
       >

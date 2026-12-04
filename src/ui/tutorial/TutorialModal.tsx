@@ -20,6 +20,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { isAiDisabled, useRuntimePolicyStore } from '../../core/runtimePolicy';
 import { useSettingsStore } from '../../core/settings';
 import { formatShortcutCombo, getEffectiveShortcut } from '../../core/shortcuts';
 import {
@@ -264,6 +265,12 @@ export function TutorialModal() {
 
   const settings = useSettingsStore((state) => state.settings);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
+  const runtimePolicy = useRuntimePolicyStore((state) => state.policy);
+  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi);
+  const chapters = useMemo(
+    () => (aiDisabled ? TUTORIAL_CHAPTERS.filter((c) => c.id !== 'ai') : TUTORIAL_CHAPTERS),
+    [aiDisabled]
+  );
   const progress = settings.tutorial;
 
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -292,27 +299,23 @@ export function TutorialModal() {
   }, [isOpen]);
 
   const chapterStats = useMemo(
-    () =>
-      TUTORIAL_CHAPTERS.map((chapter) => getChapterStats(progress, chapter)),
-    [progress]
+    () => chapters.map((chapter) => getChapterStats(progress, chapter)),
+    [chapters, progress]
   );
   const completedChapters = chapterStats.filter(
     (stats) => stats.totalLessons > 0 && stats.completedLessons === stats.totalLessons
   ).length;
   const chapterPercent =
-    TUTORIAL_CHAPTERS.length === 0
+    chapters.length === 0
       ? 100
-      : Math.round((completedChapters / TUTORIAL_CHAPTERS.length) * 100);
-  const results = useMemo(
-    () => searchTutorial(TUTORIAL_CHAPTERS, search),
-    [search]
-  );
+      : Math.round((completedChapters / chapters.length) * 100);
+  const results = useMemo(() => searchTutorial(chapters, search), [chapters, search]);
 
   if (!isOpen) return null;
 
   const activeChapter =
-    (activeChapterId && TUTORIAL_CHAPTERS.find((item) => item.id === activeChapterId)) ||
-    TUTORIAL_CHAPTERS[0];
+    (activeChapterId && chapters.find((item) => item.id === activeChapterId)) ||
+    chapters[0];
   const activeLesson = activeLessonId
     ? TUTORIAL_LESSON_BY_ID[activeLessonId] ?? null
     : null;
@@ -344,7 +347,7 @@ export function TutorialModal() {
           </div>
           <div className="flex items-center gap-3">
             <span className="text-[11px] text-paper-muted">
-              {completedChapters} из {TUTORIAL_CHAPTERS.length} глав · {chapterPercent}%
+              {completedChapters} из {chapters.length} глав · {chapterPercent}%
             </span>
             <button
               type="button"
@@ -373,7 +376,7 @@ export function TutorialModal() {
             </label>
 
             <div className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-              {TUTORIAL_CHAPTERS.map((chapter) => {
+              {chapters.map((chapter) => {
                 const stats = getChapterStats(progress, chapter);
                 const active = chapter.id === activeChapter?.id;
                 const Icon = CHAPTER_ICONS[chapter.icon];

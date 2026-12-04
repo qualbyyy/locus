@@ -26,12 +26,15 @@ import { clonePaint, cloneStroke } from '../paint';
 import { useEditorStore } from '../store';
 import type {
   FontFamily,
+  FontStyle,
   GroupLayer,
   Paint,
   PathLayer,
   Scene,
   StrokeStyle,
+  TextAlign,
   TextLayer,
+  TextTransform,
 } from '../types';
 import { runCommandBatch } from './document';
 import { clearTextPathProps, commitScene, createLayerId } from './helpers';
@@ -46,9 +49,12 @@ export function createTextLayer(params: {
   fontSize?: number;
   fontFamily?: FontFamily;
   fontWeight?: 400 | 700;
+  fontStyle?: FontStyle;
   lineHeight?: number;
   letterSpacing?: number;
-  align?: 'left' | 'center' | 'right';
+  align?: TextAlign;
+  textTransform?: TextTransform;
+  boxWidth?: number;
   fill?: Paint;
   stroke?: StrokeStyle | null;
   name?: string;
@@ -80,6 +86,7 @@ export function createTextLayer(params: {
     fontSize: clamp(params.fontSize ?? 48, 6, 1000),
     fontFamily: params.fontFamily ?? 'Inter',
     fontWeight: params.fontWeight ?? 400,
+    ...(params.fontStyle === 'italic' ? { fontStyle: 'italic' as const } : {}),
     lineHeight: clamp(params.lineHeight ?? 1.2, 0.6, 4),
     ...(params.letterSpacing !== undefined
       ? { letterSpacing: clamp(params.letterSpacing, -20, 200) }
@@ -87,6 +94,12 @@ export function createTextLayer(params: {
     fill: clonePaint(params.fill ?? '#1c1b1a'),
     ...(params.stroke ? { stroke: cloneStroke(params.stroke) } : {}),
     align: params.align ?? 'left',
+    ...(params.textTransform && params.textTransform !== 'none'
+      ? { textTransform: params.textTransform }
+      : {}),
+    ...(params.boxWidth !== undefined && Number.isFinite(params.boxWidth) && params.boxWidth > 0
+      ? { boxWidth: clamp(params.boxWidth, 20, 10000) }
+      : {}),
     ...(params.pathId ? { pathId: params.pathId } : {}),
     ...(params.pathOffset !== undefined
       ? { pathOffset: clamp(params.pathOffset, 0, 100) }

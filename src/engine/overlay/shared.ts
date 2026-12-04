@@ -104,6 +104,7 @@ export interface OverlayRenderState {
   grid?: { show: boolean; size: number; opacity: number };
   guides?: SmartGuideLine[] | null;
   showGuides?: boolean;
+  showPrintMarks?: boolean;
   draggingGuide?: {
     id?: string;
     orientation: 'horizontal' | 'vertical';

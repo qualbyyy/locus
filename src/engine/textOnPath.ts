@@ -1,3 +1,4 @@
+import { buildCanvasFontString } from '../core/fonts';
 import { findLayerById, getLayerWorldMatrix, getParentWorldMatrix } from '../core/layerTree';
 import {
   IDENTITY_MATRIX,
@@ -51,7 +52,7 @@ function getMeasureContext(): CanvasRenderingContext2D | null {
 export function createTextCharMeasurer(layer: TextLayer): (ch: string) => number {
   const ctx = getMeasureContext();
   if (ctx) {
-    ctx.font = `${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
+    ctx.font = buildCanvasFontString(layer);
     return (ch: string) => Math.max(layer.fontSize * 0.25, ctx.measureText(ch).width);
   }
   return (ch: string) =>

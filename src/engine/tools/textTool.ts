@@ -11,7 +11,7 @@ import {
 } from '../../core/layerTree';
 import { applyMatrixToPoint, invertMatrix } from '../../core/math';
 import { useEditorStore } from '../../core/store';
-import type { Layer, TextLayer } from '../../core/types';
+import type { Layer, Point2D, TextLayer } from '../../core/types';
 import {
   beginTextPathHandleDrag,
   computeTextPathHandlePatch,
@@ -115,6 +115,8 @@ export function createTextTool(): CanvasToolController {
   let lastHoveredPathId: string | null = null;
   let handleDrag: TextPathHandleDragState | null = null;
   let handleDraftPatch: Partial<TextLayer> | null = null;
+  let frameDragStart: Point2D | null = null;
+  let frameDragActive = false;
 
   const updateHover = (hoveredTextPathId: string | null, ctx: ToolContext) => {
     if (hoveredTextPathId === lastHoveredPathId) return;
@@ -171,20 +173,28 @@ export function createTextTool(): CanvasToolController {
         }
       }
 
-      const invScope = invertMatrix(
-        getScopeWorldMatrix(state.scene.layers, state.editingGroupId)
-      );
-      const localPt = applyMatrixToPoint(invScope, event.point);
-
-      const created = createTextLayer({
-        x: Math.round(localPt.x),
-        y: Math.round(localPt.y),
-        parentGroupId: state.editingGroupId,
-      });
-      ctx.startTextEditing(created.id, true);
+      frameDragStart = { x: event.point.x, y: event.point.y };
+      frameDragActive = false;
     },
 
     onMouseDrag(event: ToolPointerEvent, ctx: ToolContext) {
+      if (frameDragStart) {
+        const dx = event.point.x - frameDragStart.x;
+        const dy = event.point.y - frameDragStart.y;
+        if (Math.hypot(dx, dy) > 6) {
+          frameDragActive = true;
+          ctx.redrawOverlay({
+            marquee: {
+              x: Math.min(frameDragStart.x, event.point.x),
+              y: Math.min(frameDragStart.y, event.point.y),
+              width: Math.abs(dx),
+              height: Math.abs(dy),
+            },
+          });
+          ctx.scope.view.update();
+        }
+        return;
+      }
       if (!handleDrag) return;
       const state = useEditorStore.getState();
       const patch = computeTextPathHandlePatch(
@@ -203,7 +213,7 @@ export function createTextTool(): CanvasToolController {
     },
 
     onMouseMove(event: ToolPointerEvent, ctx: ToolContext) {
-      if (handleDrag) return;
+      if (handleDrag || frameDragStart) return;
       const hitText = findTopLayerAtPoint(
         ctx,
         event.point,
@@ -217,7 +227,42 @@ export function createTextTool(): CanvasToolController {
       updateHover(findHitPathLayerId(ctx, event.point, isPathMode), ctx);
     },
 
-    onMouseUp(_event: ToolPointerEvent, ctx: ToolContext) {
+    onMouseUp(event: ToolPointerEvent, ctx: ToolContext) {
+      if (frameDragStart) {
+        const startWorld = frameDragStart;
+        const wasDrag = frameDragActive;
+        frameDragStart = null;
+        frameDragActive = false;
+        ctx.redrawOverlay({ marquee: undefined });
+        ctx.scope.view.update();
+
+        const state = useEditorStore.getState();
+        const invScope = invertMatrix(
+          getScopeWorldMatrix(state.scene.layers, state.editingGroupId)
+        );
+        const localStart = applyMatrixToPoint(invScope, startWorld);
+        const localEnd = applyMatrixToPoint(invScope, event.point);
+        const dragW = Math.abs(localEnd.x - localStart.x);
+
+        if (wasDrag && dragW >= 24) {
+          const created = createTextLayer({
+            x: Math.round(Math.min(localStart.x, localEnd.x)),
+            y: Math.round(Math.min(localStart.y, localEnd.y)),
+            boxWidth: Math.round(dragW),
+            content: 'Текстовый блок',
+            parentGroupId: state.editingGroupId,
+          });
+          ctx.startTextEditing(created.id, true);
+        } else {
+          const created = createTextLayer({
+            x: Math.round(localStart.x),
+            y: Math.round(localStart.y),
+            parentGroupId: state.editingGroupId,
+          });
+          ctx.startTextEditing(created.id, true);
+        }
+        return;
+      }
       if (!handleDrag) return;
       const committed = handleDrag.hasMoved ? handleDraftPatch : null;
       const targetId = handleDrag.layer.id;
@@ -245,6 +290,9 @@ export function createTextTool(): CanvasToolController {
     cancel(ctx: ToolContext) {
       handleDrag = null;
       handleDraftPatch = null;
+      frameDragStart = null;
+      frameDragActive = false;
+      ctx.redrawOverlay({ marquee: undefined });
       updateHover(null, ctx);
     },
   };

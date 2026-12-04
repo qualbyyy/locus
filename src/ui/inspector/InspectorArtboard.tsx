@@ -9,8 +9,17 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ExportKind } from '../../core/documentFile';
-import { DOCUMENT_PRESETS, type Artboard, type Scene } from '../../core/types';
-import { HexColorRow, NumberField } from '../InspectorControls';
+import {
+  DOCUMENT_PRESETS,
+  type Artboard,
+  type DocumentUnit,
+  type LayoutGrid,
+  type PrintSettings,
+  type Scene,
+} from '../../core/types';
+import { formatDimensions, getUnitLabel, pxToUnit, unitToPx } from '../../core/units';
+import { Checkbox } from '../controls';
+import { HexColorRow, NumberField, SegmentedButton } from '../InspectorControls';
 
 function ArtboardPresetSelect({
   width,
@@ -21,7 +30,7 @@ function ArtboardPresetSelect({
   width: number;
   height: number;
   dpi: number;
-  onSelect: (patch: Pick<Scene, 'width' | 'height' | 'dpi'>) => void;
+  onSelect: (patch: Partial<Pick<Scene, 'width' | 'height' | 'dpi' | 'unit' | 'print'>>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -70,7 +79,7 @@ function ArtboardPresetSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded border border-paper-border bg-paper-panel py-1">
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
           {DOCUMENT_PRESETS.map((preset) => {
             const active = activePreset?.id === preset.id;
             return (
@@ -82,6 +91,8 @@ function ArtboardPresetSelect({
                     width: preset.width,
                     height: preset.height,
                     dpi: preset.dpi,
+                    ...(preset.unit !== undefined ? { unit: preset.unit } : {}),
+                    ...(preset.print !== undefined ? { print: preset.print } : {}),
                   });
                   setOpen(false);
                 }}
@@ -181,13 +192,19 @@ export interface InspectorArtboardProps {
   artboards: Artboard[];
   activeArtboard: Artboard;
   dpi: number;
+  unit?: DocumentUnit;
+  print?: PrintSettings;
+  showPrintMarks?: boolean;
+  onTogglePrintMarks?: () => void;
   onSelectArtboard: (artboardId: string) => void;
   onAddArtboard: () => void;
   onDuplicateArtboard: (artboardId: string) => void;
   onDeleteArtboard: (artboardId: string) => void;
   onUpdateArtboard: (
-    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background'>> & {
+    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>> & {
       dpi?: number;
+      unit?: DocumentUnit;
+      print?: PrintSettings;
     }
   ) => void;
   onExportArtboard?: (kind: ExportKind, artboardId: string) => void;
@@ -198,6 +215,10 @@ export function InspectorArtboard({
   artboards,
   activeArtboard,
   dpi,
+  unit = 'px',
+  print,
+  showPrintMarks = true,
+  onTogglePrintMarks,
   onSelectArtboard,
   onAddArtboard,
   onDuplicateArtboard,
@@ -206,6 +227,48 @@ export function InspectorArtboard({
   onExportArtboard,
   onImportBackgroundImage,
 }: InspectorArtboardProps) {
+  const unitLabel = getUnitLabel(unit);
+  const dimDecimals = unit === 'px' ? 0 : unit === 'cm' ? 2 : 1;
+  const dimStep = unit === 'px' ? 1 : unit === 'cm' ? 0.5 : 1;
+  const currentPrint: PrintSettings = print ?? {
+    bleedMm: 0,
+    safeMarginMm: 0,
+    colorMode: 'rgb',
+  };
+  const updatePrint = (patch: Partial<PrintSettings>) => {
+    onUpdateArtboard({
+      print: { ...currentPrint, ...patch },
+    });
+  };
+
+  const currentGrid: LayoutGrid = activeArtboard.layoutGrid ?? {
+    enabled: false,
+    columns: 12,
+    gutter: 20,
+    marginX: 48,
+    marginY: 48,
+    color: '#ef4444',
+  };
+  const updateLayoutGrid = (patch: Partial<LayoutGrid>) => {
+    onUpdateArtboard({
+      layoutGrid: { ...currentGrid, ...patch },
+    });
+  };
+  const applyGridPreset = (columns: number) => {
+    const marginX = Math.max(24, Math.round(activeArtboard.width * 0.06));
+    const marginY = Math.max(24, Math.round(activeArtboard.height * 0.05));
+    const gutter = columns <= 3 ? 24 : 16;
+    onUpdateArtboard({
+      layoutGrid: {
+        ...currentGrid,
+        enabled: true,
+        columns,
+        gutter,
+        marginX,
+        marginY,
+      },
+    });
+  };
   return (
     <div className="flex flex-col gap-3 p-3">
       <div className="flex flex-col gap-1.5">
@@ -304,13 +367,31 @@ export function InspectorArtboard({
         onSelect={(patch) => onUpdateArtboard(patch)}
       />
 
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] text-paper-muted">Единицы измерения</span>
+        <div className="flex gap-1">
+          {(['px', 'mm', 'cm'] as const).map((u) => (
+            <SegmentedButton
+              key={u}
+              active={unit === u}
+              label={getUnitLabel(u)}
+              onClick={() => onUpdateArtboard({ unit: u })}
+            />
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
         <NumberField
-          label="Ширина (px)"
-          value={activeArtboard.width}
-          min={64}
-          max={16000}
-          onCommit={(width) => onUpdateArtboard({ width })}
+          label={`Ширина (${unitLabel})`}
+          value={pxToUnit(activeArtboard.width, unit, dpi)}
+          decimals={dimDecimals}
+          step={dimStep}
+          min={pxToUnit(64, unit, dpi)}
+          max={pxToUnit(16000, unit, dpi)}
+          onCommit={(val) =>
+            onUpdateArtboard({ width: Math.round(unitToPx(val, unit, dpi)) })
+          }
         />
         <button
           type="button"
@@ -326,13 +407,23 @@ export function InspectorArtboard({
           <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
         <NumberField
-          label="Высота (px)"
-          value={activeArtboard.height}
-          min={64}
-          max={16000}
-          onCommit={(height) => onUpdateArtboard({ height })}
+          label={`Высота (${unitLabel})`}
+          value={pxToUnit(activeArtboard.height, unit, dpi)}
+          decimals={dimDecimals}
+          step={dimStep}
+          min={pxToUnit(64, unit, dpi)}
+          max={pxToUnit(16000, unit, dpi)}
+          onCommit={(val) =>
+            onUpdateArtboard({ height: Math.round(unitToPx(val, unit, dpi)) })
+          }
         />
       </div>
+
+      {unit !== 'px' && (
+        <span className="text-[10px] text-paper-muted">
+          В пикселях: {formatDimensions(activeArtboard.width, activeArtboard.height, 'px', dpi)}
+        </span>
+      )}
 
       <NumberField
         label="Разрешение (DPI)"
@@ -341,6 +432,155 @@ export function InspectorArtboard({
         max={600}
         onCommit={(nextDpi) => onUpdateArtboard({ dpi: nextDpi })}
       />
+
+      <div className="flex flex-col gap-2 border-t border-paper-border pt-2.5">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[11px] font-medium text-paper-muted">
+            Полиграфия и печать
+          </span>
+          <span className="text-[10px] text-paper-muted">
+            Для типографии выбирайте CMYK и запас фона (вылеты) по краям
+          </span>
+        </div>
+
+        <div className="flex gap-1">
+          <SegmentedButton
+            active={currentPrint.colorMode === 'rgb'}
+            label="RGB (экран)"
+            onClick={() => updatePrint({ colorMode: 'rgb' })}
+          />
+          <SegmentedButton
+            active={currentPrint.colorMode === 'cmyk'}
+            label="CMYK (печать)"
+            onClick={() => updatePrint({ colorMode: 'cmyk' })}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <NumberField
+            label="Вылеты под обрез (мм)"
+            value={currentPrint.bleedMm}
+            min={0}
+            max={20}
+            step={0.5}
+            decimals={1}
+            onCommit={(bleedMm) => updatePrint({ bleedMm })}
+          />
+          <div className="flex gap-1">
+            {[0, 2, 3, 5].map((mm) => (
+              <button
+                key={mm}
+                type="button"
+                onClick={() => updatePrint({ bleedMm: mm })}
+                className={`flex-1 rounded border py-0.5 text-[10px] transition-colors ${
+                  Math.abs(currentPrint.bleedMm - mm) < 0.05
+                    ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
+                    : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                }`}
+              >
+                {mm} мм
+              </button>
+            ))}
+          </div>
+          <span className="text-[10px] text-paper-muted">
+            Запас фона за край листа, чтобы после резки не было белых полос
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-0.5">
+          <NumberField
+            label="Охранная зона (мм)"
+            value={currentPrint.safeMarginMm}
+            min={0}
+            max={25}
+            step={0.5}
+            decimals={1}
+            onCommit={(safeMarginMm) => updatePrint({ safeMarginMm })}
+          />
+          <span className="text-[10px] text-paper-muted">
+            Отступ внутрь от края реза — не ставьте сюда важный текст
+          </span>
+        </div>
+
+        {onTogglePrintMarks && (
+          <Checkbox
+            checked={showPrintMarks}
+            onChange={() => onTogglePrintMarks()}
+            label="Показать рамки вылетов и охранной зоны"
+          />
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-paper-border pt-2.5">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[11px] font-medium text-paper-muted">
+            Модульная сетка (колонки)
+          </span>
+          <span className="text-[10px] text-paper-muted">
+            Удобно выравнивать заголовки, колонки текста и фото
+          </span>
+        </div>
+
+        <Checkbox
+          checked={currentGrid.enabled}
+          onChange={(enabled) => updateLayoutGrid({ enabled })}
+          label="Показать колонки"
+        />
+
+        <div className="grid grid-cols-3 gap-1">
+          {[
+            { cols: 3, label: '3 кол. (Буклет)' },
+            { cols: 6, label: '6 кол.' },
+            { cols: 12, label: '12 кол. (Афиша)' },
+          ].map((preset) => (
+            <button
+              key={preset.cols}
+              type="button"
+              onClick={() => applyGridPreset(preset.cols)}
+              className={`rounded border px-1 py-1 text-[10px] transition-colors ${
+                currentGrid.enabled && currentGrid.columns === preset.cols
+                  ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
+                  : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        {currentGrid.enabled && (
+          <div className="animate-fade-in grid grid-cols-2 gap-1.5">
+            <NumberField
+              label="Колонки"
+              value={currentGrid.columns}
+              min={1}
+              max={24}
+              onCommit={(columns) => updateLayoutGrid({ columns })}
+            />
+            <NumberField
+              label="Межколонник (px)"
+              value={currentGrid.gutter}
+              min={0}
+              max={500}
+              onCommit={(gutter) => updateLayoutGrid({ gutter })}
+            />
+            <NumberField
+              label="Поля X (px)"
+              value={currentGrid.marginX}
+              min={0}
+              max={2000}
+              onCommit={(marginX) => updateLayoutGrid({ marginX })}
+            />
+            <NumberField
+              label="Поля Y (px)"
+              value={currentGrid.marginY}
+              min={0}
+              max={2000}
+              onCommit={(marginY) => updateLayoutGrid({ marginY })}
+            />
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Фон артборда</span>

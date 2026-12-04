@@ -1,11 +1,12 @@
 import * as fontkitModule from '@pdf-lib/fontkit';
 import type { Font } from '@pdf-lib/fontkit';
-import type { BuiltinFontFamily, FontFamily } from './types';
+import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
 
 export interface BuiltinFontDescriptor {
   family: BuiltinFontFamily;
   label: string;
   files: Record<400 | 700, string>;
+  italicFiles?: Record<400 | 700, string>;
 }
 
 export interface ProjectFontEntry {
@@ -13,6 +14,7 @@ export interface ProjectFontEntry {
   family: string;
   fileName: string;
   weight: 400 | 700;
+  style?: FontStyle;
   mimeType: string;
   bytes: Uint8Array;
 }
@@ -26,6 +28,10 @@ export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
     files: {
       400: '/fonts/Inter-Regular.ttf',
       700: '/fonts/Inter-Bold.ttf',
+    },
+    italicFiles: {
+      400: '/fonts/Inter-Italic.ttf',
+      700: '/fonts/Inter-BoldItalic.ttf',
     },
   },
   {
@@ -51,6 +57,10 @@ export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
       400: '/fonts/PlayfairDisplay-Regular.ttf',
       700: '/fonts/PlayfairDisplay-Bold.ttf',
     },
+    italicFiles: {
+      400: '/fonts/PlayfairDisplay-Italic.ttf',
+      700: '/fonts/PlayfairDisplay-BoldItalic.ttf',
+    },
   },
   {
     family: 'JetBrains Mono',
@@ -58,6 +68,10 @@ export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
     files: {
       400: '/fonts/JetBrainsMono-Regular.ttf',
       700: '/fonts/JetBrainsMono-Bold.ttf',
+    },
+    italicFiles: {
+      400: '/fonts/JetBrainsMono-Italic.ttf',
+      700: '/fonts/JetBrainsMono-BoldItalic.ttf',
     },
   },
   {
@@ -141,7 +155,10 @@ export function extensionForFontMime(mimeType: string): string {
 function fallbackFamilyFromFileName(fileName: string): string {
   const base = fileName
     .replace(/\.[^.]+$/, '')
-    .replace(/[-_](regular|bold|italic|light|medium|semibold|black|400|700)$/i, '')
+    .replace(
+      /[-_](regular|bold[-_]?italic|bolditalic|bold|italic|oblique|light|medium|semibold|black|400|700)$/i,
+      ''
+    )
     .trim();
   return base || 'Custom Font';
 }
@@ -177,15 +194,21 @@ async function syncBrowserFontFacesForFamily(familyKey: string): Promise<void> {
   if (entries.length === 0) return;
 
   const createdFaces: FontFace[] = [];
-  const multiWeight = entries.length > 1;
   for (const entry of entries) {
     try {
+      const style: FontStyle = entry.style ?? 'normal';
+      const weightsForStyle = new Set(
+        entries
+          .filter((e) => (e.style ?? 'normal') === style)
+          .map((e) => e.weight)
+      );
       const bufferCopy = entry.bytes.buffer.slice(
         entry.bytes.byteOffset,
         entry.bytes.byteOffset + entry.bytes.byteLength
       ) as ArrayBuffer;
       const face = new FontFace(entry.family, bufferCopy, {
-        weight: multiWeight ? String(entry.weight) : '100 900',
+        weight: weightsForStyle.size > 1 ? String(entry.weight) : '100 900',
+        style,
       });
       await face.load();
       document.fonts.add(face);
@@ -204,6 +227,7 @@ export function prepareProjectFontEntry(params: {
   fileName: string;
   family?: string;
   weight?: 400 | 700;
+  style?: FontStyle;
   id?: string;
 }): ProjectFontEntry {
   if (params.bytes.byteLength > PROJECT_FONT_MAX_BYTES) {
@@ -217,13 +241,28 @@ export function prepareProjectFontEntry(params: {
     params.family?.trim() ||
     font.familyName?.trim() ||
     fallbackFamilyFromFileName(params.fileName);
-  const os2 = font['OS/2'] as { usWeightClass?: number } | undefined;
+  const os2 = font['OS/2'] as
+    | {
+        usWeightClass?: number;
+        fsSelection?: number | { italic?: boolean; oblique?: boolean };
+      }
+    | undefined;
   const inferredBold =
     (os2?.usWeightClass !== undefined && os2.usWeightClass >= 600) ||
     /bold|semibold|demibold|black|heavy|700|800|900/i.test(
       `${font.subfamilyName ?? ''} ${params.fileName}`
     );
   const weight: 400 | 700 = params.weight ?? (inferredBold ? 700 : 400);
+  const italicAngle = (font as { italicAngle?: number }).italicAngle;
+  const fsSelectionItalic =
+    typeof os2?.fsSelection === 'number'
+      ? (os2.fsSelection & 0x01) !== 0
+      : Boolean(os2?.fsSelection?.italic || os2?.fsSelection?.oblique);
+  const inferredItalic =
+    fsSelectionItalic ||
+    (typeof italicAngle === 'number' && Math.abs(italicAngle) > 0.5) ||
+    /italic|oblique/i.test(`${font.subfamilyName ?? ''} ${params.fileName}`);
+  const style: FontStyle = params.style ?? (inferredItalic ? 'italic' : 'normal');
   const mimeType = inferFontMimeType(params.fileName, copy);
 
   return {
@@ -231,6 +270,7 @@ export function prepareProjectFontEntry(params: {
     family,
     fileName: params.fileName,
     weight,
+    style,
     mimeType,
     bytes: copy,
   };
@@ -254,12 +294,18 @@ export async function registerProjectFontFromBytes(params: {
   fileName: string;
   family?: string;
   weight?: 400 | 700;
+  style?: FontStyle;
   id?: string;
 }): Promise<ProjectFontEntry> {
   const entry = prepareProjectFontEntry(params);
   const familyKey = entry.family.toLowerCase();
+  const entryStyle = entry.style ?? 'normal';
   for (const [existingId, existing] of projectFonts.entries()) {
-    if (existing.family.toLowerCase() === familyKey && existing.weight === entry.weight) {
+    if (
+      existing.family.toLowerCase() === familyKey &&
+      existing.weight === entry.weight &&
+      (existing.style ?? 'normal') === entryStyle
+    ) {
       projectFonts.delete(existingId);
     }
   }
@@ -273,18 +319,67 @@ export function getProjectFonts(): ProjectFontEntry[] {
   return Array.from(projectFonts.values());
 }
 
+export function hasItalicFont(family: FontFamily): boolean {
+  const builtin = BUILTIN_FONTS.find((font) => font.family === family);
+  if (builtin) {
+    return Boolean(builtin.italicFiles);
+  }
+  const familyKey = family.trim().toLowerCase();
+  for (const entry of projectFonts.values()) {
+    if (
+      entry.family.toLowerCase() === familyKey &&
+      (entry.style ?? 'normal') === 'italic'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolveEffectiveFontStyle(
+  family: FontFamily,
+  style?: FontStyle
+): FontStyle {
+  return style === 'italic' && hasItalicFont(family) ? 'italic' : 'normal';
+}
+
+export function buildCanvasFontString(layer: {
+  fontFamily: FontFamily;
+  fontWeight: 400 | 700;
+  fontStyle?: FontStyle;
+  fontSize: number;
+}): string {
+  const style = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
+  return `${style === 'italic' ? 'italic ' : ''}${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
+}
+
 export function getProjectFontBytes(
   family: string,
-  weight: 400 | 700
+  weight: 400 | 700,
+  style: FontStyle = 'normal'
 ): ProjectFontEntry | undefined {
   const familyKey = family.trim().toLowerCase();
-  let fallback: ProjectFontEntry | undefined;
+  let sameStyleFallback: ProjectFontEntry | undefined;
+  let sameWeightNormalFallback: ProjectFontEntry | undefined;
+  let anyFallback: ProjectFontEntry | undefined;
+
   for (const entry of projectFonts.values()) {
     if (entry.family.toLowerCase() !== familyKey) continue;
-    if (entry.weight === weight) return entry;
-    if (!fallback) fallback = entry;
+    const entryStyle = entry.style ?? 'normal';
+    if (entry.weight === weight && entryStyle === style) {
+      return entry;
+    }
+    if (entryStyle === style && !sameStyleFallback) {
+      sameStyleFallback = entry;
+    }
+    if (entry.weight === weight && entryStyle === 'normal' && !sameWeightNormalFallback) {
+      sameWeightNormalFallback = entry;
+    }
+    if (!anyFallback) {
+      anyFallback = entry;
+    }
   }
-  return fallback;
+  return sameStyleFallback ?? sameWeightNormalFallback ?? anyFallback;
 }
 
 export function removeProjectFont(id: string): void {
@@ -333,35 +428,47 @@ export function subscribeFonts(listener: () => void): () => void {
 export function primeFontBytesCache(
   family: FontFamily,
   weight: 400 | 700,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  style: FontStyle = 'normal'
 ): void {
-  fontBytesCache.set(`${family}:${weight}`, bytes);
+  fontBytesCache.set(`${family}:${weight}:${style}`, bytes);
 }
 
-export function getFontUrl(family: FontFamily, weight: 400 | 700): string {
+export function getFontUrl(
+  family: FontFamily,
+  weight: 400 | 700,
+  style: FontStyle = 'normal'
+): string {
   const entry = BUILTIN_FONTS.find((font) => font.family === family) ?? BUILTIN_FONTS[0];
+  if (style === 'italic' && entry.italicFiles) {
+    return entry.italicFiles[weight];
+  }
   return entry.files[weight];
 }
 
 export async function loadFontBytes(
   family: FontFamily,
-  weight: 400 | 700
+  weight: 400 | 700,
+  style: FontStyle = 'normal'
 ): Promise<Uint8Array> {
-  const projectEntry = getProjectFontBytes(family, weight);
+  const effectiveStyle = resolveEffectiveFontStyle(family, style);
+  const projectEntry = getProjectFontBytes(family, weight, effectiveStyle);
   if (projectEntry) {
     return projectEntry.bytes;
   }
 
-  const key = `${family}:${weight}`;
+  const key = `${family}:${weight}:${effectiveStyle}`;
   const cached = fontBytesCache.get(key);
   if (cached) {
     return cached;
   }
 
-  const url = getFontUrl(family, weight);
+  const url = getFontUrl(family, weight, effectiveStyle);
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Не удалось загрузить шрифт ${family} (${weight}): ${response.status}`);
+    throw new Error(
+      `Не удалось загрузить шрифт ${family} (${weight}${effectiveStyle === 'italic' ? ' italic' : ''}): ${response.status}`
+    );
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   fontBytesCache.set(key, bytes);
@@ -376,6 +483,12 @@ export async function preloadBuiltinFonts(): Promise<void> {
   const loads = BUILTIN_FONTS.flatMap((font) => [
     document.fonts.load(`400 16px "${font.family}"`),
     document.fonts.load(`700 16px "${font.family}"`),
+    ...(font.italicFiles
+      ? [
+          document.fonts.load(`italic 400 16px "${font.family}"`),
+          document.fonts.load(`italic 700 16px "${font.family}"`),
+        ]
+      : []),
   ]);
 
   await Promise.allSettled(loads);

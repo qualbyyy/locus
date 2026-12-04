@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 #[derive(serde::Serialize)]
@@ -8,7 +8,33 @@ struct LaunchFilePayload {
     bytes: Vec<u8>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct RuntimePolicy {
+    classroom_mode: bool,
+    ai_enabled: bool,
+    portable_data_dir: Option<String>,
+    course_label: Option<String>,
+}
+
+#[derive(serde::Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+struct ClassroomFileConfig {
+    classroom_mode: Option<bool>,
+    ai_enabled: Option<bool>,
+    portable_data_dir: Option<String>,
+    course_label: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct PortableReadResult {
+    active: bool,
+    content: Option<String>,
+}
+
 struct LaunchFileState(Mutex<Option<PathBuf>>);
+struct RuntimePolicyState(RuntimePolicy);
+struct PortableDataDirState(Option<PathBuf>);
 
 fn find_initial_launch_file() -> Option<PathBuf> {
     for arg in std::env::args_os().skip(1) {
@@ -18,7 +44,7 @@ fn find_initial_launch_file() -> Option<PathBuf> {
                 let lower = ext.to_ascii_lowercase();
                 if matches!(
                     lower.as_str(),
-                    "locus" | "svg" | "png" | "jpg" | "jpeg" | "webp"
+                    "locus" | "locus-task" | "svg" | "png" | "jpg" | "jpeg" | "webp"
                 ) {
                     return Some(candidate);
                 }
@@ -28,40 +54,187 @@ fn find_initial_launch_file() -> Option<PathBuf> {
     None
 }
 
-#[tauri::command]
-fn take_launch_file(state: tauri::State<'_, LaunchFileState>) -> Result<Option<LaunchFilePayload>, String> {
-    let path = state
-        .0
-        .lock()
-        .map_err(|_| "launch state lock poisoned".to_string())?
-        .take();
-    let Some(path) = path else {
-        return Ok(None);
-    };
-    const MAX_LAUNCH_FILE_BYTES: u64 = 64 * 1024 * 1024;
-    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_LAUNCH_FILE_BYTES {
-        return Err("Файл слишком большой для автооткрытия при запуске".to_string());
+fn probe_writable_dir(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
     }
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let probe = dir.join(".locus-write-test");
+    if std::fs::write(&probe, b"ok").is_err() {
+        return false;
+    }
+    let _ = std::fs::remove_file(&probe);
+    true
+}
+
+fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>) {
+    let cli_classroom = std::env::args().skip(1).any(|arg| arg == "--classroom");
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+
+    let file_cfg: ClassroomFileConfig = exe_dir
+        .as_ref()
+        .and_then(|dir| std::fs::read_to_string(dir.join("classroom.json")).ok())
+        .and_then(|raw| serde_json::from_str::<ClassroomFileConfig>(&raw).ok())
+        .unwrap_or_default();
+
+    let classroom_mode = cli_classroom || file_cfg.classroom_mode.unwrap_or(false);
+    let ai_enabled = if cli_classroom {
+        false
+    } else {
+        file_cfg.ai_enabled.unwrap_or(!classroom_mode)
+    };
+    let course_label = file_cfg
+        .course_label
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let candidate_dir = match file_cfg.portable_data_dir {
+        Some(raw) if !raw.trim().is_empty() => {
+            let p = PathBuf::from(raw.trim());
+            if p.is_absolute() {
+                Some(p)
+            } else {
+                exe_dir.as_ref().map(|d| d.join(p))
+            }
+        }
+        _ => exe_dir
+            .as_ref()
+            .map(|d| d.join("locus-data"))
+            .filter(|d| d.is_dir()),
+    };
+
+    let portable_dir = candidate_dir.filter(|dir| probe_writable_dir(dir));
+    let policy = RuntimePolicy {
+        classroom_mode,
+        ai_enabled,
+        portable_data_dir: portable_dir
+            .as_ref()
+            .map(|dir| dir.to_string_lossy().into_owned()),
+        course_label,
+    };
+
+    (policy, portable_dir)
+}
+
+fn resolve_safe_portable_path(base: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    let trimmed = rel_path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("Invalid portable config path".into());
+    }
+    let rel = Path::new(trimmed);
+    let mut joined = base.to_path_buf();
+    let mut has_segment = false;
+    for component in rel.components() {
+        match component {
+            Component::Normal(seg) => {
+                joined.push(seg);
+                has_segment = true;
+            }
+            _ => return Err("Disallowed path component in portable config path".into()),
+        }
+    }
+    if !has_segment {
+        return Err("Empty portable config path".into());
+    }
+    Ok(joined)
+}
+
+#[tauri::command]
+fn take_launch_file(state: tauri::State<LaunchFileState>) -> Option<LaunchFilePayload> {
+    let path = {
+        let mut guard = state.0.lock().ok()?;
+        guard.take()?
+    };
+    let bytes = std::fs::read(&path).ok()?;
     let name = path
         .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("file")
-        .to_string();
-    Ok(Some(LaunchFilePayload {
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "project.locus".to_string());
+    Some(LaunchFilePayload {
         name,
         path: path.to_string_lossy().into_owned(),
         bytes,
-    }))
+    })
+}
+
+#[tauri::command]
+fn get_runtime_policy(state: tauri::State<RuntimePolicyState>) -> RuntimePolicy {
+    state.0.clone()
+}
+
+#[tauri::command]
+fn read_portable_config(
+    rel_path: String,
+    state: tauri::State<PortableDataDirState>,
+) -> Result<PortableReadResult, String> {
+    let Some(base) = &state.0 else {
+        return Ok(PortableReadResult {
+            active: false,
+            content: None,
+        });
+    };
+    let target = resolve_safe_portable_path(base, &rel_path)?;
+    if !target.is_file() {
+        return Ok(PortableReadResult {
+            active: true,
+            content: None,
+        });
+    }
+    let content = std::fs::read_to_string(&target).map_err(|e| e.to_string())?;
+    Ok(PortableReadResult {
+        active: true,
+        content: Some(content),
+    })
+}
+
+#[tauri::command]
+fn write_portable_config(
+    rel_path: String,
+    content: String,
+    state: tauri::State<PortableDataDirState>,
+) -> Result<bool, String> {
+    let Some(base) = &state.0 else {
+        return Ok(false);
+    };
+    let target = resolve_safe_portable_path(base, &rel_path)?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&target, content).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn remove_portable_config(
+    rel_path: String,
+    state: tauri::State<PortableDataDirState>,
+) -> Result<bool, String> {
+    let Some(base) = &state.0 else {
+        return Ok(false);
+    };
+    let target = resolve_safe_portable_path(base, &rel_path)?;
+    if target.exists() {
+        std::fs::remove_file(&target).map_err(|e| e.to_string())?;
+    }
+    Ok(true)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_file = find_initial_launch_file();
+    let (runtime_policy, portable_dir) = resolve_runtime_policy();
     tauri::Builder::default()
         .manage(LaunchFileState(Mutex::new(initial_file)))
-        .invoke_handler(tauri::generate_handler![take_launch_file])
+        .manage(RuntimePolicyState(runtime_policy))
+        .manage(PortableDataDirState(portable_dir))
+        .invoke_handler(tauri::generate_handler![
+            take_launch_file,
+            get_runtime_policy,
+            read_portable_config,
+            write_portable_config,
+            remove_portable_config
+        ])
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())

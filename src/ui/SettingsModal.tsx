@@ -8,6 +8,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
 import { useCustomFontStore } from '../core/typography';
@@ -57,6 +58,9 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
+  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi);
+  const visibleTabs = aiDisabled ? TABS.filter((tab) => tab.id !== 'ai') : TABS;
   const setShortcutOverride = useSettingsStore((s) => s.setShortcutOverride);
   const resetShortcuts = useSettingsStore((s) => s.resetShortcuts);
   const resetSettings = useSettingsStore((s) => s.resetSettings);
@@ -82,13 +86,23 @@ export function SettingsModal({
       setShortcutConflict(null);
       return;
     }
-    if (initialTab) setActiveTab(initialTab);
+    if (initialTab && !(aiDisabled && initialTab === 'ai')) {
+      setActiveTab(initialTab);
+    } else if (aiDisabled && initialTab === 'ai') {
+      setActiveTab('appearance');
+    }
     setCustomFontInput(settings.customFontFamily);
     void useCustomFontStore.getState().load();
     if (contentScrollRef.current) {
       contentScrollRef.current.scrollTop = 0;
     }
-  }, [isOpen, initialTab]);
+  }, [aiDisabled, isOpen, initialTab]);
+
+  useEffect(() => {
+    if (aiDisabled && activeTab === 'ai') {
+      setActiveTab('appearance');
+    }
+  }, [aiDisabled, activeTab]);
 
   useEffect(() => {
     if (!isOpen || !contentScrollRef.current) return;
@@ -162,7 +176,7 @@ export function SettingsModal({
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav className="flex w-48 shrink-0 flex-col gap-1 border-r border-paper-border bg-paper-bg/60 p-2">
-            {TABS.map(({ id, label, Icon }) => {
+            {visibleTabs.map(({ id, label, Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -229,7 +243,7 @@ export function SettingsModal({
               />
             )}
 
-            {activeTab === 'ai' && (
+            {activeTab === 'ai' && !aiDisabled && (
               <AiTab
                 ai={settings.ai}
                 updateAi={(aiPatch) => updateSettings({ ai: aiPatch })}

@@ -38,12 +38,16 @@ export interface UseMenuModelOptions {
   showGrid: boolean;
   showRulers: boolean;
   showGuides: boolean;
+  showPrintMarks: boolean;
   snapEnabled: boolean;
   snapToGuides: boolean;
   outlineMode: boolean;
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
+  hasActiveTask?: boolean;
+  showTaskPanel?: boolean;
+  aiDisabled?: boolean;
   canvasRef: RefObject<PaperCanvasHandle | null>;
   requestNewProject: () => void;
   requestOpenProject: () => void;
@@ -52,6 +56,7 @@ export interface UseMenuModelOptions {
   handleImportSvg: () => Promise<void> | void;
   handleQuickExportPng: () => void;
   openRasterExport: (format: 'png' | 'jpg', scope?: 'artboard' | 'selection') => void;
+  openPrintExport: () => void;
   handleExportDocument: (format: ExportKind) => void;
   handleExportSelectionSvg: (ids?: string[]) => void;
   handleExportSelectionRaster: (ids?: string[]) => void;
@@ -79,6 +84,7 @@ export interface UseMenuModelOptions {
   handleToggleGrid: () => void;
   handleToggleRulers: () => void;
   handleToggleGuides: () => void;
+  handleTogglePrintMarks: () => void;
   handleToggleSnap: () => void;
   handleToggleSnapToGuides: () => void;
   handleClearGuides: () => void;
@@ -87,6 +93,8 @@ export interface UseMenuModelOptions {
   setShowLayers: Dispatch<SetStateAction<boolean>>;
   openCommandBar: () => void;
   handleRunPreflight: () => void;
+  openTaskBuilder?: () => void;
+  toggleTaskPanel?: () => void;
   showNotice: (message: string) => void;
 }
 
@@ -98,12 +106,16 @@ export function useMenuModel({
   showGrid,
   showRulers,
   showGuides,
+  showPrintMarks,
   snapEnabled,
   snapToGuides,
   outlineMode,
   showToolbar,
   showLayers,
   showInspector,
+  hasActiveTask = false,
+  showTaskPanel = false,
+  aiDisabled = false,
   canvasRef,
   requestNewProject,
   requestOpenProject,
@@ -112,6 +124,7 @@ export function useMenuModel({
   handleImportSvg,
   handleQuickExportPng,
   openRasterExport,
+  openPrintExport,
   handleExportDocument,
   handleExportSelectionSvg,
   handleExportSelectionRaster,
@@ -139,6 +152,7 @@ export function useMenuModel({
   handleToggleGrid,
   handleToggleRulers,
   handleToggleGuides,
+  handleTogglePrintMarks,
   handleToggleSnap,
   handleToggleSnapToGuides,
   handleClearGuides,
@@ -147,6 +161,8 @@ export function useMenuModel({
   setShowLayers,
   openCommandBar,
   handleRunPreflight,
+  openTaskBuilder,
+  toggleTaskPanel,
   showNotice,
 }: UseMenuModelOptions) {
   const menuState: MenuBarState = useMemo(() => {
@@ -179,6 +195,7 @@ export function useMenuModel({
       showGrid,
       showRulers,
       showGuides,
+      showPrintMarks,
       snapEnabled,
       snapToGuides,
       hasGuides: Boolean(sceneGuides && sceneGuides.length > 0),
@@ -186,18 +203,25 @@ export function useMenuModel({
       showToolbar,
       showLayers,
       showInspector,
+      hasActiveTask,
+      showTaskPanel,
+      aiDisabled,
     };
   }, [
+    aiDisabled,
     canRedo,
     canUndo,
+    hasActiveTask,
     outlineMode,
     sceneGuides,
     selectedLayers,
     showGrid,
     showGuides,
+    showPrintMarks,
     showInspector,
     showLayers,
     showRulers,
+    showTaskPanel,
     showToolbar,
     snapEnabled,
     snapToGuides,
@@ -212,6 +236,7 @@ export function useMenuModel({
       onImportSvg: () => void handleImportSvg(),
       onQuickExportPng: handleQuickExportPng,
       onOpenRasterExport: (fmt = 'png') => openRasterExport(fmt, 'artboard'),
+      onOpenPrintExport: openPrintExport,
       onExportDocument: handleExportDocument,
       onExportSelectionSvg: () => handleExportSelectionSvg(),
       onExportSelectionRaster: () => handleExportSelectionRaster(),
@@ -317,6 +342,7 @@ export function useMenuModel({
       onToggleGrid: handleToggleGrid,
       onToggleRulers: handleToggleRulers,
       onToggleGuides: handleToggleGuides,
+      onTogglePrintMarks: handleTogglePrintMarks,
       onToggleSnap: handleToggleSnap,
       onToggleSnapToGuides: handleToggleSnapToGuides,
       onClearGuides: handleClearGuides,
@@ -326,6 +352,8 @@ export function useMenuModel({
       onToggleInspector: () => setShowInspector((v) => !v),
       onOpenCommandBar: openCommandBar,
       onRunPreflight: handleRunPreflight,
+      onOpenTaskBuilder: openTaskBuilder,
+      onToggleTaskPanel: toggleTaskPanel,
     }),
     [
       canvasRef,
@@ -354,6 +382,7 @@ export function useMenuModel({
       handleSplitText,
       handleToggleGrid,
       handleToggleGuides,
+      handleTogglePrintMarks,
       handleToggleLock,
       handleToggleRulers,
       handleToggleSnap,
@@ -362,8 +391,10 @@ export function useMenuModel({
       handleUngroupLayers,
       handleUploadFont,
       openCommandBar,
+      openPrintExport,
       openRasterExport,
       openSettingsTab,
+      openTaskBuilder,
       openTutorial,
       requestNewProject,
       requestOpenProject,
@@ -372,6 +403,7 @@ export function useMenuModel({
       setShowLayers,
       setShowToolbar,
       showNotice,
+      toggleTaskPanel,
     ]
   );
 

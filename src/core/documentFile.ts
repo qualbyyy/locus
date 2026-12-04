@@ -3,10 +3,12 @@ import { clearSceneDraft } from './settings';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { pickOpenFile, saveFileBytes } from '../platform/io';
+import { parseLocusTaskBytes } from '../education/taskEvaluator';
+import type { LocusTask } from '../education/taskTypes';
 import { openLocusFromBytes, buildLocusArchive } from '../export/projectFile';
 import { extractSelectionScene } from '../export/selectionScene';
 import { sceneToSvg } from '../export/toSvg';
-import { sceneToAiBytes } from '../export/toAi';
+import { sceneToAiBytes, type AiExportOptions } from '../export/toAi';
 import { sceneToPsdBytes } from '../export/toPsd';
 import {
   rasterizeSceneToBytes,
@@ -32,6 +34,27 @@ export function locusFileName(sceneName: string): string {
 
 export function exportFileName(sceneName: string, kind: ExportKind): string {
   return `${documentFileBaseName(sceneName)}.${kind}`;
+}
+
+/** Диалог «Открыть» → `.locus` или `.locus-task`. */
+export async function openWorkspaceFileDialog(): Promise<
+  { kind: 'scene'; scene: Scene } | { kind: 'task'; task: LocusTask } | null
+> {
+  const file = await pickOpenFile({
+    title: 'Открыть проект или задание Locus',
+    filters: [
+      { name: 'Locus (макеты и задания)', extensions: ['locus', 'locus-task'] },
+      { name: 'Locus Project', extensions: ['locus'] },
+      { name: 'Locus Task', extensions: ['locus-task'] },
+    ],
+  });
+  if (!file) return null;
+  if (/\.locus-task$/i.test(file.name)) {
+    const task = await parseLocusTaskBytes(file.bytes);
+    return { kind: 'task', task };
+  }
+  const scene = await openLocusFromBytes(file.bytes);
+  return { kind: 'scene', scene };
 }
 
 /** Диалог «Открыть» → `.locus`. Возвращает `Scene | null`. */
@@ -109,6 +132,28 @@ export async function exportDocumentDialog(
   return saveFileBytes(bytes, {
     defaultName: `${defaultBaseName}.${kind}`,
     filters,
+  });
+}
+
+export async function exportPrintPdfDialog(
+  options: AiExportOptions
+): Promise<string | null> {
+  const { scene, activeArtboardId } = useEditorStore.getState();
+  const artboards = getSceneArtboards(scene);
+  const resolvedId =
+    options.artboardId ?? (artboards.length > 1 ? activeArtboardId : undefined);
+  const bytes = await sceneToAiBytes(scene, {
+    ...options,
+    ...(resolvedId ? { artboardId: resolvedId } : {}),
+  });
+  let defaultBaseName = documentFileBaseName(scene.name);
+  if (resolvedId && resolvedId !== 'all' && artboards.length > 1) {
+    const ab = getActiveArtboard(scene, resolvedId);
+    defaultBaseName = `${defaultBaseName}_${documentFileBaseName(ab.name)}`;
+  }
+  return saveFileBytes(bytes, {
+    defaultName: `${defaultBaseName}-print.pdf`,
+    filters: [{ name: 'Print PDF', extensions: ['pdf'] }],
   });
 }
 

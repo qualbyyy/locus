@@ -1,5 +1,17 @@
 import { useState, type MouseEvent } from 'react';
-import { ArrowLeftRight, Crosshair, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Check, Crosshair, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  cmykToHex,
+  hexToCmyk,
+  isExcessiveInk,
+  isRichBlack,
+  normalizeHexColor,
+  PURE_BLACK_HEX,
+  totalInkCoverage,
+  type CmykColor,
+} from '../../core/colorCmyk';
+import { addColorSwatch, removeColorSwatch, updateGlobalSwatch } from '../../core/commands';
+import { useEditorStore } from '../../core/store';
 import { clamp } from '../../core/math';
 import {
   clonePaint,
@@ -120,6 +132,125 @@ function sampleGradientColorAt(grad: GradientPaint, offset: number): string {
   return stops[stops.length - 1].color;
 }
 
+export function GlobalSwatchesSection({
+  activeColor,
+  onSelect,
+}: {
+  activeColor: string;
+  onSelect: (hex: string) => void;
+}) {
+  const swatches = useEditorStore((s) => s.scene.swatches) ?? [];
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editHex, setEditHex] = useState('#000000');
+
+  const normActive = normalizeHexColor(activeColor);
+  const editingSwatch = editingId ? swatches.find((s) => s.id === editingId) : undefined;
+
+  return (
+    <div className="mt-1.5 flex flex-col gap-1.5 border-t border-paper-border/70 pt-1.5">
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-[10px] text-paper-muted">
+          Палитра документа (глоб.)
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            if (normActive) {
+              addColorSwatch({ color: normActive, global: true });
+            }
+          }}
+          title="Сохранить текущий цвет как глобальный свотч"
+          className="flex items-center gap-0.5 rounded border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10px] text-paper-ink hover:bg-paper-hover"
+        >
+          <Plus className="h-2.5 w-2.5 text-paper-accent" strokeWidth={2} />
+          <span>В палитру</span>
+        </button>
+      </div>
+
+      {swatches.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {swatches.map((sw) => {
+            const normSw = normalizeHexColor(sw.color) ?? sw.color;
+            const isCurrent = normActive === normSw;
+            return (
+              <div key={sw.id} className="group relative flex items-center">
+                <button
+                  type="button"
+                  title={`${sw.name} (${normSw})`}
+                  onClick={() => onSelect(normSw)}
+                  style={{ backgroundColor: normSw }}
+                  className={`relative h-5 w-5 rounded-sm border transition-transform hover:scale-105 ${
+                    isCurrent
+                      ? 'border-paper-accent ring-1 ring-paper-accent'
+                      : 'border-paper-border'
+                  }`}
+                >
+                  {sw.global && (
+                    <span className="absolute bottom-0 right-0 h-1.5 w-1.5 border-l border-t border-paper-border bg-white/90" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  title="Изменить цвет свотча во всём макете"
+                  onClick={() => {
+                    setEditingId(sw.id);
+                    setEditHex(normSw);
+                  }}
+                  className="ml-0.5 hidden h-4 w-4 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink group-hover:flex"
+                >
+                  <Pencil className="h-2.5 w-2.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {editingSwatch && (
+        <div className="animate-fade-in flex flex-col gap-1 rounded border border-paper-border bg-paper-bg p-1.5">
+          <div className="flex items-center justify-between text-[10px] text-paper-muted">
+            <span className="truncate">Обновить «{editingSwatch.name}» везде</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Удалить свотч"
+                onClick={() => {
+                  removeColorSwatch(editingSwatch.id);
+                  setEditingId(null);
+                }}
+                className="text-paper-muted hover:text-paper-danger"
+              >
+                <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                title="Закрыть"
+                onClick={() => setEditingId(null)}
+                className="text-paper-muted hover:text-paper-ink"
+              >
+                <X className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            </div>
+          </div>
+          <HexColorRow value={editHex} onChange={setEditHex} />
+          <button
+            type="button"
+            onClick={() => {
+              if (updateGlobalSwatch(editingSwatch.id, editHex)) {
+                setEditingId(null);
+              }
+            }}
+            className="flex h-6 items-center justify-center gap-1 rounded bg-paper-accent px-2 text-[10px] font-medium text-white hover:opacity-90"
+          >
+            <Check className="h-3 w-3" strokeWidth={2} />
+            <span>Обновить везде</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PaintEditor({
   value,
   onChange,
@@ -132,6 +263,7 @@ export function PaintEditor({
   onFocusGradient?: () => void;
 }) {
   const [selectedStopIdx, setSelectedStopIdx] = useState(0);
+  const [colorInputMode, setColorInputMode] = useState<'hex' | 'cmyk'>('hex');
   const mode: 'solid' | 'linear' | 'radial' = isGradientPaint(value)
     ? value.kind
     : 'solid';
@@ -165,6 +297,14 @@ export function PaintEditor({
   };
 
   if (!isGradientPaint(value)) {
+    const cmyk = hexToCmyk(value);
+    const til = totalInkCoverage(cmyk);
+    const richBlack = isRichBlack(cmyk);
+    const excessive = isExcessiveInk(cmyk);
+    const updateCmyk = (patch: Partial<CmykColor>) => {
+      onChange(cmykToHex({ ...cmyk, ...patch }));
+    };
+
     return (
       <div className="flex flex-col gap-1.5">
         <div className="flex gap-1">
@@ -184,12 +324,77 @@ export function PaintEditor({
             onClick={() => switchMode('radial')}
           />
         </div>
-        <HexColorRow value={value} onChange={onChange} />
+        <div className="flex gap-1">
+          <SegmentedButton
+            active={colorInputMode === 'hex'}
+            label="HEX"
+            onClick={() => setColorInputMode('hex')}
+          />
+          <SegmentedButton
+            active={colorInputMode === 'cmyk'}
+            label="CMYK"
+            onClick={() => setColorInputMode('cmyk')}
+          />
+        </div>
+        {colorInputMode === 'hex' ? (
+          <HexColorRow value={value} onChange={onChange} />
+        ) : (
+          <div className="animate-fade-in flex flex-col gap-1.5 rounded border border-paper-border bg-paper-bg/60 p-1.5">
+            <div className="grid grid-cols-4 gap-1">
+              <NumberField
+                label="C"
+                value={cmyk.c}
+                min={0}
+                max={100}
+                onCommit={(c) => updateCmyk({ c })}
+              />
+              <NumberField
+                label="M"
+                value={cmyk.m}
+                min={0}
+                max={100}
+                onCommit={(m) => updateCmyk({ m })}
+              />
+              <NumberField
+                label="Y"
+                value={cmyk.y}
+                min={0}
+                max={100}
+                onCommit={(y) => updateCmyk({ y })}
+              />
+              <NumberField
+                label="K"
+                value={cmyk.k}
+                min={0}
+                max={100}
+                onCommit={(k) => updateCmyk({ k })}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-1 text-[10px]">
+              <span className={excessive ? 'font-medium text-paper-danger' : 'text-paper-muted'}>
+                Сумма красок: {til}%
+              </span>
+              <button
+                type="button"
+                onClick={() => onChange(PURE_BLACK_HEX)}
+                className="rounded border border-paper-border bg-paper-panel px-1.5 py-0.5 text-[10px] font-medium text-paper-ink hover:bg-paper-hover"
+              >
+                100% Black (0/0/0/100)
+              </button>
+            </div>
+            {richBlack && (
+              <span className="text-[10px] text-paper-accent">
+                Составной чёрный — для мелкого текста лучше 100% Black
+              </span>
+            )}
+          </div>
+        )}
         <DocumentColorSwatches
           colors={documentColors}
           activeColor={value}
           onSelect={onChange}
         />
+        <GlobalSwatchesSection activeColor={value} onSelect={onChange} />
       </div>
     );
   }

@@ -1,30 +1,24 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Ruler } from 'lucide-react';
-import type { Point2D } from '../core/types';
+import type { DocumentUnit, Point2D } from '../core/types';
+import {
+  getRulerStepForUnit,
+  getUnitLabel,
+  pxToUnit,
+  safeDpi,
+  unitToPx,
+} from '../core/units';
 
 export const RULER_SIZE = 20;
 
-const RULER_STEPS = [
-  1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000,
-];
-
-function pickRulerStep(pxPerUnit: number): number {
-  const safeScale = Math.max(1e-4, pxPerUnit);
-  for (const step of RULER_STEPS) {
-    if (step * safeScale >= 56) {
-      return step;
-    }
-  }
-  return RULER_STEPS[RULER_STEPS.length - 1];
-}
-
-function getSubdivisions(step: number): number {
-  const leading = Number(String(step)[0]);
-  if (leading === 2) return 4;
-  return 5;
+function formatRulerTick(val: number): string {
+  const rounded = Number(val.toFixed(2));
+  return Object.is(rounded, -0) ? '0' : String(rounded);
 }
 
 export interface CanvasRulersProps {
+  unit?: DocumentUnit;
+  dpi?: number;
   viewToProject: (vx: number, vy: number) => Point2D | null;
   projectToView: (px: number, py: number) => Point2D | null;
   viewTick: number;
@@ -38,6 +32,8 @@ export interface CanvasRulersProps {
 }
 
 export function CanvasRulers({
+  unit = 'px',
+  dpi = 72,
   viewToProject,
   projectToView,
   viewTick,
@@ -50,6 +46,7 @@ export function CanvasRulers({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const topCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const resolvedDpi = safeDpi(dpi);
 
   const drawRulers = useCallback(() => {
     const topCanvas = topCanvasRef.current;
@@ -91,19 +88,21 @@ export function CanvasRulers({
         if (pStart && pEnd && Math.abs(pEnd.x - pStart.x) > 1e-4) {
           const minWorldX = Math.min(pStart.x, pEnd.x);
           const maxWorldX = Math.max(pStart.x, pEnd.x);
-          const pxPerUnit = w / (maxWorldX - minWorldX);
-          const step = pickRulerStep(pxPerUnit);
-          const subs = getSubdivisions(step);
-          const minorStep = step / subs;
+          const minUnitX = pxToUnit(minWorldX, unit, resolvedDpi);
+          const maxUnitX = pxToUnit(maxWorldX, unit, resolvedDpi);
+          const pxPerDisplayUnit = w / Math.max(1e-6, maxUnitX - minUnitX);
+          const { step, subdivisions } = getRulerStepForUnit(pxPerDisplayUnit, unit);
+          const minorStep = step / subdivisions;
 
-          const firstMinor = Math.floor(minWorldX / minorStep) * minorStep;
+          const firstMinor = Math.floor(minUnitX / minorStep) * minorStep;
           ctx.font = '9px sans-serif';
           ctx.textBaseline = 'top';
           ctx.fillStyle = mutedColor;
 
-          for (let wx = firstMinor; wx <= maxWorldX + minorStep; wx += minorStep) {
-            const snappedMajor = Math.round(wx / step) * step;
-            const isMajor = Math.abs(wx - snappedMajor) < minorStep * 0.15;
+          for (let ux = firstMinor; ux <= maxUnitX + minorStep; ux += minorStep) {
+            const snappedMajor = Math.round(ux / step) * step;
+            const isMajor = Math.abs(ux - snappedMajor) < minorStep * 0.15;
+            const wx = unitToPx(ux, unit, resolvedDpi);
             const vp = projectToView(wx, pStart.y);
             if (!vp) continue;
             const rx = vp.x - RULER_SIZE;
@@ -116,7 +115,7 @@ export function CanvasRulers({
             ctx.stroke();
 
             if (isMajor) {
-              ctx.fillText(String(Math.round(snappedMajor)), rx + 3, 2);
+              ctx.fillText(formatRulerTick(snappedMajor), rx + 3, 2);
             }
           }
 
@@ -166,19 +165,21 @@ export function CanvasRulers({
         if (pStart && pEnd && Math.abs(pEnd.y - pStart.y) > 1e-4) {
           const minWorldY = Math.min(pStart.y, pEnd.y);
           const maxWorldY = Math.max(pStart.y, pEnd.y);
-          const pxPerUnit = h / (maxWorldY - minWorldY);
-          const step = pickRulerStep(pxPerUnit);
-          const subs = getSubdivisions(step);
-          const minorStep = step / subs;
+          const minUnitY = pxToUnit(minWorldY, unit, resolvedDpi);
+          const maxUnitY = pxToUnit(maxWorldY, unit, resolvedDpi);
+          const pxPerDisplayUnit = h / Math.max(1e-6, maxUnitY - minUnitY);
+          const { step, subdivisions } = getRulerStepForUnit(pxPerDisplayUnit, unit);
+          const minorStep = step / subdivisions;
 
-          const firstMinor = Math.floor(minWorldY / minorStep) * minorStep;
+          const firstMinor = Math.floor(minUnitY / minorStep) * minorStep;
           ctx.font = '9px sans-serif';
           ctx.textBaseline = 'top';
           ctx.fillStyle = mutedColor;
 
-          for (let wy = firstMinor; wy <= maxWorldY + minorStep; wy += minorStep) {
-            const snappedMajor = Math.round(wy / step) * step;
-            const isMajor = Math.abs(wy - snappedMajor) < minorStep * 0.15;
+          for (let uy = firstMinor; uy <= maxUnitY + minorStep; uy += minorStep) {
+            const snappedMajor = Math.round(uy / step) * step;
+            const isMajor = Math.abs(uy - snappedMajor) < minorStep * 0.15;
+            const wy = unitToPx(uy, unit, resolvedDpi);
             const vp = projectToView(pStart.x, wy);
             if (!vp) continue;
             const ry = vp.y - RULER_SIZE;
@@ -195,7 +196,7 @@ export function CanvasRulers({
               ctx.translate(2, ry + 3);
               ctx.rotate(-Math.PI / 2);
               ctx.textAlign = 'right';
-              ctx.fillText(String(Math.round(snappedMajor)), -2, 0);
+              ctx.fillText(formatRulerTick(snappedMajor), -2, 0);
               ctx.restore();
             }
           }
@@ -218,7 +219,7 @@ export function CanvasRulers({
         ctx.restore();
       }
     }
-  }, [cursorProjectPos, projectToView, viewToProject]);
+  }, [cursorProjectPos, projectToView, resolvedDpi, unit, viewToProject]);
 
   useEffect(() => {
     drawRulers();
@@ -283,7 +284,7 @@ export function CanvasRulers({
       <button
         type="button"
         onClick={onToggleGuides}
-        title={showGuides ? 'Скрыть направляющие' : 'Показать направляющие'}
+        title={`${showGuides ? 'Скрыть направляющие' : 'Показать направляющие'} (${getUnitLabel(unit)})`}
         aria-label={showGuides ? 'Скрыть направляющие' : 'Показать направляющие'}
         style={{ width: RULER_SIZE, height: RULER_SIZE }}
         className={`pointer-events-auto absolute left-0 top-0 flex items-center justify-center border-b border-r border-paper-border bg-paper-panel transition-colors hover:bg-paper-hover ${

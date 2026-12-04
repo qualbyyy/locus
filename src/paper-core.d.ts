@@ -19,6 +19,7 @@ declare namespace paper {
 
   interface PointText {
     tracking?: number;
+    fontStyle?: string;
   }
 
   interface Color {

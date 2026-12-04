@@ -557,7 +557,7 @@ export function ColorField({
     <div
       ref={popoverRef}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
-      className="fixed z-[120] rounded border border-paper-border bg-paper-panel p-2.5 shadow-xl"
+      className="fixed z-[120] rounded border border-paper-border bg-paper-panel p-2.5"
     >
       <div className="flex flex-col items-center gap-2">
         <div

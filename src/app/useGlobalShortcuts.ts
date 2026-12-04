@@ -54,6 +54,9 @@ export interface UseGlobalShortcutsOptions {
   isAcademyOpen: boolean;
   isCommandBarOpen: boolean;
   rasterExportOpen: boolean;
+  printExportOpen?: boolean;
+  preflightOpen?: boolean;
+  aiDisabled?: boolean;
   isUnsavedOpen: boolean;
   effectModalTarget: EffectTarget | null;
   setActiveTool: (tool: ToolType) => void;
@@ -90,6 +93,9 @@ export function useGlobalShortcuts({
   isAcademyOpen,
   isCommandBarOpen,
   rasterExportOpen,
+  printExportOpen = false,
+  preflightOpen = false,
+  aiDisabled = false,
   isUnsavedOpen,
   effectModalTarget,
   setActiveTool,
@@ -133,7 +139,7 @@ export function useGlobalShortcuts({
 
       if (action === 'app.openTutorial') {
         event.preventDefault();
-        if (isCommandBarOpen || rasterExportOpen) return;
+        if (isCommandBarOpen || rasterExportOpen || printExportOpen || preflightOpen) return;
         openTutorial();
         return;
       }
@@ -147,6 +153,7 @@ export function useGlobalShortcuts({
 
       if (
         action === 'app.commandBar' &&
+        !aiDisabled &&
         !isStartModalOpen &&
         !isSettingsModalOpen &&
         !isAcademyOpen &&
@@ -162,7 +169,9 @@ export function useGlobalShortcuts({
         isSettingsModalOpen ||
         isAcademyOpen ||
         isCommandBarOpen ||
-        rasterExportOpen
+        rasterExportOpen ||
+        printExportOpen ||
+        preflightOpen
       ) {
         return;
       }
@@ -487,6 +496,8 @@ export function useGlobalShortcuts({
     openCommandBar,
     openRasterExport,
     openTutorial,
+    preflightOpen,
+    printExportOpen,
     rasterExportOpen,
     requestNewProject,
     requestOpenProject,

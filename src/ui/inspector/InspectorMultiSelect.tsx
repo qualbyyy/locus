@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Copy,
   Crop,
@@ -10,7 +11,7 @@ import {
   Ungroup,
   Unlink,
 } from 'lucide-react';
-import type { AlignMode } from '../../core/commands';
+import type { AlignMode, AlignReference } from '../../core/commands';
 import { clamp } from '../../core/math';
 import { BLEND_MODE_OPTIONS, getPrimaryColor } from '../../core/paint';
 import type {
@@ -21,7 +22,7 @@ import type {
   TextLayer,
 } from '../../core/types';
 import type { BooleanOp } from '../../engine/booleans';
-import { AlignSection, NumberField } from '../InspectorControls';
+import { AlignSection, NumberField, SegmentedButton } from '../InspectorControls';
 import { ColorField, Select } from '../controls';
 import { DocumentColorSwatches } from './InspectorAppearance';
 import { InspectorEffects, type EffectTarget } from './InspectorEffects';
@@ -38,7 +39,11 @@ export interface InspectorMultiSelectProps {
     layerIds: string[],
     patch: Partial<Layer> | ((layer: Layer) => Layer)
   ) => void;
-  onAlignLayers: (layerIds: string[], mode: AlignMode) => void;
+  onAlignLayers: (
+    layerIds: string[],
+    mode: AlignMode,
+    reference?: AlignReference
+  ) => void;
   onFlipLayers: (layerIds: string[], axis: 'horizontal' | 'vertical') => void;
   onGroupLayers: (layerIds: string[]) => void;
   onUngroupLayers: (layerIds: string[]) => void;
@@ -85,6 +90,8 @@ export function InspectorMultiSelect({
   onDuplicateLayers,
   onDeleteLayers,
 }: InspectorMultiSelectProps) {
+  const [alignRef, setAlignRef] = useState<'selection' | 'artboard'>('selection');
+
   const pairText =
     selectedLayers.length === 2
       ? selectedLayers.find((l): l is TextLayer => l.type === 'text' && !l.locked)
@@ -140,10 +147,26 @@ export function InspectorMultiSelect({
         </div>
       </div>
 
+      <div className="flex flex-col gap-1">
+        <span className="text-[10px] text-paper-muted">Выравнивать по</span>
+        <div className="flex gap-1">
+          <SegmentedButton
+            active={alignRef === 'selection'}
+            label="Выделению"
+            onClick={() => setAlignRef('selection')}
+          />
+          <SegmentedButton
+            active={alignRef === 'artboard'}
+            label="Артборду"
+            onClick={() => setAlignRef('artboard')}
+          />
+        </div>
+      </div>
+
       <AlignSection
         layerIds={selectedIds}
         canDistribute={selectedLayers.length >= 3}
-        onAlign={onAlignLayers}
+        onAlign={(ids, mode) => onAlignLayers(ids, mode, alignRef)}
         onFlip={onFlipLayers}
       />
 

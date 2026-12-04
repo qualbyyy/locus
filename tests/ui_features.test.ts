@@ -1,6 +1,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import packageJson from '../package.json';
 import {
   APP_INFO,
   formatDiagnostics,
@@ -135,7 +136,7 @@ describe('UI features: context menu and canvas zoom', () => {
 
   it('exposes identity-only about data without a capabilities list', () => {
     expect(APP_INFO.name).toBe('Locus');
-    expect(APP_INFO.version).toBe('1.1.0');
+    expect(APP_INFO.version).toBe(packageJson.version);
     expect(Object.keys(APP_INFO)).not.toContain('capabilities');
     expect(Object.keys(APP_INFO)).not.toContain('features');
   });

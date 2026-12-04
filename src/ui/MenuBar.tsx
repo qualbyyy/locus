@@ -23,6 +23,7 @@ export interface MenuBarState {
   showGrid: boolean;
   showRulers: boolean;
   showGuides: boolean;
+  showPrintMarks: boolean;
   snapEnabled: boolean;
   snapToGuides: boolean;
   hasGuides: boolean;
@@ -30,6 +31,9 @@ export interface MenuBarState {
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
+  hasActiveTask?: boolean;
+  showTaskPanel?: boolean;
+  aiDisabled?: boolean;
 }
 
 export interface MenuBarActions {
@@ -40,6 +44,7 @@ export interface MenuBarActions {
   onImportSvg: () => void;
   onQuickExportPng: () => void;
   onOpenRasterExport: (format?: 'png' | 'jpg') => void;
+  onOpenPrintExport: () => void;
   onExportDocument: (format: ExportKind) => void;
   onExportSelectionSvg: () => void;
   onExportSelectionRaster: () => void;
@@ -91,6 +96,7 @@ export interface MenuBarActions {
   onToggleGrid: () => void;
   onToggleRulers: () => void;
   onToggleGuides: () => void;
+  onTogglePrintMarks: () => void;
   onToggleSnap: () => void;
   onToggleSnapToGuides: () => void;
   onClearGuides: () => void;
@@ -100,6 +106,8 @@ export interface MenuBarActions {
   onToggleInspector: () => void;
   onOpenCommandBar: () => void;
   onRunPreflight: () => void;
+  onOpenTaskBuilder?: () => void;
+  onToggleTaskPanel?: () => void;
 }
 
 type MenuItem =
@@ -135,7 +143,7 @@ const WARP_MENU_ITEMS: Array<{ style: WarpStyle; label: string }> = [
 function MenuDropdown({
   items,
   onSelectDone,
-  className = 'animate-rise absolute left-0 top-full z-50 mt-1 min-w-56 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px] shadow-xl',
+  className = 'absolute left-0 top-full z-50 mt-1 min-w-56 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px]',
 }: {
   items: MenuItem[];
   onSelectDone: () => void;
@@ -193,7 +201,7 @@ function MenuDropdown({
                 <MenuDropdown
                   items={item.submenu}
                   onSelectDone={onSelectDone}
-                  className="animate-fade-in min-w-52 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px] shadow-xl"
+                  className="min-w-52 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px]"
                 />
               </div>
             )}
@@ -262,6 +270,7 @@ export function MenuBar({
               { label: 'Вектор SVG (.svg)', onClick: () => actions.onExportDocument('svg') },
               { label: 'Photoshop PSD (.psd)', onClick: () => actions.onExportDocument('psd') },
               { label: 'Adobe Illustrator (.ai)', onClick: () => actions.onExportDocument('ai') },
+              { label: 'Печатный PDF (для типографии)…', onClick: actions.onOpenPrintExport },
               { type: 'sep' },
               {
                 label: 'Выделенное в SVG…',
@@ -278,6 +287,10 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Добавить артборд', onClick: actions.onAddArtboard },
           { label: 'Параметры документа…', onClick: actions.onOpenDocSetup },
+          { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
+          ...(actions.onOpenTaskBuilder
+            ? [{ type: 'sep' as const }, { label: 'Создать задание (.locus-task)…', onClick: actions.onOpenTaskBuilder }]
+            : []),
         ],
       },
       {
@@ -468,6 +481,7 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Линейки', shortcut: 'Ctrl+R', checked: state.showRulers, onClick: actions.onToggleRulers },
           { label: 'Показать направляющие', checked: state.showGuides, onClick: actions.onToggleGuides },
+          { label: 'Линии вылетов и охранной зоны', checked: state.showPrintMarks, onClick: actions.onTogglePrintMarks },
           { label: 'Привязка к направляющим', checked: state.snapToGuides, onClick: actions.onToggleSnapToGuides },
           { label: 'Очистить направляющие', disabled: !state.hasGuides, onClick: actions.onClearGuides },
           { type: 'sep' },
@@ -483,8 +497,20 @@ export function MenuBar({
           { label: 'Панель инструментов', checked: state.showToolbar, onClick: actions.onToggleToolbar },
           { label: 'Слои', checked: state.showLayers, onClick: actions.onToggleLayers },
           { label: 'Инспектор', checked: state.showInspector, onClick: actions.onToggleInspector },
+          ...(actions.onToggleTaskPanel
+            ? [
+                {
+                  label: 'Панель задания (Практикум)',
+                  checked: Boolean(state.showTaskPanel),
+                  disabled: !state.hasActiveTask,
+                  onClick: actions.onToggleTaskPanel,
+                },
+              ]
+            : []),
           { type: 'sep' },
-          { label: 'Командная строка ИИ', shortcut: 'Ctrl+K', onClick: actions.onOpenCommandBar },
+          ...(!state.aiDisabled
+            ? [{ label: 'Командная строка ИИ', shortcut: 'Ctrl+K', onClick: actions.onOpenCommandBar }]
+            : []),
           { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight },
         ],
       },

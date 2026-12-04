@@ -133,7 +133,7 @@ export function TutorialSpotlight({
         role="dialog"
         aria-label="Подсказка обучения"
         style={{ top: cardTop, left: cardLeft, width: cardWidth }}
-        className="animate-rise fixed z-[71] rounded border border-paper-border bg-paper-panel p-3 shadow-xl"
+        className="animate-rise fixed z-[71] rounded border border-paper-border bg-paper-panel p-3"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">

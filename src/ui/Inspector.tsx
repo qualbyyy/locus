@@ -10,14 +10,16 @@ import {
   Unlink,
 } from 'lucide-react';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
-import type { AlignMode, TextCaseMode, TextSplitMode } from '../core/commands';
+import type { AlignMode, AlignReference, TextCaseMode, TextSplitMode } from '../core/commands';
 import type { ExportKind } from '../core/documentFile';
 import { findLayerById, flattenLayers, getParentGroupId, getScopeLayers } from '../core/layerTree';
 import type {
   Artboard,
+  DocumentUnit,
   Layer,
   LayerEffects,
   PathLayer,
+  PrintSettings,
   Scene,
   SmartShapeOptions,
   ToolType,
@@ -48,10 +50,14 @@ interface InspectorProps {
   onDuplicateArtboard: (artboardId: string) => void;
   onDeleteArtboard: (artboardId: string) => void;
   onUpdateArtboard: (
-    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background'>> & {
+    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>> & {
       dpi?: number;
+      unit?: DocumentUnit;
+      print?: PrintSettings;
     }
   ) => void;
+  showPrintMarks?: boolean;
+  onTogglePrintMarks?: () => void;
   onExportArtboard?: (kind: ExportKind, artboardId: string) => void;
   onImportBackgroundImage: () => void;
   onUpdateLayers: (
@@ -70,7 +76,11 @@ interface InspectorProps {
     layerId: string,
     mode: 'front' | 'back' | 'forward' | 'backward'
   ) => void;
-  onAlignLayers: (layerIds: string[], mode: AlignMode) => void;
+  onAlignLayers: (
+    layerIds: string[],
+    mode: AlignMode,
+    reference?: AlignReference
+  ) => void;
   onFlipLayers: (layerIds: string[], axis: 'horizontal' | 'vertical') => void;
   onBooleanOp: (layerIds: string[], operation: BooleanOp) => void;
   onCreateClipMask: (layerIds: string[]) => void;
@@ -113,6 +123,8 @@ export function Inspector({
   onDuplicateArtboard,
   onDeleteArtboard,
   onUpdateArtboard,
+  showPrintMarks,
+  onTogglePrintMarks,
   onExportArtboard,
   onImportBackgroundImage,
   onUpdateLayers,
@@ -220,6 +232,10 @@ export function Inspector({
           artboards={artboards}
           activeArtboard={activeArtboard}
           dpi={scene.dpi}
+          unit={scene.unit ?? 'px'}
+          print={scene.print}
+          showPrintMarks={showPrintMarks}
+          onTogglePrintMarks={onTogglePrintMarks}
           onSelectArtboard={onSelectArtboard}
           onAddArtboard={onAddArtboard}
           onDuplicateArtboard={onDuplicateArtboard}

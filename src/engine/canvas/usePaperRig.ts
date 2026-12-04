@@ -64,6 +64,7 @@ export function usePaperRig({
   const gridSize = useSettingsStore((s) => s.settings.gridSize);
   const gridOpacity = useSettingsStore((s) => s.settings.gridOpacity);
   const showGuides = useSettingsStore((s) => s.settings.showGuides);
+  const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
   const accentColor = useSettingsStore((s) => s.settings.accentColor);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -132,6 +133,7 @@ export function usePaperRig({
         },
         guides: overlayExtrasRef.current.guides,
         showGuides: settings.showGuides,
+        showPrintMarks: settings.showPrintMarks,
         draggingGuide: overlayExtrasRef.current.draggingGuide,
       });
     },
@@ -359,6 +361,7 @@ export function usePaperRig({
     redrawOverlayFromRefs,
     showGrid,
     showGuides,
+    showPrintMarks,
   ]);
 
   const handlePreviewGuide = useCallback(

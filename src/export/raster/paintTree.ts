@@ -1,4 +1,5 @@
 import { getAssetImageElement } from '../../core/assets';
+import { buildCanvasFontString } from '../../core/fonts';
 import {
   computeLayerLocalBBox,
   computeSubPathsBBox,
@@ -29,6 +30,7 @@ import {
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from '../../engine/textOnPath';
+import { applyTextTransform, layoutTextLayer } from '../../engine/textLayout';
 import { subPathToCubicSegments } from '../pathData';
 import { applyMatrix } from './canvasPool';
 import {
@@ -150,7 +152,7 @@ export function paintTextLayer(
   const drawText = (targetCtx: CanvasRenderingContext2D) => {
     targetCtx.fillStyle = toCanvasPaint(targetCtx, layer.fill, localBox);
     targetCtx.textBaseline = 'alphabetic';
-    targetCtx.font = `${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
+    targetCtx.font = buildCanvasFontString(layer);
 
     if (hasStroke && layer.stroke) {
       targetCtx.strokeStyle = toCanvasPaint(targetCtx, layer.stroke.color, localBox);
@@ -163,8 +165,12 @@ export function paintTextLayer(
     }
 
     if (hostPath) {
+      const transformedTextLayer =
+        layer.textTransform && layer.textTransform !== 'none'
+          ? { ...layer, content: applyTextTransform(layer.content, layer.textTransform) }
+          : layer;
       const placements = computeTextOnPathPlacements(
-        layer,
+        transformedTextLayer,
         hostPath,
         (ch) => Math.max(layer.fontSize * 0.25, targetCtx.measureText(ch).width),
         sceneLayers
@@ -188,19 +194,41 @@ export function paintTextLayer(
       return;
     }
 
-    targetCtx.textAlign = layer.align;
-    const lines = (layer.content || '').split('\n');
+    const tracking = layer.letterSpacing ?? 0;
+    const ctxMeasure = (txt: string): number =>
+      txt
+        ? targetCtx.measureText(txt).width + Math.max(0, txt.length - 1) * tracking
+        : 0;
+    const layout = layoutTextLayer(layer, ctxMeasure);
+    const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
+
     const renderFreePass = (mode: 'stroke' | 'fill') => {
-      lines.forEach((line, i) => {
-        const y = layer.fontSize * 0.85 + i * layer.fontSize * layer.lineHeight;
-        if (layer.letterSpacing && Math.abs(layer.letterSpacing) > 1e-4) {
-          drawTrackedText(targetCtx, line, 0, y, layer.letterSpacing, layer.align, mode);
-        } else if (mode === 'stroke') {
-          targetCtx.strokeText(line, 0, y);
+      for (const line of layout.lines) {
+        if (line.justified) {
+          targetCtx.textAlign = 'left';
+          for (const word of line.words) {
+            if (tracking && Math.abs(tracking) > 1e-4) {
+              drawTrackedText(targetCtx, word.text, word.x, line.baselineY, tracking, 'left', mode);
+            } else if (mode === 'stroke') {
+              targetCtx.strokeText(word.text, word.x, line.baselineY);
+            } else {
+              targetCtx.fillText(word.text, word.x, line.baselineY);
+            }
+          }
         } else {
-          targetCtx.fillText(line, 0, y);
+          const alignMode: 'left' | 'center' | 'right' =
+            hasBox || layer.align === 'justify' ? 'left' : layer.align;
+          const xPos = hasBox || layer.align === 'justify' ? line.x : 0;
+          targetCtx.textAlign = alignMode;
+          if (tracking && Math.abs(tracking) > 1e-4) {
+            drawTrackedText(targetCtx, line.text, xPos, line.baselineY, tracking, alignMode, mode);
+          } else if (mode === 'stroke') {
+            targetCtx.strokeText(line.text, xPos, line.baselineY);
+          } else {
+            targetCtx.fillText(line.text, xPos, line.baselineY);
+          }
         }
-      });
+      }
     };
     if (hasStroke) renderFreePass('stroke');
     renderFreePass('fill');

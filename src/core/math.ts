@@ -1,3 +1,4 @@
+import { layoutTextLayer } from '../engine/textLayout';
 import type {
   AnchorPoint,
   BaseLayer,
@@ -442,77 +443,16 @@ export function normalizePathLayer(layer: PathLayer): PathLayer {
   };
 }
 
-let measureCtx: CanvasRenderingContext2D | null | undefined;
-
-function getMeasureContext(): CanvasRenderingContext2D | null {
-  if (measureCtx !== undefined) {
-    return measureCtx;
-  }
-  if (
-    typeof document === 'undefined' ||
-    (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
-  ) {
-    measureCtx = null;
-    return null;
-  }
-  try {
-    const canvas = document.createElement('canvas');
-    measureCtx = canvas.getContext('2d');
-  } catch {
-    measureCtx = null;
-  }
-  return measureCtx;
-}
-
 function estimateTextLocalBBox(layer: TextLayer): BBox {
-  const lines = (layer.content || '').split('\n');
-  const ctx = getMeasureContext();
-  const tracking = layer.letterSpacing ?? 0;
-  let width: number;
-
-  if (ctx) {
-    ctx.font = `${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
-    let maxW = layer.fontSize * 0.6;
-    for (const line of lines) {
-      const trackingExtra = Math.max(0, line.length - 1) * tracking;
-      const measured = Math.max(
-        layer.fontSize * 0.6,
-        ctx.measureText(line).width + trackingExtra
-      );
-      if (measured > maxW) {
-        maxW = measured;
-      }
-    }
-    width = maxW;
-  } else {
-    let maxW = layer.fontSize * 0.6;
-    for (const line of lines) {
-      const trackingExtra = Math.max(0, line.length - 1) * tracking;
-      const est = line.length * layer.fontSize * 0.56 + trackingExtra;
-      if (est > maxW) {
-        maxW = est;
-      }
-    }
-    width = maxW;
-  }
-
-  const lineStep = layer.fontSize * layer.lineHeight;
-  const height = Math.max(lineStep, lines.length * lineStep);
+  const layout = layoutTextLayer(layer);
   const halfStroke =
     layer.stroke && layer.stroke.width > 0 ? layer.stroke.width / 2 : 0;
 
-  let x = 0;
-  if (layer.align === 'center') {
-    x = -width / 2;
-  } else if (layer.align === 'right') {
-    x = -width;
-  }
-
   return {
-    x: x - halfStroke,
+    x: layout.boxX - halfStroke,
     y: -halfStroke,
-    width: width + halfStroke * 2,
-    height: height + halfStroke * 2,
+    width: layout.width + halfStroke * 2,
+    height: layout.height + halfStroke * 2,
   };
 }
 

@@ -1,10 +1,13 @@
-import { getSceneArtboards } from '../../core/artboards';
+import { computeArtboardLayoutGrid, getSceneArtboards } from '../../core/artboards';
 import { hexToRgb } from '../../core/themes';
 import type { Scene } from '../../core/types';
+import { mmToPx } from '../../core/units';
 import type { SmartGuideLine } from '../snapping';
 import type { OverlayRenderState } from './shared';
 
 const MANUAL_GUIDE_HEX = '#0ea5e9';
+const BLEED_MARK_HEX = '#ef4444';
+const SAFE_MARGIN_HEX = '#0ea5e9';
 
 function getGridLineColor(
   scope: paper.PaperScope,
@@ -83,6 +86,49 @@ export function renderGridOverlay(
   }
 }
 
+export function renderLayoutGridOverlay(
+  scope: paper.PaperScope,
+  overlayLayer: paper.Layer,
+  scene: Scene,
+  zoom: number
+): void {
+  const strokeW = 1 / zoom;
+  for (const ab of getSceneArtboards(scene)) {
+    const computed = computeArtboardLayoutGrid(ab);
+    if (!computed || !ab.layoutGrid) continue;
+    const gridColor = ab.layoutGrid.color || '#ef4444';
+
+    for (const col of computed.columns) {
+      const rect = new scope.Path.Rectangle(
+        new scope.Rectangle(col.x, col.y, col.width, col.height)
+      );
+      rect.applyMatrix = false;
+      const fill = new scope.Color(gridColor);
+      fill.alpha = 0.08;
+      rect.fillColor = fill;
+      const stroke = new scope.Color(gridColor);
+      stroke.alpha = 0.25;
+      rect.strokeColor = stroke;
+      rect.strokeWidth = strokeW;
+      overlayLayer.addChild(rect);
+    }
+
+    for (const y of computed.horizontalSnapLines) {
+      const line = new scope.Path.Line(
+        new scope.Point(ab.x, y),
+        new scope.Point(ab.x + ab.width, y)
+      );
+      line.applyMatrix = false;
+      const stroke = new scope.Color(gridColor);
+      stroke.alpha = 0.3;
+      line.strokeColor = stroke;
+      line.strokeWidth = strokeW;
+      line.dashArray = [4 / zoom, 3 / zoom];
+      overlayLayer.addChild(line);
+    }
+  }
+}
+
 export function renderSmartGuidesOverlay(
   scope: paper.PaperScope,
   overlayLayer: paper.Layer,
@@ -154,5 +200,55 @@ export function renderManualGuidesOverlay(
   }
   if (dragging) {
     drawGuide(dragging.orientation, dragging.position, true);
+  }
+}
+
+export function renderPrintMarksOverlay(
+  scope: paper.PaperScope,
+  overlayLayer: paper.Layer,
+  scene: Scene,
+  showPrintMarks: boolean | undefined,
+  zoom: number
+): void {
+  if (showPrintMarks === false || !scene.print) return;
+  const bleedPx = mmToPx(Math.max(0, scene.print.bleedMm), scene.dpi);
+  const safePx = mmToPx(Math.max(0, scene.print.safeMarginMm), scene.dpi);
+  if (bleedPx <= 0.5 && safePx <= 0.5) return;
+
+  const strokeW = 1 / zoom;
+  for (const ab of getSceneArtboards(scene)) {
+    if (bleedPx > 0.5) {
+      const bleedRect = new scope.Path.Rectangle(
+        new scope.Rectangle(
+          ab.x - bleedPx,
+          ab.y - bleedPx,
+          ab.width + bleedPx * 2,
+          ab.height + bleedPx * 2
+        )
+      );
+      bleedRect.applyMatrix = false;
+      bleedRect.strokeColor = new scope.Color(BLEED_MARK_HEX);
+      bleedRect.strokeWidth = strokeW;
+      bleedRect.dashArray = [5 / zoom, 3 / zoom];
+      bleedRect.opacity = 0.85;
+      overlayLayer.addChild(bleedRect);
+    }
+
+    if (safePx > 0.5 && ab.width > safePx * 2 && ab.height > safePx * 2) {
+      const safeRect = new scope.Path.Rectangle(
+        new scope.Rectangle(
+          ab.x + safePx,
+          ab.y + safePx,
+          ab.width - safePx * 2,
+          ab.height - safePx * 2
+        )
+      );
+      safeRect.applyMatrix = false;
+      safeRect.strokeColor = new scope.Color(SAFE_MARGIN_HEX);
+      safeRect.strokeWidth = strokeW;
+      safeRect.dashArray = [4 / zoom, 3 / zoom];
+      safeRect.opacity = 0.8;
+      overlayLayer.addChild(safeRect);
+    }
   }
 }

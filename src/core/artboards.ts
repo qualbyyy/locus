@@ -6,6 +6,38 @@ import type { Artboard, BBox, Layer, Point2D, Scene } from './types';
 export const PRIMARY_ARTBOARD_ID = 'artboard_1';
 export const ARTBOARD_DEFAULT_GAP = 80;
 
+export function computeArtboardLayoutGrid(ab: Artboard): {
+  columns: BBox[];
+  verticalSnapLines: number[];
+  horizontalSnapLines: number[];
+} | null {
+  const grid = ab.layoutGrid;
+  if (!grid || !grid.enabled) return null;
+  const colsCount = Math.min(24, Math.max(1, Math.round(grid.columns)));
+  const marginX = Math.max(0, Number.isFinite(grid.marginX) ? grid.marginX : 0);
+  const marginY = Math.max(0, Number.isFinite(grid.marginY) ? grid.marginY : 0);
+  const gutter = Math.max(0, Number.isFinite(grid.gutter) ? grid.gutter : 0);
+  const usableW = ab.width - marginX * 2;
+  const usableH = ab.height - marginY * 2;
+  const colW = (usableW - gutter * (colsCount - 1)) / colsCount;
+  if (colW <= 1 || usableH <= 1) return null;
+
+  const columns: BBox[] = [];
+  const verticalSnapLines: number[] = [];
+  for (let i = 0; i < colsCount; i += 1) {
+    const colX = ab.x + marginX + i * (colW + gutter);
+    columns.push({
+      x: colX,
+      y: ab.y + marginY,
+      width: colW,
+      height: usableH,
+    });
+    verticalSnapLines.push(colX, colX + colW);
+  }
+  const horizontalSnapLines = [ab.y + marginY, ab.y + ab.height - marginY];
+  return { columns, verticalSnapLines, horizontalSnapLines };
+}
+
 export function getSceneArtboards(scene: Scene): Artboard[] {
   if (scene.artboards && scene.artboards.length > 0) {
     return scene.artboards;
@@ -154,6 +186,9 @@ export function extractArtboardScene(scene: Scene, artboard: Artboard): Scene {
     height: artboard.height,
     dpi: scene.dpi,
     background: artboard.background,
+    ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
+    ...(scene.print !== undefined ? { print: scene.print } : {}),
+    ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
     layers: shiftedLayers,
   };
 }
