@@ -176,8 +176,9 @@ test('opens EffectModal from top Effects menu and shows tutorial hint only once'
   await page.mouse.up();
   await expect(page.locator('[data-tour="layers.list"] li')).toHaveCount(1);
 
-  // Open top menu: Эффекты -> Размытие -> Размытие по Гауссу…
-  await page.locator('[data-tour="menu.effects"]').click();
+  // Open top menu: Меню Locus -> Эффекты -> Размытие -> Размытие по Гауссу…
+  await page.getByTitle('Меню Locus').click();
+  await page.locator('[data-tour="menu.effects"]').hover();
   await page.getByRole('button', { name: 'Размытие' }).hover();
   await page.getByRole('button', { name: 'Размытие по Гауссу…' }).click();
 
