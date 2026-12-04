@@ -5,7 +5,9 @@ import type {
   GradientPaint,
   GradientStop,
   Paint,
+  PaintEntry,
   Point2D,
+  StrokeEntry,
   StrokeStyle,
 } from './types';
 
@@ -288,4 +290,38 @@ export function paintEquals(
     }
   }
   return true;
+}
+
+export function resolveLayerFills(layer: {
+  fill?: Paint | null;
+  fills?: PaintEntry[];
+}): PaintEntry[] {
+  if (layer.fills && layer.fills.length > 0) {
+    return layer.fills;
+  }
+  return layer.fill
+    ? [{ id: 'fill_primary', paint: layer.fill, visible: true, opacity: 1 }]
+    : [];
+}
+
+export function resolveLayerStrokes(layer: {
+  stroke?: StrokeStyle | null;
+  strokes?: StrokeEntry[];
+}): StrokeEntry[] {
+  if (layer.strokes && layer.strokes.length > 0) {
+    return layer.strokes;
+  }
+  return layer.stroke
+    ? [{ id: 'stroke_primary', stroke: layer.stroke, visible: true, opacity: 1 }]
+    : [];
+}
+
+export function getPrimaryVisibleFill(fills: PaintEntry[]): Paint | null {
+  const first = fills.find((f) => f.visible);
+  return first ? first.paint : null;
+}
+
+export function getPrimaryVisibleStroke(strokes: StrokeEntry[]): StrokeStyle | null {
+  const first = strokes.find((s) => s.visible);
+  return first ? first.stroke : null;
 }

@@ -12,7 +12,13 @@ import {
   Spline,
   Type,
 } from 'lucide-react';
-import type { TextCaseMode, TextSplitMode } from '../../core/commands';
+import {
+  applyTextStyle,
+  createTextStyle,
+  detachTextStyle,
+  type TextCaseMode,
+  type TextSplitMode,
+} from '../../core/commands';
 import { hasItalicFont, subscribeFonts } from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
@@ -95,6 +101,7 @@ export function InspectorText({
   const canSplitLines = !layer.pathId && (layer.content || '').split('\n').filter((l) => l.trim().length > 0).length >= 2;
   const canSplitChars = Array.from(layer.content || '').filter((c) => c.trim().length > 0).length >= 2;
   const textStroke = layer.stroke ?? null;
+  const textStyles = useEditorStore((s) => s.scene.textStyles);
   const italicAvailable = hasItalicFont(layer.fontFamily);
   const isItalic = italicAvailable && layer.fontStyle === 'italic';
 
@@ -103,6 +110,42 @@ export function InspectorText({
       data-tour="inspector.text"
       className="flex flex-col gap-2.5 border-t border-ui-border-soft pt-2.5"
     >
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="text-[11px] font-medium text-paper-muted">Стиль текста</span>
+        <div className="flex items-center gap-1">
+          {layer.textStyleId && (
+            <button
+              type="button"
+              onClick={() => detachTextStyle([layer.id])}
+              className="rounded-md bg-ui-control px-1.5 py-0.5 text-[10px] text-paper-muted hover:text-paper-ink"
+            >
+              Отвязать
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => createTextStyle(`${layer.fontFamily} ${layer.fontSize}`, layer.id)}
+            className="rounded-md bg-ui-control px-1.5 py-0.5 text-[10px] font-medium text-paper-accent hover:bg-paper-hover"
+          >
+            + Стиль
+          </button>
+        </div>
+      </div>
+
+      {textStyles && textStyles.length > 0 && (
+        <Select
+          ariaLabel="Стиль текста"
+          value={layer.textStyleId ?? ''}
+          options={[
+            { value: '', label: 'Без стиля' },
+            ...textStyles.map((st) => ({ value: st.id, label: st.name })),
+          ]}
+          onChange={(val) => {
+            if (!val) detachTextStyle([layer.id]);
+            else applyTextStyle([layer.id], val);
+          }}
+        />
+      )}
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium text-paper-muted">
           Типографика

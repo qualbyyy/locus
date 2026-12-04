@@ -112,8 +112,10 @@ export async function rasterizeLayer(
   else if (isolatedLayer.type === 'text') paintTextLayer(ctx, isolatedLayer, scene.layers);
   else if (isolatedLayer.type === 'group') {
     await paintGroupLayer(ctx, isolatedLayer, defaultPaintLayer, scene.layers);
-  } else {
+  } else if (isolatedLayer.type === 'image') {
     await paintImageLayer(ctx, isolatedLayer);
+  } else {
+    await defaultPaintLayer(ctx, isolatedLayer, scene.layers);
   }
 
   return { canvas, left: box.left, top: box.top, width: box.width, height: box.height };
@@ -258,7 +260,7 @@ export function rasterizeLayerLocalWithEffects(
     paintTextLayer(ctx, localLayer, sceneLayers);
   } else if (localLayer.type === 'group') {
     paintGroupSync(ctx, localLayer, sceneLayers);
-  } else {
+  } else if (localLayer.type === 'image') {
     const img = getAssetImageElement(localLayer.assetId);
     if (!img) {
       zeroCanvas(canvas);

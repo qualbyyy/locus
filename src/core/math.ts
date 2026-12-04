@@ -487,7 +487,7 @@ export function computeLayerLocalBBox(layer: Layer, sceneLayers?: Layer[]): BBox
     }
     return computeCombinedWorldBBox(layer.children, sceneLayers ?? layer.children);
   }
-  if (layer.type === 'image') {
+  if (layer.type === 'image' || layer.type === 'frame' || layer.type === 'instance') {
     return {
       x: -layer.width / 2,
       y: -layer.height / 2,
@@ -567,6 +567,14 @@ export function computeLayerBBoxWithMatrix(
       ? { x: worldM.tx, y: worldM.ty, width: 0, height: 0 }
       : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
+  if (layer.type === 'frame' || layer.type === 'instance') {
+    return bboxFromMatrixRect(worldM, {
+      x: -layer.width / 2,
+      y: -layer.height / 2,
+      width: layer.width,
+      height: layer.height,
+    });
+  }
   if (layer.type === 'path') {
     const hasAnchors = layer.subpaths.some((sp) => sp.anchors.length > 0);
     if (!hasAnchors) {
@@ -591,7 +599,7 @@ export function computeLayerBBoxWithMatrix(
 }
 
 function estimateTextOrImageLocal(layer: Exclude<Layer, { type: 'path' | 'group' }>): BBox {
-  if (layer.type === 'image') {
+  if (layer.type === 'image' || layer.type === 'frame' || layer.type === 'instance') {
     return {
       x: -layer.width / 2,
       y: -layer.height / 2,

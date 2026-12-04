@@ -1,8 +1,11 @@
+import { recomputeSceneAutoLayouts } from '../autoLayout';
+import { syncAllInstances } from '../components';
 import { getSceneArtboards } from '../artboards';
 import {
   flattenLayers,
   getParentGroupId,
   getScopeLayers,
+  isContainerLayer,
   reconcileLayerRefs,
 } from '../layerTree';
 import { useEditorStore } from '../store';
@@ -30,9 +33,17 @@ export const DEFAULT_RESTORE_STROKE: StrokeStyle = {
 
 export function commitScene(recipe: (scene: Scene) => Scene): Scene {
   const prevScene = useEditorStore.getState().scene;
-  const nextScene = recipe(prevScene);
+  let nextScene = recipe(prevScene);
   if (nextScene === prevScene) {
     return prevScene;
+  }
+  const laidOut = recomputeSceneAutoLayouts(nextScene.layers);
+  if (laidOut !== nextScene.layers) {
+    nextScene = { ...nextScene, layers: laidOut };
+  }
+  const synced = syncAllInstances(nextScene.layers);
+  if (synced !== nextScene.layers) {
+    nextScene = { ...nextScene, layers: synced };
   }
   useEditorStore.setState({ scene: nextScene, isDirty: true });
   return nextScene;
@@ -47,7 +58,7 @@ export function validateSelectionAgainstScene(scene: Scene): void {
   let nextEditingGroupId = state.editingGroupId;
   if (nextEditingGroupId) {
     const groupTarget = layerMap.get(nextEditingGroupId);
-    if (!groupTarget || groupTarget.type !== 'group') {
+    if (!groupTarget || !isContainerLayer(groupTarget)) {
       nextEditingGroupId = null;
     }
   }

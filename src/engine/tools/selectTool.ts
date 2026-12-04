@@ -1,3 +1,4 @@
+import { getActiveArtboard } from '../../core/artboards';
 import { findArtboardAtPoint } from '../../core/artboards';
 import { updateLayers } from '../../core/commands';
 import {
@@ -5,8 +6,11 @@ import {
   getParentGroupId,
   getScopeLayers,
 } from '../../core/layerTree';
+import { clamp, computeLayerBBoxWithMatrix, IDENTITY_MATRIX } from '../../core/math';
+import { setSmartSelectionGap } from '../../core/smartSelection';
 import { useEditorStore } from '../../core/store';
-import type { Layer } from '../../core/types';
+import type { BBox, CornerRadius, Layer } from '../../core/types';
+import { normalizeCornerRadii } from '../geometry';
 import {
   findTopLayerAtPoint,
   getSelectHandleHit,
@@ -67,13 +71,35 @@ export {
 };
 export type { TextPathHandleDragState };
 
+type CornerRadiusDragMode = {
+  kind: 'corner-radius';
+  layerId: string;
+  cornerIdx: 0 | 1 | 2 | 3;
+  startPoint: { x: number; y: number };
+  startRadii: [number, number, number, number];
+  maxRadius: number;
+  lastValue: CornerRadius;
+  hasMoved: boolean;
+};
+
+type SmartGapDragMode = {
+  kind: 'smart-gap';
+  axis: 'horizontal' | 'vertical';
+  orderedIds: string[];
+  startGap: number;
+  startPoint: { x: number; y: number };
+  hasMoved: boolean;
+};
+
 type DragMode =
   | MoveDragMode
   | TransformDragMode
   | GradientHandleDragMode
   | TextPathDragMode
   | MarqueeDragMode
-  | MoveGuideDragMode;
+  | MoveGuideDragMode
+  | CornerRadiusDragMode
+  | SmartGapDragMode;
 
 export function createSelectTool(): CanvasToolController {
   let drag: DragMode | null = null;
@@ -127,6 +153,52 @@ export function createSelectTool(): CanvasToolController {
           drag = gradDrag;
           return;
         }
+      }
+
+      const hitOverlay = ctx.overlayLayer.hitTest(
+        new ctx.scope.Point(event.point.x, event.point.y),
+        { fill: true, stroke: true, tolerance: 5 / Math.max(0.1, ctx.scope.view.zoom) }
+      );
+      const hitData = hitOverlay?.item?.data as
+        | {
+            cornerRadiusHandle?: 0 | 1 | 2 | 3;
+            layerId?: string;
+            smartGapHandle?: { axis: 'horizontal' | 'vertical'; gap: number; orderedIds: string[] };
+          }
+        | undefined;
+
+      if (hitData?.cornerRadiusHandle !== undefined && hitData.layerId) {
+        const frameLayer = findLayerById(state.scene.layers, hitData.layerId);
+        if (frameLayer && frameLayer.type === 'frame' && !frameLayer.locked) {
+          const radii = normalizeCornerRadii(
+            frameLayer.cornerRadius,
+            frameLayer.width,
+            frameLayer.height
+          );
+          drag = {
+            kind: 'corner-radius',
+            layerId: frameLayer.id,
+            cornerIdx: hitData.cornerRadiusHandle,
+            startPoint: { ...event.point },
+            startRadii: radii,
+            maxRadius: Math.min(frameLayer.width, frameLayer.height) / 2,
+            lastValue: frameLayer.cornerRadius ?? 0,
+            hasMoved: false,
+          };
+          return;
+        }
+      }
+
+      if (hitData?.smartGapHandle) {
+        drag = {
+          kind: 'smart-gap',
+          axis: hitData.smartGapHandle.axis,
+          orderedIds: hitData.smartGapHandle.orderedIds,
+          startGap: hitData.smartGapHandle.gap,
+          startPoint: { ...event.point },
+          hasMoved: false,
+        };
+        return;
       }
 
       const hitHandle =
@@ -227,6 +299,42 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
+      if (drag.kind === 'corner-radius') {
+        const dx = event.point.x - drag.startPoint.x;
+        const dy = event.point.y - drag.startPoint.y;
+        const inwardSignX = drag.cornerIdx === 0 || drag.cornerIdx === 3 ? 1 : -1;
+        const inwardSignY = drag.cornerIdx === 0 || drag.cornerIdx === 1 ? 1 : -1;
+        const delta = (dx * inwardSignX + dy * inwardSignY) * 0.5;
+        const nextR = Math.round(
+          clamp(drag.startRadii[drag.cornerIdx] + delta, 0, drag.maxRadius)
+        );
+        drag.hasMoved = true;
+        if (event.altKey) {
+          const nextTuple: [number, number, number, number] = [...drag.startRadii];
+          nextTuple[drag.cornerIdx] = nextR;
+          drag.lastValue = nextTuple;
+          updateLayers([drag.layerId], { cornerRadius: nextTuple });
+        } else {
+          drag.lastValue = nextR;
+          updateLayers([drag.layerId], { cornerRadius: nextR });
+        }
+        return;
+      }
+
+      if (drag.kind === 'smart-gap') {
+        const delta =
+          drag.axis === 'horizontal'
+            ? event.point.x - drag.startPoint.x
+            : event.point.y - drag.startPoint.y;
+        drag.hasMoved = true;
+        setSmartSelectionGap(
+          drag.orderedIds,
+          drag.axis,
+          Math.max(0, Math.round(drag.startGap + delta))
+        );
+        return;
+      }
+
       if (drag.kind === 'move-guide') {
         updateGuideDrag(drag, event.point, ctx);
         return;
@@ -269,6 +377,7 @@ export function createSelectTool(): CanvasToolController {
 
     onMouseMove(event: ToolPointerEvent, ctx: ToolContext) {
       if (drag) return;
+      const state = useEditorStore.getState();
       const hitLayer = findTopLayerAtPoint(ctx, event.point);
       let nextHoveredMaskId: string | null = null;
       if (hitLayer) {
@@ -278,15 +387,43 @@ export function createSelectTool(): CanvasToolController {
           nextHoveredMaskId = hitLayer.clipMaskId;
         }
       }
-      if (nextHoveredMaskId !== lastHoveredMaskId) {
+
+      let nextRedlineTarget: BBox | null = null;
+      if (event.altKey && state.selectedIds.length > 0) {
+        if (hitLayer && !state.selectedIds.includes(hitLayer.id)) {
+          nextRedlineTarget = computeLayerBBoxWithMatrix(
+            hitLayer,
+            IDENTITY_MATRIX,
+            state.scene.layers
+          );
+        } else {
+          const ab = getActiveArtboard(state.scene, state.activeArtboardId);
+          nextRedlineTarget = {
+            x: ab.x,
+            y: ab.y,
+            width: ab.width,
+            height: ab.height,
+          };
+        }
+      }
+
+      if (nextHoveredMaskId !== lastHoveredMaskId || event.altKey || nextRedlineTarget !== null) {
         lastHoveredMaskId = nextHoveredMaskId;
-        ctx.redrawOverlay({ hoveredMaskId: nextHoveredMaskId });
+        ctx.redrawOverlay({
+          hoveredMaskId: nextHoveredMaskId,
+          redlineTarget: nextRedlineTarget,
+        });
         ctx.scope.view.update();
       }
     },
 
     onMouseUp(event: ToolPointerEvent, ctx: ToolContext) {
       if (!drag) return;
+
+      if (drag.kind === 'corner-radius' || drag.kind === 'smart-gap') {
+        reset(ctx);
+        return;
+      }
 
       if (drag.kind === 'move-guide') {
         finishGuideDrag(drag, event.point, reset, ctx);

@@ -29,6 +29,7 @@ import {
   convertTextLayersToOutlines,
   createCircleTextPreset,
   createClipMaskFromSelection,
+  createInstance,
   createTextOnPathFromShape,
   deleteArtboard,
   deleteLayers,
@@ -65,6 +66,7 @@ import {
   wobbleLayers,
 } from './core/commands';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
+import { tidyUpLayers } from './core/smartSelection';
 import { getUnitLabel, pxToUnit } from './core/units';
 import {
   isAiDisabled,
@@ -183,7 +185,7 @@ export function App() {
   const [showLayers, setShowLayers] = useState(true);
   const [showInspector, setShowInspector] = useState(true);
   const [panelsCollapsed, setPanelsCollapsed] = useState(false);
-  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'task'>('layers');
+  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'assets' | 'task'>('layers');
   const [outlineMode, setOutlineMode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showTutorialHint, setShowTutorialHint] = useState(false);
@@ -1110,21 +1112,40 @@ export function App() {
   const hasTextSel = selectedLayers.some((l) => l.type === 'text');
   const pathCountSel = selectedLayers.filter((l) => l.type === 'path').length;
 
+  const masterComponents = useMemo(
+    () =>
+      flattenLayers(scene.layers).filter(
+        (l) => l.type === 'frame' && Boolean(l.isComponent)
+      ),
+    [scene.layers]
+  );
+
   const leftCardContent = (
     <>
-      {activeTask && (
-        <div className="mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-lg bg-ui-control p-0.5">
-          <button
-            type="button"
-            onClick={() => setLeftPanelTab('layers')}
-            className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
-              leftPanelTab === 'layers'
-                ? 'bg-paper-panel text-paper-ink shadow-xs'
-                : 'text-paper-muted hover:text-paper-ink'
-            }`}
-          >
-            Слои
-          </button>
+      <div className="mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-lg bg-ui-control p-0.5">
+        <button
+          type="button"
+          onClick={() => setLeftPanelTab('layers')}
+          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+            leftPanelTab === 'layers'
+              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              : 'text-paper-muted hover:text-paper-ink'
+          }`}
+        >
+          Слои
+        </button>
+        <button
+          type="button"
+          onClick={() => setLeftPanelTab('assets')}
+          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+            leftPanelTab === 'assets'
+              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              : 'text-paper-muted hover:text-paper-ink'
+          }`}
+        >
+          Ассеты{masterComponents.length > 0 ? ` (${masterComponents.length})` : ''}
+        </button>
+        {activeTask && (
           <button
             type="button"
             onClick={() => {
@@ -1139,8 +1160,8 @@ export function App() {
           >
             Задание ({activeTaskSummary?.passed ?? 0}/{activeTaskSummary?.total ?? 0})
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {activeTask && leftPanelTab === 'task' ? (
         <TaskPanel
@@ -1154,6 +1175,44 @@ export function App() {
           }}
           onNotice={showNotice}
         />
+      ) : leftPanelTab === 'assets' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
+          {masterComponents.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
+              <span className="mb-1 text-lg text-purple-400">❖</span>
+              <p className="text-[12px] font-medium text-paper-muted">Нет компонентов</p>
+              <p className="mt-1 text-[11px] text-paper-muted/80">
+                Выберите фрейм или объекты и нажмите Ctrl+Alt+K
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {masterComponents.map((comp) => (
+                <div
+                  key={comp.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-ui-control/70 px-2.5 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="text-[11px] text-purple-400">❖</span>
+                    <span className="truncate text-[12px] font-medium text-paper-ink">
+                      {comp.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      createInstance(comp.id);
+                      showNotice(`Вставлен экземпляр «${comp.name}»`);
+                    }}
+                    className="shrink-0 rounded-md bg-paper-accent px-2 py-1 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                  >
+                    + Вставить
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
         <LayersPanel
           layers={scene.layers}
@@ -1320,6 +1379,7 @@ export function App() {
         onConvertToOutlines={() => void handleConvertToOutlines(selectedIds)}
         onBooleanOp={(op) => handleBooleanOp(selectedIds, op)}
         onAlign={(mode) => alignLayers(selectedIds, mode)}
+        onTidyUp={() => tidyUpLayers(selectedIds)}
         panelsCollapsed={panelsCollapsed}
         onTogglePanelsCollapse={togglePanelsCollapse}
       />

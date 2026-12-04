@@ -12,13 +12,16 @@ import {
   pasteLayerStyle,
 } from '../core/clipboard';
 import {
+  createComponentFromSelection,
   deleteAnchor,
   deleteLayers,
+  detachInstance,
   duplicateLayers,
   nudgeLayers,
   redoCommand,
   reorderLayer,
   selectAllLayers,
+  toggleAutoLayout,
   undoCommand,
 } from '../core/commands';
 import { getParentGroupId } from '../core/layerTree';
@@ -270,6 +273,9 @@ export function useGlobalShortcuts({
           case 'tool.node':
             setActiveTool('node');
             return;
+          case 'tool.frame':
+            setActiveTool('frame');
+            return;
           case 'tool.pen':
             setActiveTool('pen');
             return;
@@ -374,6 +380,17 @@ export function useGlobalShortcuts({
             return;
           case 'layer.ungroup':
             handleUngroupLayers(st.selectedIds);
+            return;
+          case 'layer.autoLayout':
+            toggleAutoLayout(st.selectedIds);
+            return;
+          case 'layer.createComponent':
+            createComponentFromSelection(st.selectedIds);
+            return;
+          case 'layer.detachInstance':
+            if (st.selectedIds.length === 1) {
+              detachInstance(st.selectedIds[0]);
+            }
             return;
           case 'layer.toggleLock':
             handleToggleLock();

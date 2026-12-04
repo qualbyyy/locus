@@ -1,6 +1,8 @@
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
+import { detectSmartSelection } from '../../core/smartSelection';
 import { hexToRgb } from '../../core/themes';
 import type { Layer, PathLayer, Point2D, Scene } from '../../core/types';
+import { normalizeCornerRadii } from '../geometry';
 import { resolveLayerLocalBBox, resolveLayerWorldBBox } from '../geometryBounds';
 import { buildPaperPathFromSubPaths } from '../sync';
 import { renderGradientOverlay, resolveEditableGradient } from './gradientOverlay';
@@ -194,6 +196,31 @@ export function renderSelectOverlay(
         accentHex
       );
     }
+
+    if (layer.type === 'frame' && !layer.locked) {
+      const [tl, tr, br, bl] = normalizeCornerRadii(
+        layer.cornerRadius,
+        layer.width,
+        layer.height
+      );
+      const inset = 10 / zoom;
+      const hw = layer.width / 2;
+      const hh = layer.height / 2;
+      const cornerPts: Array<{ idx: 0 | 1 | 2 | 3; pt: Point2D }> = [
+        { idx: 0, pt: applyMatrixToPoint(worldM, { x: -hw + Math.max(inset, tl), y: -hh + Math.max(inset, tl) }) },
+        { idx: 1, pt: applyMatrixToPoint(worldM, { x: hw - Math.max(inset, tr), y: -hh + Math.max(inset, tr) }) },
+        { idx: 2, pt: applyMatrixToPoint(worldM, { x: hw - Math.max(inset, br), y: hh - Math.max(inset, br) }) },
+        { idx: 3, pt: applyMatrixToPoint(worldM, { x: -hw + Math.max(inset, bl), y: hh - Math.max(inset, bl) }) },
+      ];
+      for (const c of cornerPts) {
+        const ch = new scope.Path.Circle(new scope.Point(c.pt.x, c.pt.y), 3.5 / zoom);
+        ch.fillColor = new scope.Color(WHITE_HEX);
+        ch.strokeColor = new scope.Color(accentHex);
+        ch.strokeWidth = strokeW;
+        ch.data = { cornerRadiusHandle: c.idx, layerId: layer.id };
+        overlayLayer.addChild(ch);
+      }
+    }
     return;
   }
 
@@ -273,6 +300,25 @@ export function renderSelectOverlay(
       accentHex,
       { selectHandle: h.id }
     );
+  }
+
+  const smartInfo = detectSmartSelection(selectedLayers, scene.layers);
+  if (smartInfo) {
+    const pink = new scope.Color('#ff4d9d');
+    for (const pt of smartInfo.handles) {
+      const gh = new scope.Path.Circle(new scope.Point(pt.x, pt.y), 4.5 / zoom);
+      gh.fillColor = pink;
+      gh.strokeColor = new scope.Color(WHITE_HEX);
+      gh.strokeWidth = strokeW;
+      gh.data = {
+        smartGapHandle: {
+          axis: smartInfo.axis,
+          gap: smartInfo.gap,
+          orderedIds: smartInfo.orderedIds,
+        },
+      };
+      overlayLayer.addChild(gh);
+    }
   }
 }
 

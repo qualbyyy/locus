@@ -1,5 +1,7 @@
 import { findLayerById, flattenLayers } from '../core/layerTree';
+import { computeCombinedWorldBBox } from '../core/math';
 import type { Layer, PathLayer } from '../core/types';
+import { renderRedlinesOverlay } from './overlay/redlinesOverlay';
 import {
   renderGridOverlay,
   renderLayoutGridOverlay,
@@ -182,6 +184,18 @@ export function renderOverlay(
 
     if (state.marquee) {
       renderMarqueeOverlay(scope, overlayLayer, state.marquee, zoom, accentHex);
+    }
+
+    if (state.redlineTarget && selectedLayers.length > 0) {
+      const selBox = computeCombinedWorldBBox(selectedLayers, state.scene.layers);
+      renderRedlinesOverlay(
+        scope,
+        overlayLayer,
+        state.scene,
+        selBox,
+        state.redlineTarget,
+        zoom
+      );
     }
   } finally {
     if (prevActiveLayer && prevActiveLayer !== overlayLayer && prevActiveLayer.project) {

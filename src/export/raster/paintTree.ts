@@ -1,6 +1,7 @@
 import { getAssetImageElement } from '../../core/assets';
 import { buildCanvasFontString } from '../../core/fonts';
 import {
+  clamp,
   computeLayerLocalBBox,
   computeSubPathsBBox,
   degToRad,
@@ -9,18 +10,23 @@ import {
 import {
   normalizeGradientStops,
   resolveGradientEndpoints,
+  resolveLayerFills,
+  resolveLayerStrokes,
   sanitizeDashArray,
 } from '../../core/paint';
 import type {
   BBox,
   BlendMode,
+  FrameLayer,
   GroupLayer,
+  InstanceLayer,
   Layer,
   Paint,
   PathLayer,
   SubPath,
   TextLayer,
 } from '../../core/types';
+import { buildRoundedRectSubPath } from '../../engine/geometry';
 import {
   colorWithOpacity,
   resolveEffectivePathGeometry,
@@ -78,8 +84,12 @@ function toCanvasPaint(
 
 export function paintPathLayer(ctx: CanvasRenderingContext2D, layer: PathLayer): void {
   const { subpaths, extrudeFaces } = resolveEffectivePathGeometry(layer);
-  const hasFill = Boolean(layer.fill);
-  const hasStroke = Boolean(layer.stroke && layer.stroke.width > 0);
+  const fills = resolveLayerFills(layer).filter((f) => f.visible);
+  const strokes = resolveLayerStrokes(layer).filter(
+    (s) => s.visible && s.stroke.width > 0
+  );
+  const hasFill = fills.length > 0;
+  const hasStroke = strokes.length > 0;
   if (!hasFill && !hasStroke && extrudeFaces.length === 0) return;
 
   const localBox = computeSubPathsBBox(subpaths);
@@ -91,19 +101,25 @@ export function paintPathLayer(ctx: CanvasRenderingContext2D, layer: PathLayer):
     }
 
     buildPath(targetCtx, subpaths);
-    if (hasFill) {
-      targetCtx.fillStyle = toCanvasPaint(targetCtx, layer.fill as Paint, localBox);
+    for (const entry of fills) {
+      targetCtx.save();
+      targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
+      targetCtx.fillStyle = toCanvasPaint(targetCtx, entry.paint, localBox);
       targetCtx.fill(layer.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+      targetCtx.restore();
     }
-    if (hasStroke) {
-      targetCtx.strokeStyle = toCanvasPaint(targetCtx, layer.stroke!.color, localBox);
-      targetCtx.lineWidth = layer.stroke!.width;
-      targetCtx.lineCap = layer.stroke!.lineCap ?? 'round';
-      targetCtx.lineJoin = layer.stroke!.lineJoin ?? 'round';
-      const dash = sanitizeDashArray(layer.stroke!.dashArray);
+    for (const entry of strokes) {
+      targetCtx.save();
+      targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
+      targetCtx.strokeStyle = toCanvasPaint(targetCtx, entry.stroke.color, localBox);
+      targetCtx.lineWidth = entry.stroke.width;
+      targetCtx.lineCap = entry.stroke.lineCap ?? 'round';
+      targetCtx.lineJoin = entry.stroke.lineJoin ?? 'round';
+      const dash = sanitizeDashArray(entry.stroke.dashArray);
       targetCtx.setLineDash(dash ?? []);
-      targetCtx.lineDashOffset = layer.stroke!.dashOffset ?? 0;
+      targetCtx.lineDashOffset = entry.stroke.dashOffset ?? 0;
       targetCtx.stroke();
+      targetCtx.restore();
     }
   };
 
@@ -379,6 +395,63 @@ export async function paintGroupLayer(
   ctx.restore();
 }
 
+async function paintFrameLayer(
+  ctx: CanvasRenderingContext2D,
+  frame: FrameLayer | InstanceLayer,
+  paintLayer: (
+    ctx: CanvasRenderingContext2D,
+    layer: Layer,
+    sceneLayers?: Layer[]
+  ) => Promise<void>,
+  sceneLayers?: Layer[]
+): Promise<void> {
+  ctx.save();
+  ctx.globalAlpha *= clamp(frame.opacity, 0, 1);
+  if (frame.blendMode && frame.blendMode !== 'normal') {
+    ctx.globalCompositeOperation = toCanvasCompositeOp(frame.blendMode);
+  }
+  applyMatrix(ctx, getLayerMatrix(frame));
+
+  const subpaths = [
+    buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0),
+  ];
+  const localBox = {
+    x: -frame.width / 2,
+    y: -frame.height / 2,
+    width: frame.width,
+    height: frame.height,
+  };
+
+  if (frame.fill) {
+    buildPath(ctx, subpaths);
+    const style = toCanvasPaint(ctx, frame.fill, localBox);
+    if (style) {
+      ctx.fillStyle = style;
+      ctx.fill('nonzero');
+    }
+  }
+
+  ctx.save();
+  if (frame.clipContent ?? true) {
+    buildPath(ctx, subpaths);
+    ctx.clip('nonzero');
+  }
+  await paintLayerList(ctx, frame.children, paintLayer, sceneLayers ?? frame.children);
+  ctx.restore();
+
+  if (frame.stroke && frame.stroke.width > 0) {
+    buildPath(ctx, subpaths);
+    const strokeStyle = toCanvasPaint(ctx, frame.stroke.color, localBox);
+    if (strokeStyle) {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = frame.stroke.width;
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
 export async function defaultPaintLayer(
   ctx: CanvasRenderingContext2D,
   layer: Layer,
@@ -388,6 +461,8 @@ export async function defaultPaintLayer(
   else if (layer.type === 'text') paintTextLayer(ctx, layer, sceneLayers);
   else if (layer.type === 'group') {
     await paintGroupLayer(ctx, layer, defaultPaintLayer, sceneLayers);
+  } else if (layer.type === 'frame' || layer.type === 'instance') {
+    await paintFrameLayer(ctx, layer, defaultPaintLayer, sceneLayers);
   } else {
     await paintImageLayer(ctx, layer);
   }
@@ -427,7 +502,7 @@ function paintGroupChildrenSync(
     if (child.type === 'path') paintPathLayer(ctx, child);
     else if (child.type === 'text') paintTextLayer(ctx, child, sceneLayers ?? group.children);
     else if (child.type === 'group') paintGroupSync(ctx, child, sceneLayers ?? group.children);
-    else {
+    else if (child.type === 'image') {
       const img = getAssetImageElement(child.assetId);
       if (img) {
         ctx.save();

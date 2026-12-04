@@ -3,6 +3,7 @@ import type { Point2D, Scene, SelectedNodeRef, ToolType } from '../../core/types
 import { findTopLayerAtPoint } from '../hitTest';
 import { syncSceneToPaper } from '../sync';
 import { createBlobTool } from '../tools/blobTool';
+import { createFrameTool } from '../tools/frameTool';
 import { createEyedropperTool } from '../tools/eyedropperTool';
 import { createKnifeTool } from '../tools/knifeTool';
 import { createNodeTool } from '../tools/nodeTool';
@@ -91,6 +92,7 @@ export function useCanvasPointerRouter({
     controllersRef.current = {
       select: createSelectTool(),
       node: createNodeTool(),
+      frame: createFrameTool(),
       pen: createPenTool(),
       blob: createBlobTool(),
       text: createTextTool(),

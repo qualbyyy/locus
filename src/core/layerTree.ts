@@ -9,10 +9,27 @@ import {
   normalizePathLayer,
   type Matrix2D,
 } from './math';
-import type { GroupLayer, Layer, SubPath, TextLayer } from './types';
+import type {
+  FrameLayer,
+  GroupLayer,
+  InstanceLayer,
+  Layer,
+  SubPath,
+  TextLayer,
+} from './types';
+
+export type ContainerLayer = GroupLayer | FrameLayer | InstanceLayer;
 
 export function isGroupLayer(layer: Layer): layer is GroupLayer {
   return layer.type === 'group';
+}
+
+export function isContainerLayer(layer: Layer): layer is ContainerLayer {
+  return (
+    layer.type === 'group' ||
+    layer.type === 'frame' ||
+    layer.type === 'instance'
+  );
 }
 
 export function flattenLayers(layers: Layer[]): Layer[] {
@@ -20,7 +37,7 @@ export function flattenLayers(layers: Layer[]): Layer[] {
   const visit = (items: Layer[]) => {
     for (const layer of items) {
       result.push(layer);
-      if (layer.type === 'group') {
+      if (isContainerLayer(layer)) {
         visit(layer.children);
       }
     }
@@ -32,7 +49,7 @@ export function flattenLayers(layers: Layer[]): Layer[] {
 export function findLayerById(layers: Layer[], id: string): Layer | null {
   for (const layer of layers) {
     if (layer.id === id) return layer;
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       const found = findLayerById(layer.children, id);
       if (found) return found;
     }
@@ -43,7 +60,7 @@ export function findLayerById(layers: Layer[], id: string): Layer | null {
 export function findLayerPath(layers: Layer[], id: string): Layer[] | null {
   for (const layer of layers) {
     if (layer.id === id) return [layer];
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       const childPath = findLayerPath(layer.children, id);
       if (childPath) return [layer, ...childPath];
     }
@@ -83,7 +100,7 @@ export function getScopeLayers(
 ): Layer[] {
   if (!editingGroupId) return layers;
   const target = findLayerById(layers, editingGroupId);
-  return target && target.type === 'group' ? target.children : layers;
+  return target && isContainerLayer(target) ? target.children : layers;
 }
 
 export function getScopeWorldMatrix(
@@ -107,7 +124,7 @@ export function mapLayerTree(
   let changed = false;
   const mapped = layers.map((layer) => {
     let cur = layer;
-    if (cur.type === 'group') {
+    if (isContainerLayer(cur)) {
       const nextChildren = mapLayerTree(cur.children, fn);
       if (nextChildren !== cur.children) {
         cur = { ...cur, children: nextChildren };
@@ -131,7 +148,7 @@ export function filterLayerTree(
       changed = true;
       continue;
     }
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       const nextChildren = filterLayerTree(layer.children, keep);
       if (nextChildren !== layer.children) {
         changed = true;
@@ -154,7 +171,7 @@ export function updateGroupChildren(
   }
   let changed = false;
   const next = layers.map((layer) => {
-    if (layer.type !== 'group') return layer;
+    if (!isContainerLayer(layer)) return layer;
     if (layer.id === groupId) {
       const nextChildren = fn(layer.children);
       if (nextChildren !== layer.children) {
@@ -189,7 +206,7 @@ export function cloneLayerSubtreeWithNewIds(
 
   const collectIds = (node: Layer) => {
     idMap.set(node.id, createId(node.type));
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children.forEach(collectIds);
     }
   };
@@ -210,7 +227,7 @@ export function cloneLayerSubtreeWithNewIds(
         delete node.clipMaskId;
       }
     }
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children.forEach((c) => applyIds(c, false));
     }
   };
@@ -220,7 +237,7 @@ export function cloneLayerSubtreeWithNewIds(
     if (node.type === 'path' && node.isClipMask && !referencedNewMasks.has(node.id)) {
       node.isClipMask = false;
     }
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children.forEach(clearOrphanMasks);
     }
   };
@@ -272,7 +289,7 @@ export function reconcileLayerRefs(
 
     const pass1 = list.map((raw) => {
       let cur = raw;
-      if (cur.type === 'group') {
+      if (isContainerLayer(cur)) {
         const nextChildren = reconcileList(cur.children);
         if (nextChildren !== cur.children) {
           cur = { ...cur, children: nextChildren };
@@ -351,7 +368,7 @@ export function cloneLayersWithRemappedRefs(
   const collectFiltered = (srcs: Layer[]) => {
     const idToDescendants = new Set<string>();
     const markDesc = (node: Layer) => {
-      if (node.type === 'group') {
+      if (isContainerLayer(node)) {
         for (const c of node.children) {
           idToDescendants.add(c.id);
           markDesc(c);
@@ -359,7 +376,7 @@ export function cloneLayersWithRemappedRefs(
       }
     };
     for (const s of srcs) {
-      if (s.type === 'group') markDesc(s);
+      if (isContainerLayer(s)) markDesc(s);
     }
     for (const s of srcs) {
       if (!idToDescendants.has(s.id)) {
@@ -374,7 +391,7 @@ export function cloneLayersWithRemappedRefs(
     const newId = createId(node.type);
     fullIdMap.set(node.id, newId);
     if (isRoot) rootIdMap.set(node.id, newId);
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children.forEach((c) => collectIds(c, false));
     }
   };
@@ -413,7 +430,7 @@ export function cloneLayersWithRemappedRefs(
         node = clearTextPathFields(node);
       }
     }
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children = node.children.map((c) => applyRemap(c, false));
     }
     return node;
@@ -425,7 +442,7 @@ export function cloneLayersWithRemappedRefs(
     if (node.type === 'path' && node.isClipMask && !referencedNewMasks.has(node.id)) {
       node.isClipMask = false;
     }
-    if (node.type === 'group') {
+    if (isContainerLayer(node)) {
       node.children.forEach(clearOrphanMasks);
     }
   };
@@ -435,7 +452,7 @@ export function cloneLayersWithRemappedRefs(
 }
 
 export function applyGroupTransformToChild(
-  group: GroupLayer,
+  group: ContainerLayer,
   child: Layer
 ): Layer {
   const m = multiplyMatrices(getLayerMatrix(group), getLayerMatrix(child));

@@ -6,6 +6,7 @@ import {
 } from '../core/math';
 import type {
   AnchorPoint,
+  CornerRadius,
   Point2D,
   SmartShapeOptions,
   SubPath,
@@ -77,6 +78,132 @@ export function createEllipseSubPaths(width: number, height: number): SubPath[] 
       ],
     },
   ];
+}
+
+export function normalizeCornerRadii(
+  cornerRadius: CornerRadius | undefined,
+  width: number,
+  height: number
+): [number, number, number, number] {
+  const maxR = Math.max(0, Math.min(Math.abs(width), Math.abs(height)) / 2);
+  if (cornerRadius === undefined) return [0, 0, 0, 0];
+  if (typeof cornerRadius === 'number') {
+    const r = clamp(cornerRadius, 0, maxR);
+    return [r, r, r, r];
+  }
+  return [
+    clamp(cornerRadius[0], 0, maxR),
+    clamp(cornerRadius[1], 0, maxR),
+    clamp(cornerRadius[2], 0, maxR),
+    clamp(cornerRadius[3], 0, maxR),
+  ];
+}
+
+export function buildRoundedRectSubPath(
+  width: number,
+  height: number,
+  cornerRadius: CornerRadius = 0
+): SubPath {
+  const w = Math.max(1, Math.abs(width));
+  const h = Math.max(1, Math.abs(height));
+  const hw = w / 2;
+  const hh = h / 2;
+  const [tl, tr, br, bl] = normalizeCornerRadii(cornerRadius, w, h);
+
+  if (tl <= 1e-4 && tr <= 1e-4 && br <= 1e-4 && bl <= 1e-4) {
+    return {
+      closed: true,
+      anchors: [
+        makeSharpAnchor(-hw, -hh),
+        makeSharpAnchor(hw, -hh),
+        makeSharpAnchor(hw, hh),
+        makeSharpAnchor(-hw, hh),
+      ],
+    };
+  }
+
+  const anchors: AnchorPoint[] = [];
+  if (tl > 1e-4) {
+    const k = tl * KAPPA;
+    anchors.push({
+      x: -hw,
+      y: -hh + tl,
+      handleIn: { x: 0, y: 0 },
+      handleOut: { x: 0, y: -k },
+      smooth: false,
+    });
+    anchors.push({
+      x: -hw + tl,
+      y: -hh,
+      handleIn: { x: -k, y: 0 },
+      handleOut: { x: 0, y: 0 },
+      smooth: false,
+    });
+  } else {
+    anchors.push(makeSharpAnchor(-hw, -hh));
+  }
+
+  if (tr > 1e-4) {
+    const k = tr * KAPPA;
+    anchors.push({
+      x: hw - tr,
+      y: -hh,
+      handleIn: { x: 0, y: 0 },
+      handleOut: { x: k, y: 0 },
+      smooth: false,
+    });
+    anchors.push({
+      x: hw,
+      y: -hh + tr,
+      handleIn: { x: 0, y: -k },
+      handleOut: { x: 0, y: 0 },
+      smooth: false,
+    });
+  } else {
+    anchors.push(makeSharpAnchor(hw, -hh));
+  }
+
+  if (br > 1e-4) {
+    const k = br * KAPPA;
+    anchors.push({
+      x: hw,
+      y: hh - br,
+      handleIn: { x: 0, y: 0 },
+      handleOut: { x: 0, y: k },
+      smooth: false,
+    });
+    anchors.push({
+      x: hw - br,
+      y: hh,
+      handleIn: { x: k, y: 0 },
+      handleOut: { x: 0, y: 0 },
+      smooth: false,
+    });
+  } else {
+    anchors.push(makeSharpAnchor(hw, hh));
+  }
+
+  if (bl > 1e-4) {
+    const k = bl * KAPPA;
+    anchors.push({
+      x: -hw + bl,
+      y: hh,
+      handleIn: { x: 0, y: 0 },
+      handleOut: { x: -k, y: 0 },
+      smooth: false,
+    });
+    anchors.push({
+      x: -hw,
+      y: hh - bl,
+      handleIn: { x: 0, y: k },
+      handleOut: { x: 0, y: 0 },
+      smooth: false,
+    });
+  } else {
+    anchors.push(makeSharpAnchor(-hw, hh));
+  }
+
+  return { closed: true, anchors };
 }
 
 export function createRectSubPaths(

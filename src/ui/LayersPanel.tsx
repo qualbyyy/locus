@@ -8,6 +8,7 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  Frame,
   Group,
   Image as ImageIcon,
   Layers,
@@ -22,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Layer } from '../core/types';
-import { findLayerById, flattenLayers } from '../core/layerTree';
+import { findLayerById, flattenLayers, isContainerLayer } from '../core/layerTree';
 
 interface LayersPanelProps {
   layers: Layer[];
@@ -41,6 +42,28 @@ interface LayersPanelProps {
 }
 
 function LayerTypeIcon({ layer, expanded }: { layer: Layer; expanded?: boolean }) {
+  if (layer.type === 'frame') {
+    if (layer.isComponent) {
+      return (
+        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[11px] leading-none text-purple-400">
+          ❖
+        </span>
+      );
+    }
+    return (
+      <Frame
+        className="h-3.5 w-3.5 shrink-0 text-paper-muted"
+        strokeWidth={1.75}
+      />
+    );
+  }
+  if (layer.type === 'instance') {
+    return (
+      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[11px] leading-none text-purple-400">
+        ◇
+      </span>
+    );
+  }
   if (layer.type === 'group') {
     const Icon = expanded ? FolderOpen : Folder;
     return <Icon className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
@@ -96,7 +119,7 @@ export function LayersPanel({
   const layerMatchesQuery = (layer: Layer): boolean => {
     if (!normalizedQuery) return true;
     if (layer.name.toLowerCase().includes(normalizedQuery)) return true;
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       return layer.children.some(layerMatchesQuery);
     }
     return false;
@@ -138,7 +161,7 @@ export function LayersPanel({
       const isTop = viewIdx === 0;
       const isBottom = viewIdx === ordered.length - 1;
       const isEditing = editingId === layer.id;
-      const isGroup = layer.type === 'group';
+      const isGroup = isContainerLayer(layer);
       const isExpanded = isGroup && !collapsedIds.has(layer.id);
 
       rows.push(
@@ -352,7 +375,7 @@ export function LayersPanel({
         </li>
       );
 
-      if (isExpanded && layer.children.length > 0) {
+      if (isExpanded && isContainerLayer(layer) && layer.children.length > 0) {
         rows.push(...renderRows(layer.children, depth + 1));
       }
     });

@@ -3,6 +3,7 @@ import type { CmykColor } from './colorCmyk';
 export type ToolType =
   | 'select'
   | 'node'
+  | 'frame'
   | 'pen'
   | 'blob'
   | 'text'
@@ -160,10 +161,69 @@ export interface LayerEffects {
   colorAdjust?: ColorAdjustEffect;
 }
 
+export interface PaintEntry {
+  id: string;
+  paint: Paint;
+  visible: boolean;
+  opacity: number; // 0..1
+}
+
+export interface StrokeEntry {
+  id: string;
+  stroke: StrokeStyle;
+  visible: boolean;
+  opacity: number; // 0..1
+}
+
+export type HorizontalConstraint = 'left' | 'right' | 'left-right' | 'center' | 'scale';
+export type VerticalConstraint = 'top' | 'bottom' | 'top-bottom' | 'center' | 'scale';
+
+export interface LayerConstraints {
+  horizontal: HorizontalConstraint;
+  vertical: VerticalConstraint;
+}
+
+export type CornerRadius = number | [number, number, number, number]; // [tl, tr, br, bl]
+
+export type LayoutSizing = 'fixed' | 'hug' | 'fill';
+
+export interface AutoLayoutConfig {
+  enabled: boolean;
+  direction: 'horizontal' | 'vertical';
+  gap: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  alignItems: 'start' | 'center' | 'end';
+  justifyContent: 'start' | 'center' | 'end' | 'space-between';
+  wrap?: boolean;
+}
+
+export interface InstanceOverride {
+  text?: string;
+  fill?: Paint | null;
+  stroke?: StrokeStyle | null;
+  visible?: boolean;
+  opacity?: number;
+}
+
+export interface TextStyle {
+  id: string;
+  name: string;
+  fontFamily: FontFamily;
+  fontSize: number;
+  fontWeight: 400 | 700;
+  fontStyle?: FontStyle;
+  lineHeight: number;
+  letterSpacing?: number;
+  textTransform?: TextTransform;
+}
+
 export interface BaseLayer {
   id: string;
   name: string;
-  type: 'path' | 'text' | 'image' | 'group';
+  type: 'path' | 'text' | 'image' | 'group' | 'frame' | 'instance';
   visible: boolean;
   locked: boolean;
   x: number;
@@ -175,6 +235,10 @@ export interface BaseLayer {
   blendMode?: BlendMode;
   clipMaskId?: string; // ID PathLayer, который обрезает этот слой
   effects?: LayerEffects;
+  constraints?: LayerConstraints;
+  sizingX?: LayoutSizing;
+  sizingY?: LayoutSizing;
+  sourceId?: string; // ID исходного узла внутри мастер-компонента
 }
 
 export interface PathLayer extends BaseLayer {
@@ -183,7 +247,10 @@ export interface PathLayer extends BaseLayer {
   fillRule: 'nonzero' | 'evenodd';
   fill: Paint | null;
   stroke: StrokeStyle | null;
+  fills?: PaintEntry[];
+  strokes?: StrokeEntry[];
   isClipMask?: boolean;
+  cornerRadius?: CornerRadius;
 }
 
 export type BuiltinFontFamily =
@@ -211,6 +278,9 @@ export interface TextLayer extends BaseLayer {
   letterSpacing?: number; // px, по умолчанию 0
   fill: Paint;
   stroke?: StrokeStyle | null;
+  fills?: PaintEntry[];
+  strokes?: StrokeEntry[];
+  textStyleId?: string;
   align: TextAlign;
   textTransform?: TextTransform;
   boxWidth?: number;      // Если задано — автоперенос слов внутри ширины блока
@@ -233,7 +303,43 @@ export interface GroupLayer extends BaseLayer {
   children: Layer[];
 }
 
-export type Layer = PathLayer | TextLayer | ImageLayer | GroupLayer;
+export interface FrameLayer extends BaseLayer {
+  type: 'frame';
+  width: number;
+  height: number;
+  fill: Paint | null;
+  stroke: StrokeStyle | null;
+  fills?: PaintEntry[];
+  strokes?: StrokeEntry[];
+  cornerRadius?: CornerRadius;
+  clipContent: boolean;
+  children: Layer[];
+  autoLayout?: AutoLayoutConfig;
+  isComponent?: boolean;
+}
+
+export interface InstanceLayer extends BaseLayer {
+  type: 'instance';
+  masterId: string;
+  width: number;
+  height: number;
+  fill?: Paint | null;
+  stroke?: StrokeStyle | null;
+  fills?: PaintEntry[];
+  strokes?: StrokeEntry[];
+  cornerRadius?: CornerRadius;
+  clipContent?: boolean;
+  overrides?: Record<string, InstanceOverride>;
+  children: Layer[];
+}
+
+export type Layer =
+  | PathLayer
+  | TextLayer
+  | ImageLayer
+  | GroupLayer
+  | FrameLayer
+  | InstanceLayer;
 
 export interface LayoutGrid {
   enabled: boolean;
@@ -287,6 +393,7 @@ export interface Scene {
   unit?: DocumentUnit;
   print?: PrintSettings;
   swatches?: ColorSwatch[];
+  textStyles?: TextStyle[];
   artboards?: Artboard[];
   guides?: Guide[];
   layers: Layer[];   // Порядок отрисовки: снизу вверх (0 = самый нижний слой)

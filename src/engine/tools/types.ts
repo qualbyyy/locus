@@ -1,4 +1,4 @@
-import type { Layer, Point2D } from '../../core/types';
+import type { BBox, Layer, Point2D } from '../../core/types';
 import type {
   FreehandDraftOverlay,
   MarqueeOverlay,
@@ -27,6 +27,7 @@ export interface OverlayExtras {
   freehandDraft?: FreehandDraftOverlay | null;
   hoveredMaskId?: string | null;
   hoveredTextPathId?: string | null;
+  redlineTarget?: BBox | null;
   editingTextCaret?: {
     layerId: string;
     content: string;

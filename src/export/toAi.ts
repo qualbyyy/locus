@@ -1054,7 +1054,7 @@ async function drawLayerList(
         colorSpace,
         swatchCmykByHex
       );
-    } else {
+    } else if (layer.type === 'image') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
       await drawImageLayer(
         page,

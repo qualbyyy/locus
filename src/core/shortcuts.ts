@@ -6,6 +6,7 @@ export type ShortcutActionId =
   | 'file.saveAs'
   | 'tool.select'
   | 'tool.node'
+  | 'tool.frame'
   | 'tool.pen'
   | 'tool.blob'
   | 'tool.text'
@@ -40,6 +41,9 @@ export type ShortcutActionId =
   | 'layer.forward'
   | 'layer.group'
   | 'layer.ungroup'
+  | 'layer.autoLayout'
+  | 'layer.createComponent'
+  | 'layer.detachInstance'
   | 'layer.toggleLock';
 
 export interface ShortcutDefinition {
@@ -90,6 +94,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Прямое выделение (Узлы)',
     category: 'tools',
     defaultCombo: 'KeyA',
+  },
+  {
+    id: 'tool.frame',
+    label: 'Фрейм (Frame)',
+    category: 'tools',
+    defaultCombo: 'KeyF',
   },
   {
     id: 'tool.pen',
@@ -299,6 +309,24 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Разгруппировать',
     category: 'vector',
     defaultCombo: 'Ctrl+Shift+KeyG',
+  },
+  {
+    id: 'layer.autoLayout',
+    label: 'Добавить / убрать Auto Layout',
+    category: 'vector',
+    defaultCombo: 'Shift+KeyA',
+  },
+  {
+    id: 'layer.createComponent',
+    label: 'Создать компонент',
+    category: 'vector',
+    defaultCombo: 'Ctrl+Alt+KeyK',
+  },
+  {
+    id: 'layer.detachInstance',
+    label: 'Отвязать экземпляр',
+    category: 'vector',
+    defaultCombo: 'Ctrl+Alt+KeyB',
   },
   {
     id: 'layer.toggleLock',

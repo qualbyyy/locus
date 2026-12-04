@@ -34,6 +34,7 @@ import type {
   StrokeStyle,
   TextAlign,
   TextLayer,
+  TextStyle,
   TextTransform,
 } from '../types';
 import { runCommandBatch } from './document';
@@ -622,4 +623,117 @@ export async function convertTextLayersToOutlines(
   });
 
   return created;
+}
+
+export function createTextStyle(name: string, fromLayerId?: string): TextStyle {
+  const st = useEditorStore.getState();
+  const src = fromLayerId
+    ? findLayerById(st.scene.layers, fromLayerId)
+    : undefined;
+  const textSrc = src?.type === 'text' ? src : undefined;
+  const style: TextStyle = {
+    id: createLayerId('tstyle'),
+    name: name.trim() || `Стиль ${(st.scene.textStyles?.length ?? 0) + 1}`,
+    fontFamily: textSrc?.fontFamily ?? 'Inter',
+    fontSize: textSrc?.fontSize ?? 24,
+    fontWeight: textSrc?.fontWeight ?? 400,
+    ...(textSrc?.fontStyle ? { fontStyle: textSrc.fontStyle } : {}),
+    lineHeight: textSrc?.lineHeight ?? 1.2,
+    ...(textSrc?.letterSpacing !== undefined
+      ? { letterSpacing: textSrc.letterSpacing }
+      : {}),
+    ...(textSrc?.textTransform ? { textTransform: textSrc.textTransform } : {}),
+  };
+
+  commitScene((scene) => {
+    const nextStyles = [...(scene.textStyles ?? []), style];
+    const nextLayers = textSrc
+      ? mapLayerTree(scene.layers, (l) =>
+          l.id === textSrc.id && l.type === 'text'
+            ? { ...l, textStyleId: style.id }
+            : l
+        )
+      : scene.layers;
+    return { ...scene, textStyles: nextStyles, layers: nextLayers };
+  });
+
+  return style;
+}
+
+export function updateTextStyle(
+  styleId: string,
+  patch: Partial<Omit<TextStyle, 'id'>>
+): void {
+  commitScene((scene) => {
+    const styles = scene.textStyles ?? [];
+    const target = styles.find((s) => s.id === styleId);
+    if (!target) return scene;
+    const updated: TextStyle = { ...target, ...patch };
+    const nextStyles = styles.map((s) => (s.id === styleId ? updated : s));
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.type !== 'text' || layer.textStyleId !== styleId) return layer;
+      return {
+        ...layer,
+        fontFamily: updated.fontFamily,
+        fontSize: updated.fontSize,
+        fontWeight: updated.fontWeight,
+        fontStyle: updated.fontStyle,
+        lineHeight: updated.lineHeight,
+        letterSpacing: updated.letterSpacing,
+        textTransform: updated.textTransform,
+      };
+    });
+    return { ...scene, textStyles: nextStyles, layers: nextLayers };
+  });
+}
+
+export function applyTextStyle(layerIds: string[], styleId: string): void {
+  const idSet = new Set(layerIds);
+  commitScene((scene) => {
+    const style = (scene.textStyles ?? []).find((s) => s.id === styleId);
+    if (!style) return scene;
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (!idSet.has(layer.id) || layer.type !== 'text' || layer.locked) return layer;
+      return {
+        ...layer,
+        textStyleId: style.id,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        fontStyle: style.fontStyle,
+        lineHeight: style.lineHeight,
+        letterSpacing: style.letterSpacing,
+        textTransform: style.textTransform,
+      };
+    });
+    return nextLayers === scene.layers ? scene : { ...scene, layers: nextLayers };
+  });
+}
+
+export function detachTextStyle(layerIds: string[]): void {
+  const idSet = new Set(layerIds);
+  commitScene((scene) => {
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (!idSet.has(layer.id) || layer.type !== 'text' || !layer.textStyleId) {
+        return layer;
+      }
+      const copy = { ...layer };
+      delete copy.textStyleId;
+      return copy;
+    });
+    return nextLayers === scene.layers ? scene : { ...scene, layers: nextLayers };
+  });
+}
+
+export function deleteTextStyle(styleId: string): void {
+  commitScene((scene) => {
+    const nextStyles = (scene.textStyles ?? []).filter((s) => s.id !== styleId);
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.type !== 'text' || layer.textStyleId !== styleId) return layer;
+      const copy = { ...layer };
+      delete copy.textStyleId;
+      return copy;
+    });
+    return { ...scene, textStyles: nextStyles, layers: nextLayers };
+  });
 }

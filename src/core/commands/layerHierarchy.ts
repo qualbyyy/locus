@@ -1,3 +1,5 @@
+import { DEFAULT_AUTO_LAYOUT } from '../autoLayout';
+import { applyConstraintsOnFrameResize } from '../constraints';
 import {
   applyGroupTransformToChild,
   findLayerById,
@@ -10,7 +12,7 @@ import {
 } from '../layerTree';
 import { computeCombinedWorldBBox } from '../math';
 import { useEditorStore } from '../store';
-import type { GroupLayer, Layer, PathLayer, Scene } from '../types';
+import type { CornerRadius, FrameLayer, GroupLayer, Layer, Paint, PathLayer, Scene, StrokeStyle } from '../types';
 import {
   DEFAULT_RESTORE_STROKE,
   commitScene,
@@ -315,4 +317,195 @@ export function createClipMaskFromSelection(layerIds: string[]): PathLayer | nul
   setClipMask(maskCandidate.id, targetIds);
   const updated = findLayerById(useEditorStore.getState().scene.layers, maskCandidate.id);
   return updated?.type === 'path' && updated.isClipMask ? updated : null;
+}
+
+export function createFrameLayer(opts: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  name?: string;
+  fill?: Paint | null;
+  stroke?: StrokeStyle | null;
+  cornerRadius?: CornerRadius;
+  clipContent?: boolean;
+}): FrameLayer {
+  const st = useEditorStore.getState();
+  const count = flattenLayers(st.scene.layers).filter((l) => l.type === 'frame').length + 1;
+  const frame: FrameLayer = {
+    id: createLayerId('frame'),
+    name: opts.name ?? `Фрейм ${count}`,
+    type: 'frame',
+    visible: true,
+    locked: false,
+    x: opts.x,
+    y: opts.y,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    width: Math.max(1, opts.width),
+    height: Math.max(1, opts.height),
+    fill: opts.fill !== undefined ? opts.fill : '#ffffff',
+    stroke: opts.stroke !== undefined ? opts.stroke : null,
+    cornerRadius: opts.cornerRadius ?? 0,
+    clipContent: opts.clipContent ?? true,
+    children: [],
+  };
+
+  commitScene((scene) => ({
+    ...scene,
+    layers: updateGroupChildren(scene.layers, st.editingGroupId, (list) => [...list, frame]),
+  }));
+
+  useEditorStore.setState({ selectedIds: [frame.id], selectedNode: null });
+  return frame;
+}
+
+export function resizeFrameLayer(
+  frameId: string,
+  nextWidth: number,
+  nextHeight: number
+): void {
+  const w = Math.max(1, nextWidth);
+  const h = Math.max(1, nextHeight);
+  commitScene((scene) => {
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.id !== frameId || layer.type !== 'frame') return layer;
+      const children =
+        layer.autoLayout?.enabled
+          ? layer.children
+          : applyConstraintsOnFrameResize(layer.children, layer.width, layer.height, w, h);
+      return {
+        ...layer,
+        width: w,
+        height: h,
+        children,
+      };
+    });
+    return nextLayers === scene.layers ? scene : { ...scene, layers: nextLayers };
+  });
+}
+
+export function wrapSelectionInFrame(layerIds: string[]): FrameLayer | null {
+  if (layerIds.length === 0) return null;
+  let created: FrameLayer | null = null;
+
+  commitScene((scene) => {
+    const idSet = new Set(layerIds);
+    const all = flattenLayers(scene.layers);
+    const firstUnlocked = all.find((l) => idSet.has(l.id) && !l.locked);
+    if (!firstUnlocked) return scene;
+
+    const parentId = getParentGroupId(scene.layers, firstUnlocked.id);
+    const siblings = getScopeLayers(scene.layers, parentId);
+    const targets = siblings.filter((l) => idSet.has(l.id) && !l.locked);
+    if (targets.length === 0) return scene;
+
+    const targetIds = new Set(targets.map((l) => l.id));
+    const bbox = computeCombinedWorldBBox(targets, scene.layers);
+    const cx = bbox.x + bbox.width / 2;
+    const cy = bbox.y + bbox.height / 2;
+    const count = all.filter((l) => l.type === 'frame').length + 1;
+
+    const children: Layer[] = targets.map((child) => ({
+      ...child,
+      x: child.x - cx,
+      y: child.y - cy,
+    }));
+
+    const frame: FrameLayer = {
+      id: createLayerId('frame'),
+      name: `Фрейм ${count}`,
+      type: 'frame',
+      visible: true,
+      locked: false,
+      x: cx,
+      y: cy,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      width: Math.max(1, bbox.width),
+      height: Math.max(1, bbox.height),
+      fill: null,
+      stroke: null,
+      cornerRadius: 0,
+      clipContent: true,
+      children,
+    };
+
+    created = frame;
+    const insertIdx = siblings.findIndex((l) => targetIds.has(l.id));
+    const remaining = siblings.filter((l) => !targetIds.has(l.id));
+    const nextSiblings = [
+      ...remaining.slice(0, insertIdx),
+      frame,
+      ...remaining.slice(insertIdx),
+    ];
+
+    const nextLayers = updateGroupChildren(scene.layers, parentId, () => nextSiblings);
+    return {
+      ...scene,
+      layers: reconcileLayerRefs(nextLayers),
+    };
+  });
+
+  if (created) {
+    useEditorStore.setState({ selectedIds: [(created as FrameLayer).id], selectedNode: null });
+  }
+  return created;
+}
+
+export function toggleAutoLayout(layerIds: string[]): FrameLayer | null {
+  if (layerIds.length === 0) return null;
+  const st = useEditorStore.getState();
+  if (layerIds.length === 1) {
+    const target = findLayerById(st.scene.layers, layerIds[0]);
+    if (target?.type === 'frame') {
+      const enabled = !(target.autoLayout?.enabled ?? false);
+      commitScene((scene) => ({
+        ...scene,
+        layers: mapLayerTree(scene.layers, (layer) => {
+          if (layer.id !== target.id || layer.type !== 'frame') return layer;
+          return {
+            ...layer,
+            autoLayout: {
+              ...(layer.autoLayout ?? DEFAULT_AUTO_LAYOUT),
+              enabled,
+            },
+          };
+        }),
+      }));
+      return findLayerById(useEditorStore.getState().scene.layers, target.id) as FrameLayer | null;
+    }
+  }
+
+  const wrapped = wrapSelectionInFrame(layerIds);
+  if (!wrapped) return null;
+
+  // Detect dominant direction from children layout
+  let direction: 'horizontal' | 'vertical' = 'horizontal';
+  if (wrapped.children.length >= 2) {
+    const xs = wrapped.children.map((c) => c.x);
+    const ys = wrapped.children.map((c) => c.y);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanY = Math.max(...ys) - Math.min(...ys);
+    if (spanY > spanX) direction = 'vertical';
+  }
+
+  commitScene((scene) => ({
+    ...scene,
+    layers: mapLayerTree(scene.layers, (layer) => {
+      if (layer.id !== wrapped.id || layer.type !== 'frame') return layer;
+      return {
+        ...layer,
+        sizingX: 'hug',
+        sizingY: 'hug',
+        autoLayout: { ...DEFAULT_AUTO_LAYOUT, direction },
+      };
+    }),
+  }));
+
+  return findLayerById(useEditorStore.getState().scene.layers, wrapped.id) as FrameLayer | null;
 }

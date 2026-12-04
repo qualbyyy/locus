@@ -1,6 +1,20 @@
-import { sanitizeDashArray } from '../../core/paint';
+import { Eye, EyeOff, Minus, Plus } from 'lucide-react';
+import { createLayerId } from '../../core/commands';
+import {
+  getPrimaryVisibleFill,
+  getPrimaryVisibleStroke,
+  resolveLayerFills,
+  resolveLayerStrokes,
+  sanitizeDashArray,
+} from '../../core/paint';
 import { useEditorStore } from '../../core/store';
-import type { Layer, PathLayer, StrokeStyle } from '../../core/types';
+import type {
+  Layer,
+  PaintEntry,
+  PathLayer,
+  StrokeEntry,
+  StrokeStyle,
+} from '../../core/types';
 import { ScrubPill } from '../controls';
 import { NumberField, SegmentedButton } from '../InspectorControls';
 import {
@@ -66,66 +80,177 @@ export function InspectorAppearance({
       ? 'dotted'
       : 'dashed';
 
+  const fills = resolveLayerFills(layer);
+  const strokes = resolveLayerStrokes(layer);
+
+  const commitFills = (nextFills: PaintEntry[]) => {
+    onUpdateLayers([layer.id], {
+      fills: nextFills,
+      fill: getPrimaryVisibleFill(nextFills),
+    });
+  };
+
+  const commitStrokes = (nextStrokes: StrokeEntry[]) => {
+    onUpdateLayers([layer.id], {
+      strokes: nextStrokes,
+      stroke: getPrimaryVisibleStroke(nextStrokes),
+    });
+  };
+
   return (
     <div data-tour="inspector.appearance" className="flex flex-col gap-3">
       <div className="border-t border-ui-border-soft pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-medium text-paper-muted">Заливка</span>
-          {layer.fill !== null ? (
+          <span className="text-[11px] font-medium text-paper-muted">
+            Заливка {fills.length > 1 ? `(${fills.length})` : ''}
+          </span>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onUpdateLayers([layer.id], { fill: null })}
-              className="text-[11px] text-paper-muted hover:text-paper-danger"
+              title="Добавить заливку в стек"
+              onClick={() =>
+                commitFills([
+                  ...fills,
+                  {
+                    id: createLayerId('fill'),
+                    paint: fills.length === 0 ? '#1c1b1a' : '#0070e7',
+                    visible: true,
+                    opacity: fills.length === 0 ? 1 : 0.4,
+                  },
+                ])
+              }
+              className="flex h-5 w-5 items-center justify-center rounded-md bg-ui-control text-paper-accent hover:bg-paper-hover"
             >
-              Без заливки
+              <Plus className="h-3 w-3" strokeWidth={2} />
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onUpdateLayers([layer.id], { fill: '#1c1b1a' })}
-              className="text-[11px] text-paper-accent hover:underline"
-            >
-              Добавить
-            </button>
-          )}
+            {layer.fill !== null && (
+              <button
+                type="button"
+                onClick={() => commitFills([])}
+                className="text-[11px] text-paper-muted hover:text-paper-danger"
+              >
+                Убрать
+              </button>
+            )}
+          </div>
         </div>
 
-        {layer.fill !== null && (
+        {fills.length === 1 ? (
           <PaintEditor
-            value={layer.fill}
+            value={fills[0].paint}
             documentColors={documentColors}
             onFocusGradient={() =>
               useEditorStore.getState().setActiveGradientTarget('fill')
             }
-            onChange={(fill) => onUpdateLayers([layer.id], { fill })}
+            onChange={(paint) =>
+              commitFills([{ ...fills[0], paint }])
+            }
           />
+        ) : (
+          fills.length > 1 && (
+            <div className="flex flex-col gap-2">
+              {fills.map((entry, idx) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-col gap-1.5 rounded-xl bg-ui-control/50 p-2"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] text-paper-muted">Слой {idx + 1}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitFills(
+                            fills.map((f) =>
+                              f.id === entry.id ? { ...f, visible: !f.visible } : f
+                            )
+                          )
+                        }
+                        className="text-paper-muted hover:text-paper-ink"
+                      >
+                        {entry.visible ? (
+                          <Eye className="h-3 w-3" />
+                        ) : (
+                          <EyeOff className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitFills(fills.filter((f) => f.id !== entry.id))
+                        }
+                        className="text-paper-muted hover:text-paper-danger"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <PaintEditor
+                    value={entry.paint}
+                    documentColors={documentColors}
+                    onChange={(paint) =>
+                      commitFills(
+                        fills.map((f) => (f.id === entry.id ? { ...f, paint } : f))
+                      )
+                    }
+                  />
+                  <ScrubPill
+                    label="Непрозр."
+                    value={Math.round(entry.opacity * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    unit="%"
+                    defaultValue={100}
+                    onChange={(pct) =>
+                      commitFills(
+                        fills.map((f) =>
+                          f.id === entry.id ? { ...f, opacity: pct / 100 } : f
+                        )
+                      )
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          )
         )}
       </div>
 
       <div className="border-t border-ui-border-soft pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-medium text-paper-muted">Обводка</span>
-          {layer.stroke !== null ? (
+          <span className="text-[11px] font-medium text-paper-muted">
+            Обводка {strokes.length > 1 ? `(${strokes.length})` : ''}
+          </span>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onUpdateLayers([layer.id], { stroke: null })}
-              className="text-[11px] text-paper-muted hover:text-paper-danger"
-            >
-              Убрать
-            </button>
-          ) : (
-            <button
-              type="button"
+              title="Добавить обводку в стек"
               onClick={() =>
-                onUpdateLayers([layer.id], {
-                  stroke: { ...DEFAULT_STROKE },
-                })
+                commitStrokes([
+                  ...strokes,
+                  {
+                    id: createLayerId('stroke'),
+                    stroke: { ...DEFAULT_STROKE },
+                    visible: true,
+                    opacity: 1,
+                  },
+                ])
               }
-              className="text-[11px] text-paper-accent hover:underline"
+              className="flex h-5 w-5 items-center justify-center rounded-md bg-ui-control text-paper-accent hover:bg-paper-hover"
             >
-              Добавить
+              <Plus className="h-3 w-3" strokeWidth={2} />
             </button>
-          )}
+            {layer.stroke !== null && (
+              <button
+                type="button"
+                onClick={() => commitStrokes([])}
+                className="text-[11px] text-paper-muted hover:text-paper-danger"
+              >
+                Убрать
+              </button>
+            )}
+          </div>
         </div>
 
         {layer.stroke !== null && (

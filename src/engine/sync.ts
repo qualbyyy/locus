@@ -18,8 +18,10 @@ import {
 } from '../core/paint';
 import type {
   BBox,
+  FrameLayer,
   GroupLayer,
   ImageLayer,
+  InstanceLayer,
   Layer,
   Paint,
   PathLayer,
@@ -27,6 +29,7 @@ import type {
   SubPath,
   TextLayer,
 } from '../core/types';
+import { buildRoundedRectSubPath } from './geometry';
 import { rasterizeLayerLocalWithEffects } from '../export/rasterize';
 import {
   colorWithOpacity,
@@ -620,6 +623,81 @@ function buildGroupLayerItem(
   return wrapped;
 }
 
+function buildFrameLayerItem(
+  scope: paper.PaperScope,
+  layer: FrameLayer | InstanceLayer,
+  itemMap: Map<string, paper.Item>,
+  options: SyncSceneOptions,
+  insideActiveGroup: boolean,
+  editingAncestorIds: Set<string>,
+  dimmed: boolean,
+  sceneLayers: Layer[]
+): paper.Item {
+  const group = new scope.Group({ applyMatrix: false });
+  const localBox: BBox = {
+    x: -layer.width / 2,
+    y: -layer.height / 2,
+    width: layer.width,
+    height: layer.height,
+  };
+  const rectSubPath = buildRoundedRectSubPath(
+    layer.width,
+    layer.height,
+    layer.cornerRadius ?? 0
+  );
+
+  // Background fill + hit area
+  const bgPath = buildPaperPathFromSubPaths(scope, [rectSubPath], 'nonzero');
+  if (options.outlineMode) {
+    bgPath.fillColor = null;
+    bgPath.strokeColor = new scope.Color(
+      layer.type === 'instance' || (layer.type === 'frame' && layer.isComponent)
+        ? '#a855f7'
+        : '#2563eb'
+    );
+    bgPath.strokeWidth = 0.75;
+  } else {
+    bgPath.fillColor = layer.fill
+      ? toPaperColor(scope, layer.fill, localBox)
+      : new scope.Color(0, 0, 0, 0);
+    if (layer.stroke && layer.stroke.width > 0) {
+      bgPath.strokeColor = toPaperColor(scope, layer.stroke.color, localBox);
+      bgPath.strokeWidth = layer.stroke.width;
+    }
+  }
+  group.addChild(bgPath);
+
+  const shouldClip = layer.clipContent ?? true;
+  const childrenTarget = shouldClip
+    ? new scope.Group({ applyMatrix: false, clipped: true })
+    : group;
+
+  if (shouldClip) {
+    const clipPath = buildPaperPathFromSubPaths(scope, [rectSubPath], 'nonzero');
+    clipPath.clipMask = true;
+    childrenTarget.addChild(clipPath);
+    group.addChild(childrenTarget);
+  }
+
+  syncLayerListToContainer(
+    scope,
+    childrenTarget,
+    layer.children,
+    itemMap,
+    options,
+    insideActiveGroup || layer.id === options.editingGroupId,
+    editingAncestorIds,
+    sceneLayers
+  );
+
+  group.opacity = clamp(layer.opacity, 0, 1) * (dimmed ? 0.35 : 1);
+  group.blendMode = layer.blendMode ?? 'normal';
+  group.visible = layer.visible;
+  group.data = { layerId: layer.id };
+  applyLayerMatrixToItem(scope, group, layer);
+  return group;
+}
+
 function buildPaperItemForLayer(
   scope: paper.PaperScope,
   layer: Layer,
@@ -637,6 +715,19 @@ function buildPaperItemForLayer(
 
   if (layer.type === 'group') {
     return buildGroupLayerItem(
+      scope,
+      layer,
+      itemMap,
+      options,
+      insideActiveGroup,
+      editingAncestorIds,
+      dimmed,
+      sceneLayers
+    );
+  }
+
+  if (layer.type === 'frame' || layer.type === 'instance') {
+    return buildFrameLayerItem(
       scope,
       layer,
       itemMap,

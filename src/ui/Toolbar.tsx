@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import {
   Circle,
   Combine,
+  Frame,
   Grid3x3,
   Hexagon,
   ImagePlus,
@@ -90,6 +91,7 @@ const VISIBLE_SHAPE_PRESETS: SmartShapePreset[] = [
 const TOOLS: ToolButtonDef[] = [
   { id: 'select', label: 'Выделение (Select)', shortcut: 'V', Icon: MousePointer2 },
   { id: 'node', label: 'Прямое выделение (Direct Select)', shortcut: 'A', Icon: MousePointer },
+  { id: 'frame', label: 'Фрейм (Frame)', shortcut: 'F', Icon: Frame },
   { id: 'pen', label: 'Перо (Pen)', shortcut: 'P', Icon: PenTool },
   { id: 'pencil', label: 'Карандаш (Freehand)', shortcut: 'N', Icon: Pencil },
   { id: 'blob', label: 'Фигура (Shape)', shortcut: 'B', Icon: Circle },

@@ -7,6 +7,7 @@ import {
 } from '../../core/math';
 import type {
   AnchorPoint,
+  BBox,
   Layer,
   Paint,
   Point2D,
@@ -95,6 +96,7 @@ export interface OverlayRenderState {
   freehandDraft?: FreehandDraftOverlay | null;
   hoveredMaskId?: string | null;
   hoveredTextPathId?: string | null;
+  redlineTarget?: BBox | null;
   editingTextCaret?: {
     layerId: string;
     content: string;

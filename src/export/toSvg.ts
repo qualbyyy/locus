@@ -2,7 +2,7 @@ import { extractArtboardScene, getActiveArtboard } from '../core/artboards';
 import { assetToDataUrl, bytesToDataUrl } from '../core/assets';
 import { extractSelectionScene } from './selectionScene';
 import { getProjectFontBytes, resolveEffectiveFontStyle } from '../core/fonts';
-import { flattenLayers } from '../core/layerTree';
+import { flattenLayers, isContainerLayer } from '../core/layerTree';
 import {
   clamp,
   computeLayerLocalBBox,
@@ -12,16 +12,21 @@ import {
   isGradientPaint,
   normalizeGradientStops,
   resolveGradientEndpoints,
+  resolveLayerFills,
+  resolveLayerStrokes,
   sanitizeDashArray,
 } from '../core/paint';
 import type {
+  FrameLayer,
   GradientPaint,
   GroupLayer,
+  InstanceLayer,
   Layer,
   PathLayer,
   Scene,
   TextLayer,
 } from '../core/types';
+import { buildRoundedRectSubPath } from '../engine/geometry';
 import {
   colorWithOpacity,
   hasActiveColorAdjust,
@@ -264,35 +269,78 @@ function buildPathSvg(layer: PathLayer): string {
     .join('');
 
   const d = buildSvgPathData(subpaths, toLocal);
-  const attrs: string[] = [`d="${d}"`, `fill-rule="${layer.fillRule}"`];
   const sid = safeSvgId(layer.id);
-  if (!layer.fill) {
-    attrs.push(`fill="none"`);
-  } else if (isGradientPaint(layer.fill)) {
-    attrs.push(`fill="url(#grad-fill-${sid})"`);
-  } else {
-    attrs.push(`fill="${colorToCssRgb(layer.fill)}"`);
+  const fills = resolveLayerFills(layer).filter((f) => f.visible);
+  const strokes = resolveLayerStrokes(layer).filter(
+    (s) => s.visible && s.stroke.width > 0
+  );
+
+  // Fast single-path output when at most 1 fill and 1 stroke at full opacity
+  if (
+    fills.length <= 1 &&
+    strokes.length <= 1 &&
+    (fills[0]?.opacity ?? 1) >= 0.999 &&
+    (strokes[0]?.opacity ?? 1) >= 0.999
+  ) {
+    const attrs: string[] = [`d="${d}"`, `fill-rule="${layer.fillRule}"`];
+    const fillPaint = fills[0]?.paint ?? null;
+    if (!fillPaint) {
+      attrs.push(`fill="none"`);
+    } else if (isGradientPaint(fillPaint)) {
+      attrs.push(`fill="url(#grad-fill-${sid})"`);
+    } else {
+      attrs.push(`fill="${colorToCssRgb(fillPaint)}"`);
+    }
+
+    const st = strokes[0]?.stroke ?? null;
+    if (st && st.width > 0) {
+      const strokeVal = isGradientPaint(st.color)
+        ? `url(#grad-stroke-${sid})`
+        : colorToCssRgb(st.color);
+      attrs.push(`stroke="${strokeVal}"`);
+      attrs.push(`stroke-width="${formatNumber(st.width)}"`);
+      attrs.push(`stroke-linecap="${st.lineCap ?? 'round'}"`);
+      attrs.push(`stroke-linejoin="${st.lineJoin ?? 'round'}"`);
+      const dash = sanitizeDashArray(st.dashArray);
+      if (dash) {
+        attrs.push(`stroke-dasharray="${dash.map(formatNumber).join(' ')}"`);
+        if (st.dashOffset) {
+          attrs.push(`stroke-dashoffset="${formatNumber(st.dashOffset)}"`);
+        }
+      }
+    } else {
+      attrs.push(`stroke="none"`);
+    }
+    return `${facePaths}<path ${attrs.join(' ')}/>`;
   }
 
-  if (layer.stroke && layer.stroke.width > 0) {
-    const strokeVal = isGradientPaint(layer.stroke.color)
-      ? `url(#grad-stroke-${sid})`
-      : colorToCssRgb(layer.stroke.color);
-    attrs.push(`stroke="${strokeVal}"`);
-    attrs.push(`stroke-width="${formatNumber(layer.stroke.width)}"`);
-    attrs.push(`stroke-linecap="${layer.stroke.lineCap ?? 'round'}"`);
-    attrs.push(`stroke-linejoin="${layer.stroke.lineJoin ?? 'round'}"`);
-    const dash = sanitizeDashArray(layer.stroke.dashArray);
-    if (dash) {
-      attrs.push(`stroke-dasharray="${dash.map(formatNumber).join(' ')}"`);
-      if (layer.stroke.dashOffset) {
-        attrs.push(`stroke-dashoffset="${formatNumber(layer.stroke.dashOffset)}"`);
-      }
-    }
-  } else {
-    attrs.push(`stroke="none"`);
-  }
-  return `${facePaths}<path ${attrs.join(' ')}/>`;
+  // Stacked fills & strokes
+  const fillPaths = fills
+    .map((entry) => {
+      const fillVal = isGradientPaint(entry.paint)
+        ? `url(#grad-fill-${sid})`
+        : colorToCssRgb(entry.paint);
+      const op =
+        entry.opacity < 0.999 ? ` fill-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
+      return `<path d="${d}" fill-rule="${layer.fillRule}" fill="${fillVal}"${op} stroke="none"/>`;
+    })
+    .join('');
+
+  const strokePaths = strokes
+    .map((entry) => {
+      const st = entry.stroke;
+      const strokeVal = isGradientPaint(st.color)
+        ? `url(#grad-stroke-${sid})`
+        : colorToCssRgb(st.color);
+      const op =
+        entry.opacity < 0.999 ? ` stroke-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
+      const dash = sanitizeDashArray(st.dashArray);
+      const dashAttr = dash ? ` stroke-dasharray="${dash.map(formatNumber).join(' ')}"` : '';
+      return `<path d="${d}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${op}/>`;
+    })
+    .join('');
+
+  return `${facePaths}${fillPaths}${strokePaths}`;
 }
 
 async function buildImageSvg(layer: Layer & { type: 'image' }): Promise<string> {
@@ -367,7 +415,7 @@ function collectVisibleRenderLayers(
   for (const layer of layers) {
     if (!layer.visible || maskLayerIds.has(layer.id)) continue;
     out.push(layer);
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       collectVisibleRenderLayers(layer.children, maskLayerIds, out);
     }
   }
@@ -626,6 +674,51 @@ async function buildGroupNodeSvg(
   return `<g ${attrs.join(' ')}>${body}</g>`;
 }
 
+async function buildFrameNodeSvg(
+  frame: FrameLayer | InstanceLayer,
+  maskLayerIds: Set<string>,
+  allSceneLayers: Layer[],
+  extraClipId?: string | null
+): Promise<string> {
+  const sid = safeSvgId(frame.id);
+  const rectPathD = buildSvgPathData(
+    [buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0)],
+    toLocal
+  );
+  const shouldClip = frame.clipContent ?? true;
+  const clipDef = shouldClip
+    ? `<clipPath id="frame-clip-${sid}"><path d="${rectPathD}"/></clipPath>`
+    : '';
+  const bgFill = !frame.fill
+    ? 'none'
+    : isGradientPaint(frame.fill)
+      ? `url(#grad-fill-${sid})`
+      : colorToCssRgb(frame.fill);
+  const bgStroke =
+    frame.stroke && frame.stroke.width > 0
+      ? `stroke="${isGradientPaint(frame.stroke.color) ? `url(#grad-stroke-${sid})` : colorToCssRgb(frame.stroke.color)}" stroke-width="${formatNumber(frame.stroke.width)}"`
+      : 'stroke="none"';
+  const bgEl =
+    bgFill !== 'none' || (frame.stroke && frame.stroke.width > 0)
+      ? `<path d="${rectPathD}" fill="${bgFill}" ${bgStroke}/>`
+      : '';
+  const childrenBody = await buildSvgBodyForList(
+    frame.children,
+    maskLayerIds,
+    allSceneLayers
+  );
+  const wrappedChildren = shouldClip
+    ? `<g clip-path="url(#frame-clip-${sid})">${childrenBody}</g>`
+    : childrenBody;
+
+  const attrs: string[] = [];
+  const transform = layerMatrixAttr(frame);
+  if (transform) attrs.push(`transform="${transform}"`);
+  if (frame.opacity < 1) attrs.push(`opacity="${formatNumber(clamp(frame.opacity, 0, 1))}"`);
+  if (extraClipId) attrs.push(`clip-path="url(#clip-${safeSvgId(extraClipId)})"`);
+  return `<g ${attrs.join(' ')}>${clipDef}${bgEl}${wrappedChildren}</g>`;
+}
+
 async function buildLayerContent(
   layer: Layer,
   maskLayerIds: Set<string>,
@@ -634,6 +727,9 @@ async function buildLayerContent(
 ): Promise<string> {
   if (layer.type === 'group') {
     return buildGroupNodeSvg(layer, maskLayerIds, allSceneLayers);
+  }
+  if (layer.type === 'frame' || layer.type === 'instance') {
+    return buildFrameNodeSvg(layer, maskLayerIds, allSceneLayers);
   }
   const transform = layerMatrixAttr(layer);
   const hasFx = hasRasterEffects(layer.effects);

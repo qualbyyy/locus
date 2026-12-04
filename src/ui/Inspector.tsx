@@ -28,7 +28,16 @@ import type { BooleanOp } from '../engine/booleans';
 import type { ImageTraceOptions } from '../engine/imageTrace';
 import { collectDocumentColors, InspectorAppearance } from './inspector/InspectorAppearance';
 import { InspectorArtboard } from './inspector/InspectorArtboard';
+import {
+  InspectorAutoLayoutChildSizing,
+  InspectorAutoLayoutSection,
+} from './inspector/InspectorAutoLayout';
 import { InspectorEffects, type EffectTarget } from './inspector/InspectorEffects';
+import {
+  InspectorConstraintsSection,
+  InspectorFrameSection,
+  InspectorInstanceSection,
+} from './inspector/InspectorFrame';
 import { InspectorImageTrace } from './inspector/InspectorImageTrace';
 import { InspectorMultiSelect } from './inspector/InspectorMultiSelect';
 import { InspectorText } from './inspector/InspectorText';
@@ -180,6 +189,11 @@ export function Inspector({
     ? singleScope.findIndex((l) => l.id === singleLayer.id)
     : -1;
 
+  const singleParent = singleParentId ? findLayerById(scene.layers, singleParentId) : null;
+  const isChildOfFrame = singleParent?.type === 'frame';
+  const isChildOfAutoLayout = Boolean(
+    singleParent?.type === 'frame' && singleParent.autoLayout?.enabled
+  );
   const allFlatLayers = flattenLayers(scene.layers);
   const referencedMaskIds = new Set<string>();
   for (const layer of allFlatLayers) {
@@ -326,6 +340,38 @@ export function Inspector({
               onReplaceImage={onReplaceImage}
               onTraceImage={onTraceImage}
             />
+          )}
+
+          {singleLayer.type === 'frame' && (
+            <>
+              <InspectorFrameSection
+                layer={singleLayer}
+                documentColors={documentColors}
+                onUpdateLayers={onUpdateLayers}
+              />
+              <InspectorAutoLayoutSection
+                layer={singleLayer}
+                onUpdateLayers={onUpdateLayers}
+              />
+            </>
+          )}
+
+          {singleLayer.type === 'instance' && (
+            <InspectorInstanceSection layer={singleLayer} />
+          )}
+
+          {isChildOfAutoLayout ? (
+            <InspectorAutoLayoutChildSizing
+              layer={singleLayer}
+              onUpdateLayers={onUpdateLayers}
+            />
+          ) : (
+            isChildOfFrame && (
+              <InspectorConstraintsSection
+                layer={singleLayer}
+                onUpdateLayers={onUpdateLayers}
+              />
+            )
           )}
 
           {(singleLayer.type === 'path' || singleLayer.clipMaskId) && (

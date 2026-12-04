@@ -480,7 +480,7 @@ function getLayerGeometryTool(args: Record<string, unknown>): Record<string, unk
         };
       }
 
-      if (layer.type === 'group') {
+      if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
         return {
           ...base,
           childIds: layer.children.map((child) => child.id),
@@ -488,7 +488,11 @@ function getLayerGeometryTool(args: Record<string, unknown>): Record<string, unk
         };
       }
 
-      return { ...base, width: layer.width, height: layer.height, assetId: layer.assetId };
+      if (layer.type === 'image') {
+        return { ...base, width: layer.width, height: layer.height, assetId: layer.assetId };
+      }
+
+      return base;
     });
 
   return {

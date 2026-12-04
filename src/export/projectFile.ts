@@ -15,7 +15,7 @@ import {
   prepareProjectFontEntry,
   type ProjectFontEntry,
 } from '../core/fonts';
-import { flattenLayers } from '../core/layerTree';
+import { flattenLayers, mapLayerTree } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
 import type { Artboard, FontStyle, Layer, Scene } from '../core/types';
 
@@ -91,6 +91,9 @@ function sanitizeScene(scene: Scene): Scene {
     ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
     ...(scene.print !== undefined ? { print: scene.print } : {}),
     ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
+    ...(scene.textStyles && scene.textStyles.length > 0
+      ? { textStyles: scene.textStyles }
+      : {}),
     ...(scene.artboards && scene.artboards.length > 0
       ? { artboards: scene.artboards }
       : {}),
@@ -200,6 +203,26 @@ function isValidLayerNode(value: unknown, depth: number): value is Layer {
       );
     case 'group':
       return (
+        Array.isArray(l.children) &&
+        l.children.every((child) => isValidLayerNode(child, depth + 1))
+      );
+    case 'frame':
+      return (
+        isFiniteNum(l.width) &&
+        l.width > 0 &&
+        isFiniteNum(l.height) &&
+        l.height > 0 &&
+        Array.isArray(l.children) &&
+        l.children.every((child) => isValidLayerNode(child, depth + 1))
+      );
+    case 'instance':
+      return (
+        typeof l.masterId === 'string' &&
+        l.masterId.length > 0 &&
+        isFiniteNum(l.width) &&
+        l.width > 0 &&
+        isFiniteNum(l.height) &&
+        l.height > 0 &&
         Array.isArray(l.children) &&
         l.children.every((child) => isValidLayerNode(child, depth + 1))
       );
@@ -331,6 +354,43 @@ export async function buildLocusArchive(scene: Scene): Promise<Uint8Array> {
 }
 
 /** Парсит `.locus` без применения к стору — для тестов и предпросмотра. */
+export function migrateScene(scene: Scene): Scene {
+  const migratedLayers = mapLayerTree(scene.layers, (layer) => {
+    if (layer.type === 'path') {
+      if (layer.fills || layer.strokes) return layer;
+      return {
+        ...layer,
+        ...(layer.fill
+          ? {
+              fills: [
+                {
+                  id: `fill_${layer.id}_0`,
+                  paint: layer.fill,
+                  visible: true,
+                  opacity: 1,
+                },
+              ],
+            }
+          : {}),
+        ...(layer.stroke
+          ? {
+              strokes: [
+                {
+                  id: `stroke_${layer.id}_0`,
+                  stroke: layer.stroke,
+                  visible: true,
+                  opacity: 1,
+                },
+              ],
+            }
+          : {}),
+      };
+    }
+    return layer;
+  });
+  return migratedLayers === scene.layers ? scene : { ...scene, layers: migratedLayers };
+}
+
 export async function parseLocusArchive(bytes: Uint8Array): Promise<{
   scene: Scene;
   assets: Array<{ id: string; name: string; mimeType: string; bytes: Uint8Array }>;
@@ -458,7 +518,7 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     }
   }
 
-  return { scene, assets, fonts };
+  return { scene: migrateScene(scene), assets, fonts };
 }
 
 /**
