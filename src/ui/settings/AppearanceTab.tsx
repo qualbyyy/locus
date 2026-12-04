@@ -118,6 +118,60 @@ export function AppearanceTab({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+          Компоновка рабочей области
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          {([
+            {
+              id: 'dock' as const,
+              title: 'Dock (оболочка)',
+              desc: 'Цельная рамка со скруглённым окном холста',
+            },
+            {
+              id: 'island' as const,
+              title: 'Island (плавающие)',
+              desc: 'Холст на весь экран, панели парят поверх',
+            },
+          ]).map((opt) => {
+            const active = settings.workspaceLayout === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateSettings({ workspaceLayout: opt.id })}
+                className={`flex flex-col gap-2 rounded-xl border p-2.5 text-left transition-colors ${
+                  active
+                    ? 'border-paper-accent bg-paper-accent/10'
+                    : 'border-paper-border bg-paper-panel hover:bg-paper-hover'
+                }`}
+              >
+                <div className="flex h-11 w-full items-stretch gap-1 rounded-lg bg-paper-canvas p-1">
+                  {opt.id === 'dock' ? (
+                    <>
+                      <span className="w-2 rounded-xs bg-paper-panel" />
+                      <span className="w-4 rounded-xs bg-paper-panel" />
+                      <span className="flex-1 rounded-md border border-paper-border/60 bg-paper-bg/40" />
+                      <span className="w-5 rounded-xs bg-paper-panel" />
+                    </>
+                  ) : (
+                    <div className="relative flex-1 rounded-md bg-paper-bg/20">
+                      <span className="absolute left-0.5 top-0.5 bottom-0.5 w-4 rounded-sm bg-paper-panel shadow-xs" />
+                      <span className="absolute right-0.5 top-0.5 bottom-0.5 w-4 rounded-sm bg-paper-panel shadow-xs" />
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[12px] font-medium text-paper-ink">{opt.title}</div>
+                  <div className="text-[10px] text-paper-muted">{opt.desc}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Тема интерфейса
         </span>
         <div className="grid grid-cols-2 gap-2">
@@ -133,9 +187,9 @@ export function AppearanceTab({
                     accentColor: preset.defaultAccent,
                   })
                 }
-                className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-left transition-colors ${
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
                   active
-                    ? 'border-paper-accent bg-paper-bg'
+                    ? 'border-paper-accent bg-paper-accent/10'
                     : 'border-paper-border bg-paper-panel hover:bg-paper-hover'
                 }`}
               >

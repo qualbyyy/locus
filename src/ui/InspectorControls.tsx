@@ -123,7 +123,7 @@ export function NumberField({
       }}
       className={
         className ??
-        'h-7 w-full rounded border border-paper-border bg-paper-bg px-2 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent'
+        'h-7 w-full rounded-lg border border-transparent bg-ui-control px-2.5 font-display text-[12px] text-paper-ink outline-none transition-colors hover:bg-paper-hover focus:border-paper-accent'
       }
     />
   );
@@ -211,7 +211,7 @@ export function HexColorRow({
             e.currentTarget.blur();
           }
         }}
-        className="h-7 flex-1 rounded border border-paper-border bg-paper-bg px-2 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+        className="h-7 flex-1 rounded-lg border border-transparent bg-ui-control px-2.5 font-display text-[12px] text-paper-ink outline-none transition-colors hover:bg-paper-hover focus:border-paper-accent"
       />
     </div>
   );
@@ -233,10 +233,10 @@ export function SegmentedButton({
       type="button"
       title={title}
       onClick={onClick}
-      className={`h-6 flex-1 rounded border px-1.5 text-[11px] font-medium transition-colors ${
+      className={`h-7 flex-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
         active
-          ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
-          : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+          ? 'bg-paper-accent text-white shadow-xs'
+          : 'bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
       }`}
     >
       {label}
@@ -291,14 +291,14 @@ export function FontFamilySelect({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         style={{ fontFamily: `"${value}", sans-serif` }}
-        className="flex h-7 w-full items-center justify-between rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink hover:bg-paper-hover focus:border-paper-accent focus:outline-none"
+        className="flex h-7 w-full items-center justify-between rounded-lg border border-transparent bg-ui-control px-2.5 text-[12px] text-paper-ink transition-colors hover:bg-paper-hover focus:border-paper-accent focus:outline-none"
       >
         <span className="truncate">{value}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 shadow-xl">
           {customFamilies.length > 0 && (
             <>
               <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">

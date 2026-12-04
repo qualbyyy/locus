@@ -1,6 +1,7 @@
 import { sanitizeDashArray } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
 import type { Layer, PathLayer, StrokeStyle } from '../../core/types';
+import { ScrubPill } from '../controls';
 import { NumberField, SegmentedButton } from '../InspectorControls';
 import {
   collectDocumentColors,
@@ -67,7 +68,7 @@ export function InspectorAppearance({
 
   return (
     <div data-tour="inspector.appearance" className="flex flex-col gap-3">
-      <div className="border-t border-paper-border pt-2.5">
+      <div className="border-t border-ui-border-soft pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-[11px] font-medium text-paper-muted">Заливка</span>
           {layer.fill !== null ? (
@@ -101,7 +102,7 @@ export function InspectorAppearance({
         )}
       </div>
 
-      <div className="border-t border-paper-border pt-2.5">
+      <div className="border-t border-ui-border-soft pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-[11px] font-medium text-paper-muted">Обводка</span>
           {layer.stroke !== null ? (
@@ -142,14 +143,16 @@ export function InspectorAppearance({
               }
             />
 
-            <NumberField
-              label="Толщина (px)"
+            <ScrubPill
+              label="Толщина"
               value={layer.stroke.width}
               min={0.5}
               max={200}
               step={0.5}
               decimals={1}
-              onCommit={(width) =>
+              unit="px"
+              defaultValue={2}
+              onChange={(width) =>
                 onUpdateLayers([layer.id], {
                   stroke: { ...layer.stroke!, width },
                 })
@@ -279,7 +282,7 @@ export function InspectorAppearance({
         )}
       </div>
 
-      <div className="flex flex-col gap-1 border-t border-paper-border pt-2.5">
+      <div className="flex flex-col gap-1 border-t border-ui-border-soft pt-2.5">
         <span className="text-[11px] text-paper-muted">Правило заливки</span>
         <div className="flex gap-1">
           {FILL_RULE_OPTIONS.map((opt) => (

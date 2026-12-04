@@ -28,6 +28,7 @@ export interface MenuBarState {
   snapToGuides: boolean;
   hasGuides: boolean;
   outlineMode: boolean;
+  workspaceLayout?: 'dock' | 'island';
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -101,6 +102,7 @@ export interface MenuBarActions {
   onToggleSnapToGuides: () => void;
   onClearGuides: () => void;
   onToggleOutline: () => void;
+  onToggleWorkspaceLayout?: () => void;
   onToggleToolbar: () => void;
   onToggleLayers: () => void;
   onToggleInspector: () => void;
@@ -143,7 +145,7 @@ const WARP_MENU_ITEMS: Array<{ style: WarpStyle; label: string }> = [
 function MenuDropdown({
   items,
   onSelectDone,
-  className = 'absolute left-0 top-full z-50 mt-1 min-w-56 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px]',
+  className = 'absolute left-0 top-full z-50 mt-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl',
 }: {
   items: MenuItem[];
   onSelectDone: () => void;
@@ -215,18 +217,22 @@ function MenuDropdown({
 export function MenuBar({
   state,
   actions,
+  compact = false,
 }: {
   state: MenuBarState;
   actions: MenuBarActions;
+  compact?: boolean;
 }) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [compactOpen, setCompactOpen] = useState(false);
   const rootRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!openMenuId) return;
+    if (!openMenuId && !compactOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpenMenuId(null);
+        setCompactOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -234,6 +240,7 @@ export function MenuBar({
         e.preventDefault();
         e.stopPropagation();
         setOpenMenuId(null);
+        setCompactOpen(false);
       }
     };
     window.addEventListener('mousedown', onPointerDown);
@@ -242,7 +249,7 @@ export function MenuBar({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [openMenuId]);
+  }, [openMenuId, compactOpen]);
 
   const menus: MenuGroup[] = useMemo(
     () => [
@@ -488,6 +495,16 @@ export function MenuBar({
           { label: 'Показать сетку', checked: state.showGrid, onClick: actions.onToggleGrid },
           { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },
           { label: 'Режим каркаса (Outline)', shortcut: 'Ctrl+Y', checked: state.outlineMode, onClick: actions.onToggleOutline },
+          ...(actions.onToggleWorkspaceLayout
+            ? [
+                { type: 'sep' as const },
+                {
+                  label: 'Плавающие панели (Island)',
+                  checked: state.workspaceLayout === 'island',
+                  onClick: actions.onToggleWorkspaceLayout,
+                },
+              ]
+            : []),
         ],
       },
       {
@@ -527,6 +544,71 @@ export function MenuBar({
     ],
     [actions, state]
   );
+
+  if (compact) {
+    return (
+      <nav ref={rootRef} className="relative flex items-center">
+        <button
+          type="button"
+          onClick={() => {
+            setCompactOpen((prev) => !prev);
+            setOpenMenuId(null);
+          }}
+          title="Меню Locus"
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-semibold transition-colors ${
+            compactOpen
+              ? 'bg-ui-control text-paper-ink'
+              : 'text-paper-ink hover:bg-ui-control'
+          }`}
+        >
+          <img src="/icon.svg" alt="Locus" className="h-4.5 w-4.5 rounded" />
+          <span className="hidden sm:inline tracking-tight">Locus</span>
+          <ChevronRight
+            className={`h-3 w-3 text-paper-muted transition-transform ${compactOpen ? 'rotate-90' : ''}`}
+            strokeWidth={1.75}
+          />
+        </button>
+
+        {compactOpen && (
+          <div className="absolute left-0 top-full z-50 mt-1.5 min-w-44 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl">
+            {menus.map((menu) => {
+              const isOpen = openMenuId === menu.id;
+              return (
+                <div
+                  key={menu.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenMenuId(menu.id)}
+                >
+                  <button
+                    type="button"
+                    data-tour={menu.id === 'effect' ? 'menu.effects' : `menu.${menu.id}`}
+                    onClick={() => setOpenMenuId((cur) => (cur === menu.id ? null : menu.id))}
+                    className={`flex h-7 w-full items-center justify-between gap-3 px-2.5 text-left transition-colors ${
+                      isOpen ? 'bg-paper-hover text-paper-ink' : 'text-paper-ink hover:bg-paper-hover'
+                    }`}
+                  >
+                    <span>{menu.label}</span>
+                    <ChevronRight className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                  </button>
+
+                  {isOpen && (
+                    <MenuDropdown
+                      items={menu.items}
+                      className="absolute left-full top-0 z-50 ml-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl"
+                      onSelectDone={() => {
+                        setOpenMenuId(null);
+                        setCompactOpen(false);
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </nav>
+    );
+  }
 
   return (
     <nav ref={rootRef} className="flex items-center gap-0.5">

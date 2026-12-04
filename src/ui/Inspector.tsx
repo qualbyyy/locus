@@ -204,9 +204,9 @@ export function Inspector({
   return (
     <section
       data-tour="inspector.root"
-      className="flex flex-1 flex-col overflow-y-auto bg-paper-panel"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper-panel"
     >
-      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-paper-border px-3">
+      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-ui-border-soft px-3">
         <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
         <span className="truncate text-[12px] font-semibold text-paper-ink">
           {selectedLayers.length === 0
@@ -257,7 +257,7 @@ export function Inspector({
           />
 
           {singleLayer.type === 'group' && (
-            <div className="flex flex-col gap-1.5 border-t border-paper-border pt-2.5">
+            <div className="flex flex-col gap-1.5 border-t border-ui-border-soft pt-2.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-medium text-paper-muted">Группа</span>
                 <span className="font-display text-paper-ink">
@@ -267,7 +267,7 @@ export function Inspector({
               <button
                 type="button"
                 onClick={() => onEnterGroup(singleLayer.id)}
-                className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+                className="flex h-7 items-center justify-center gap-1.5 rounded-lg bg-ui-control text-[12px] text-paper-ink transition-colors hover:bg-paper-hover"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
                 <span>Войти в группу</span>
@@ -275,7 +275,7 @@ export function Inspector({
               <button
                 type="button"
                 onClick={() => onUngroupLayers([singleLayer.id])}
-                className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+                className="flex h-7 items-center justify-center gap-1.5 rounded-lg bg-ui-control text-[12px] text-paper-ink transition-colors hover:bg-paper-hover"
               >
                 <Ungroup className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                 <span>Разгруппировать (Ctrl+Shift+G)</span>

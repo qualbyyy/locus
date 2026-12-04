@@ -42,6 +42,7 @@ export interface UseMenuModelOptions {
   snapEnabled: boolean;
   snapToGuides: boolean;
   outlineMode: boolean;
+  workspaceLayout?: 'dock' | 'island';
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -89,6 +90,7 @@ export interface UseMenuModelOptions {
   handleToggleSnapToGuides: () => void;
   handleClearGuides: () => void;
   setOutlineMode: Dispatch<SetStateAction<boolean>>;
+  onToggleWorkspaceLayout?: () => void;
   setShowToolbar: Dispatch<SetStateAction<boolean>>;
   setShowLayers: Dispatch<SetStateAction<boolean>>;
   openCommandBar: () => void;
@@ -110,6 +112,7 @@ export function useMenuModel({
   snapEnabled,
   snapToGuides,
   outlineMode,
+  workspaceLayout = 'dock',
   showToolbar,
   showLayers,
   showInspector,
@@ -157,6 +160,7 @@ export function useMenuModel({
   handleToggleSnapToGuides,
   handleClearGuides,
   setOutlineMode,
+  onToggleWorkspaceLayout,
   setShowToolbar,
   setShowLayers,
   openCommandBar,
@@ -200,6 +204,7 @@ export function useMenuModel({
       snapToGuides,
       hasGuides: Boolean(sceneGuides && sceneGuides.length > 0),
       outlineMode,
+      workspaceLayout,
       showToolbar,
       showLayers,
       showInspector,
@@ -347,6 +352,7 @@ export function useMenuModel({
       onToggleSnapToGuides: handleToggleSnapToGuides,
       onClearGuides: handleClearGuides,
       onToggleOutline: () => setOutlineMode((v) => !v),
+      onToggleWorkspaceLayout,
       onToggleToolbar: () => setShowToolbar((v) => !v),
       onToggleLayers: () => setShowLayers((v) => !v),
       onToggleInspector: () => setShowInspector((v) => !v),
@@ -399,6 +405,7 @@ export function useMenuModel({
       requestNewProject,
       requestOpenProject,
       setOutlineMode,
+      onToggleWorkspaceLayout,
       setShowInspector,
       setShowLayers,
       setShowToolbar,

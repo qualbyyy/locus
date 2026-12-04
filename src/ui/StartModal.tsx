@@ -213,10 +213,10 @@ export function StartModal({
           onClose();
         }
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-paper-ink/25 p-4"
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
     >
-      <div className="animate-rise flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded border border-paper-border bg-paper-panel">
-        <div className="flex items-center justify-between border-b border-paper-border px-4 py-3">
+      <div className="animate-rise flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel shadow-2xl">
+        <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
             <img src="/icon.svg" alt="Locus" className="h-5 w-5 rounded" />
             <h2 className="text-[14px] font-semibold text-paper-ink">
@@ -227,13 +227,13 @@ export function StartModal({
             type="button"
             onClick={onClose}
             title="Закрыть (Esc)"
-            className="flex h-7 w-7 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted hover:bg-ui-control hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-paper-border bg-paper-bg/60 px-4 pt-2">
+        <div className="flex gap-1 border-b border-ui-border-soft bg-ui-control/40 px-4 py-2">
           {START_TABS.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -241,14 +241,14 @@ export function StartModal({
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex items-center gap-1.5 rounded-t border border-b-0 px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
                   active
-                    ? 'border-paper-border bg-paper-panel text-paper-ink'
-                    : 'border-transparent text-paper-muted hover:text-paper-ink'
+                    ? 'bg-paper-accent text-white shadow-xs'
+                    : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
                 }`}
               >
                 <Icon
-                  className={`h-3.5 w-3.5 ${active ? 'text-paper-accent' : 'text-paper-muted'}`}
+                  className={`h-3.5 w-3.5 ${active ? 'text-white' : 'text-paper-muted'}`}
                   strokeWidth={1.75}
                 />
                 <span>{label}</span>

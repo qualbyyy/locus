@@ -16,7 +16,7 @@ import type { TextCaseMode, TextSplitMode } from '../../core/commands';
 import { hasItalicFont, subscribeFonts } from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
-import { Checkbox, Select, Slider } from '../controls';
+import { Checkbox, ScrubPill, Select, Slider } from '../controls';
 import {
   FontFamilySelect,
   NumberField,
@@ -101,7 +101,7 @@ export function InspectorText({
   return (
     <div
       data-tour="inspector.text"
-      className="flex flex-col gap-2.5 border-t border-paper-border pt-2.5"
+      className="flex flex-col gap-2.5 border-t border-ui-border-soft pt-2.5"
     >
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium text-paper-muted">
@@ -178,34 +178,42 @@ export function InspectorText({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
-        <NumberField
+      <div className="grid grid-cols-1 gap-1.5">
+        <ScrubPill
           label="Кегль"
           value={layer.fontSize}
           min={6}
-          max={1000}
-          onCommit={(fontSize) => onUpdateLayers([layer.id], { fontSize })}
+          max={300}
+          step={1}
+          unit="px"
+          defaultValue={32}
+          onChange={(fontSize) => onUpdateLayers([layer.id], { fontSize })}
         />
-        <NumberField
-          label="Интерл."
-          value={layer.lineHeight}
-          min={0.6}
-          max={4}
-          step={0.05}
-          decimals={2}
-          onCommit={(lineHeight) => onUpdateLayers([layer.id], { lineHeight })}
-        />
-        <NumberField
-          label="Трекинг"
-          value={layer.letterSpacing ?? 0}
-          min={-20}
-          max={200}
-          step={0.5}
-          decimals={1}
-          onCommit={(letterSpacing) =>
-            onUpdateLayers([layer.id], { letterSpacing })
-          }
-        />
+        <div className="grid grid-cols-2 gap-1.5">
+          <ScrubPill
+            label="Интерл."
+            value={layer.lineHeight}
+            min={0.6}
+            max={3.5}
+            step={0.05}
+            decimals={2}
+            defaultValue={1.2}
+            onChange={(lineHeight) => onUpdateLayers([layer.id], { lineHeight })}
+          />
+          <ScrubPill
+            label="Трекинг"
+            value={layer.letterSpacing ?? 0}
+            min={-20}
+            max={100}
+            step={0.5}
+            decimals={1}
+            unit="px"
+            defaultValue={0}
+            onChange={(letterSpacing) =>
+              onUpdateLayers([layer.id], { letterSpacing })
+            }
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-1">

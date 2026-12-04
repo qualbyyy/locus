@@ -405,7 +405,7 @@ export function Toolbar({
   return (
     <aside
       data-tour="toolbar.root"
-      className="flex w-11 shrink-0 flex-col items-center justify-between border-r border-paper-border bg-paper-panel py-2"
+      className="flex w-11 shrink-0 flex-col items-center justify-between rounded-xl border border-ui-border-soft bg-paper-panel py-2 shadow-sm"
     >
       <div className="flex flex-col items-center gap-1">
         {TOOLS.map((def) => {
@@ -448,10 +448,10 @@ export function Toolbar({
               title={title}
               aria-haspopup={hasFlyout ? 'menu' : undefined}
               aria-expanded={hasFlyout ? flyoutTool === id : undefined}
-              className={`relative flex h-8 w-8 items-center justify-center rounded border transition-colors ${
+              className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                 active
-                  ? 'border-paper-accent bg-paper-accent text-white'
-                  : 'border-transparent text-paper-ink hover:bg-paper-hover'
+                  ? 'bg-paper-accent text-white shadow-sm'
+                  : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
               }`}
             >
               <Icon className="h-4 w-4" strokeWidth={1.75} />
@@ -477,7 +477,7 @@ export function Toolbar({
           );
         })}
 
-        <span className="my-1 h-px w-6 bg-paper-border" />
+        <span className="my-1 h-px w-6 bg-ui-border-soft" />
 
         <button
           type="button"
@@ -486,7 +486,7 @@ export function Toolbar({
             onPlaceImage();
           }}
           title="Вставить изображение [I]"
-          className="relative flex h-8 w-8 items-center justify-center rounded border border-transparent text-paper-ink hover:bg-paper-hover"
+          className="relative flex h-8 w-8 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
         >
           <ImagePlus className="h-4 w-4" strokeWidth={1.75} />
           <span className="pointer-events-none absolute bottom-0.5 right-0.5 font-display text-[8px] leading-none text-paper-muted">
@@ -514,10 +514,10 @@ export function Toolbar({
             setDrawerOpen((prev) => !prev);
           }}
           title="Все инструменты и режимы (…)"
-          className={`flex h-7 w-8 items-center justify-center rounded border transition-colors ${
+          className={`flex h-7 w-8 items-center justify-center rounded-lg transition-colors ${
             drawerOpen
-              ? 'border-paper-accent bg-paper-accent/15 text-paper-accent'
-              : 'border-transparent text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-accent'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
           <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
@@ -525,16 +525,16 @@ export function Toolbar({
       </div>
 
       <div className="flex flex-col items-center gap-1">
-        <span className="my-1 h-px w-6 bg-paper-border" />
+        <span className="my-1 h-px w-6 bg-ui-border-soft" />
         <button
           type="button"
           data-tour="toolbar.grid"
           onClick={onToggleGrid}
           title="Сетка артборда (Ctrl+')"
-          className={`flex h-8 w-8 items-center justify-center rounded border transition-colors ${
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
             showGrid
-              ? 'border-paper-accent bg-paper-accent/15 text-paper-accent'
-              : 'border-transparent text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-accent'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
           <Grid3x3 className="h-4 w-4" strokeWidth={1.75} />
@@ -544,10 +544,10 @@ export function Toolbar({
           data-tour="toolbar.snap"
           onClick={onToggleSnap}
           title="Привязка и направляющие (Ctrl+Shift+')"
-          className={`flex h-8 w-8 items-center justify-center rounded border transition-colors ${
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
             snapEnabled
-              ? 'border-paper-accent bg-paper-accent/15 text-paper-accent'
-              : 'border-transparent text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-accent'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
           <Magnet className="h-4 w-4" strokeWidth={1.75} />
@@ -557,7 +557,7 @@ export function Toolbar({
           data-tour="toolbar.fit"
           onClick={onFitArtboard}
           title="Вписать артборд (Ctrl+0)"
-          className="flex h-8 w-8 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
         >
           <Maximize2 className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -575,7 +575,7 @@ export function Toolbar({
               left: popoverCoords ? `${popoverCoords.left}px` : '-9999px',
               top: popoverCoords ? `${popoverCoords.top}px` : '-9999px',
             }}
-            className="fixed z-[80] min-w-[228px] max-w-[264px] rounded-md border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink"
+            className="fixed z-[80] min-w-[228px] max-w-[264px] rounded-xl border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink shadow-2xl"
           >
             {drawerOpen ? (
               <div className="flex flex-col gap-2">

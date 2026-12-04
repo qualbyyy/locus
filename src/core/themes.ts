@@ -1,13 +1,17 @@
 import { getFontStacks, type FontPresetId } from './typography';
 
-export type ThemeId = 'paper' | 'studio' | 'graphite' | 'midnight';
+export type ThemeId = 'obsidian' | 'paper' | 'studio' | 'graphite' | 'midnight';
 
 export interface ThemeTokens {
+  shell: string;
   bg: string;
   canvas: string;
   panel: string;
+  control: string;
+  elevated: string;
   hover: string;
   border: string;
+  borderSoft: string;
   ink: string;
   muted: string;
   danger: string;
@@ -28,16 +32,40 @@ export interface AccentPreset {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
+    id: 'obsidian',
+    label: 'Обсидиан',
+    isDark: true,
+    defaultAccent: '#0070e7',
+    tokens: {
+      shell: '#181818',
+      bg: '#181818',
+      canvas: '#111112',
+      panel: '#1e1e20',
+      control: '#272728',
+      elevated: '#242426',
+      hover: '#343436',
+      border: '#2d2d30',
+      borderSoft: '#262629',
+      ink: '#ffffff',
+      muted: '#838384',
+      danger: '#ff6a6a',
+    },
+  },
+  {
     id: 'paper',
     label: 'Тёплая бумага',
     isDark: false,
     defaultAccent: '#da7756',
     tokens: {
+      shell: '#ece8df',
       bg: '#f5f2eb',
       canvas: '#ebe6dc',
       panel: '#faf8f4',
+      control: '#eee9df',
+      elevated: '#ffffff',
       hover: '#f0ece3',
       border: '#dfd9ce',
+      borderSoft: '#e7e2d8',
       ink: '#1c1b1a',
       muted: '#6b665e',
       danger: '#b83b2e',
@@ -49,11 +77,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     isDark: false,
     defaultAccent: '#2563eb',
     tokens: {
+      shell: '#e8eaef',
       bg: '#f3f4f6',
       canvas: '#e5e7eb',
       panel: '#ffffff',
+      control: '#eef0f4',
+      elevated: '#ffffff',
       hover: '#f1f5f9',
       border: '#d6dae0',
+      borderSoft: '#e5e7eb',
       ink: '#111827',
       muted: '#64748b',
       danger: '#dc2626',
@@ -65,11 +97,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     isDark: true,
     defaultAccent: '#e0825f',
     tokens: {
+      shell: '#18191c',
       bg: '#1c1d20',
       canvas: '#141517',
       panel: '#23252a',
+      control: '#2b2e35',
+      elevated: '#282b31',
       hover: '#2c2f36',
       border: '#363a43',
+      borderSoft: '#2e3139',
       ink: '#f0f1f4',
       muted: '#9aa0ac',
       danger: '#e55b50',
@@ -81,11 +117,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     isDark: true,
     defaultAccent: '#6384ff',
     tokens: {
+      shell: '#0f131e',
       bg: '#121622',
       canvas: '#0b0e17',
       panel: '#181e2f',
+      control: '#20283d',
+      elevated: '#1d2438',
       hover: '#212940',
       border: '#2c3654',
+      borderSoft: '#242d46',
       ink: '#ecf1ff',
       muted: '#8e9bc0',
       danger: '#f06262',
@@ -94,6 +134,7 @@ export const THEME_PRESETS: ThemePreset[] = [
 ];
 
 export const ACCENT_PRESETS: AccentPreset[] = [
+  { color: '#0070e7', label: 'Krita Синий' },
   { color: '#da7756', label: 'Терракота' },
   { color: '#4f6ef7', label: 'Кобальт' },
   { color: '#1f9d74', label: 'Изумруд' },
@@ -119,6 +160,10 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } | nul
 function toHexChannel(value: number): string {
   const clamped = Math.max(0, Math.min(255, Math.round(value)));
   return clamped.toString(16).padStart(2, '0');
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  return `#${toHexChannel(r)}${toHexChannel(g)}${toHexChannel(b)}`;
 }
 
 export interface HsvColor {
@@ -241,11 +286,15 @@ export function applyThemeToDom(opts: {
       : preset.tokens.canvas;
 
   const root = document.documentElement;
+  root.style.setProperty('--color-ui-shell', preset.tokens.shell);
   root.style.setProperty('--color-paper-bg', preset.tokens.bg);
   root.style.setProperty('--color-paper-canvas', canvasBg);
   root.style.setProperty('--color-paper-panel', preset.tokens.panel);
+  root.style.setProperty('--color-ui-control', preset.tokens.control);
+  root.style.setProperty('--color-ui-elevated', preset.tokens.elevated);
   root.style.setProperty('--color-paper-hover', preset.tokens.hover);
   root.style.setProperty('--color-paper-border', preset.tokens.border);
+  root.style.setProperty('--color-ui-border-soft', preset.tokens.borderSoft);
   root.style.setProperty('--color-paper-accent', accent);
   root.style.setProperty('--color-paper-accent-hover', accentHover);
   root.style.setProperty('--color-paper-ink', preset.tokens.ink);

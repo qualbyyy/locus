@@ -32,6 +32,7 @@ export const SETTINGS_FILE_PATH = 'settings.json';
 export const AUTOSAVE_DRAFT_PATH = 'autosave-draft.json';
 
 export type UiScale = 'compact' | 'normal';
+export type WorkspaceLayout = 'dock' | 'island';
 
 export interface AppSettings {
   version: 1;
@@ -41,6 +42,7 @@ export interface AppSettings {
   fontPreset: FontPresetId;
   customFontFamily: string;
   uiScale: UiScale;
+  workspaceLayout: WorkspaceLayout;
   animationsEnabled: boolean;
   showGrid: boolean;
   gridSize: number;
@@ -81,12 +83,13 @@ export const DEFAULT_AI_CONFIG: AIConfig = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   version: 1,
-  themeId: 'paper',
-  accentColor: '#da7756',
+  themeId: 'obsidian',
+  accentColor: '#0070e7',
   customCanvasBg: null,
   fontPreset: 'paper',
   customFontFamily: '',
   uiScale: 'normal',
+  workspaceLayout: 'dock',
   animationsEnabled: true,
   showGrid: false,
   gridSize: 16,
@@ -160,6 +163,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       : DEFAULT_SETTINGS.customFontFamily;
 
   const uiScale: UiScale = src.uiScale === 'compact' ? 'compact' : 'normal';
+  const workspaceLayout: WorkspaceLayout =
+    src.workspaceLayout === 'island' ? 'island' : 'dock';
 
   const customShortcuts: Record<string, string> = {};
   if (src.customShortcuts && typeof src.customShortcuts === 'object') {
@@ -198,6 +203,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     fontPreset,
     customFontFamily,
     uiScale,
+    workspaceLayout,
     animationsEnabled: readBool(
       src.animationsEnabled,
       DEFAULT_SETTINGS.animationsEnabled

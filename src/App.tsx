@@ -65,6 +65,7 @@ import {
   wobbleLayers,
 } from './core/commands';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
+import { getUnitLabel, pxToUnit } from './core/units';
 import {
   isAiDisabled,
   isClassroomModeActive,
@@ -181,6 +182,8 @@ export function App() {
   const [showToolbar, setShowToolbar] = useState(true);
   const [showLayers, setShowLayers] = useState(true);
   const [showInspector, setShowInspector] = useState(true);
+  const [panelsCollapsed, setPanelsCollapsed] = useState(false);
+  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'task'>('layers');
   const [outlineMode, setOutlineMode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showTutorialHint, setShowTutorialHint] = useState(false);
@@ -204,6 +207,51 @@ export function App() {
     setSettingsInitialTab(null);
     setIsSettingsModalOpen((open) => !open);
   }, []);
+
+  const toggleWorkspaceLayout = useCallback(() => {
+    const next = settings.workspaceLayout === 'dock' ? 'island' : 'dock';
+    updateSettings({ workspaceLayout: next });
+  }, [settings.workspaceLayout, updateSettings]);
+
+  const togglePanelsCollapse = useCallback(() => {
+    setPanelsCollapsed((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    if (activeTask && isTaskPanelOpen) {
+      setLeftPanelTab('task');
+    } else if (!activeTask) {
+      setLeftPanelTab('layers');
+    }
+  }, [activeTask, isTaskPanelOpen]);
+
+  const activeArtboardSummary = useMemo(() => {
+    const ab =
+      scene.artboards?.find((item) => item.id === activeArtboardId) ??
+      scene.artboards?.[0];
+    const wPx = ab ? ab.width : scene.width;
+    const hPx = ab ? ab.height : scene.height;
+    const name = ab ? ab.name : 'Артборд';
+    const unit = scene.unit ?? 'px';
+    const fmt = (px: number) => {
+      const val = pxToUnit(px, unit, scene.dpi);
+      return unit === 'px' ? String(Math.round(val)) : String(Number(val.toFixed(1)));
+    };
+    return `${name} · ${fmt(wPx)} × ${fmt(hPx)} ${getUnitLabel(unit)}`;
+  }, [activeArtboardId, scene.artboards, scene.dpi, scene.height, scene.unit, scene.width]);
+
+  const handleToggleTaskPanel = useCallback(() => {
+    if (!activeTask) return;
+    if (panelsCollapsed) setPanelsCollapsed(false);
+    if (!showLayers) setShowLayers(true);
+    if (leftPanelTab === 'task' && isTaskPanelOpen) {
+      setTaskPanelOpen(false);
+      setLeftPanelTab('layers');
+    } else {
+      setTaskPanelOpen(true);
+      setLeftPanelTab('task');
+    }
+  }, [activeTask, isTaskPanelOpen, leftPanelTab, panelsCollapsed, setTaskPanelOpen, showLayers]);
 
   const openTutorial = useCallback(() => {
     setIsStartModalOpen(false);
@@ -295,6 +343,42 @@ export function App() {
     autosaveIntervalSec: settings.autosaveIntervalSec,
     showNotice,
   });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (findEditableElement(e.target) || findEditableElement(document.activeElement)) return;
+      if (
+        isStartModalOpen ||
+        isSettingsModalOpen ||
+        isAcademyOpen ||
+        isCommandBarOpen ||
+        rasterExportOpen ||
+        printExportOpen ||
+        preflightOpen ||
+        taskBuilderOpen ||
+        isUnsavedOpen ||
+        effectModalTarget
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setPanelsCollapsed((prev) => !prev);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    effectModalTarget,
+    isAcademyOpen,
+    isCommandBarOpen,
+    isSettingsModalOpen,
+    isStartModalOpen,
+    isUnsavedOpen,
+    preflightOpen,
+    printExportOpen,
+    rasterExportOpen,
+    taskBuilderOpen,
+  ]);
 
   const {
     isFileDragHover,
@@ -798,6 +882,7 @@ export function App() {
     snapEnabled,
     snapToGuides: settings.snapToGuides,
     outlineMode,
+    workspaceLayout: settings.workspaceLayout,
     showToolbar,
     showLayers,
     showInspector,
@@ -845,6 +930,7 @@ export function App() {
     handleToggleSnapToGuides,
     handleClearGuides,
     setOutlineMode,
+    onToggleWorkspaceLayout: toggleWorkspaceLayout,
     setShowToolbar,
     setShowLayers,
     openCommandBar,
@@ -1017,13 +1103,184 @@ export function App() {
     }
   };
 
+  const isIsland = settings.workspaceLayout === 'island';
+  const showLeftCard = !panelsCollapsed && (showLayers || (Boolean(activeTask) && isTaskPanelOpen));
+  const showRightCard = !panelsCollapsed && showInspector;
+  const hasGroupSel = selectedLayers.some((l) => l.type === 'group');
+  const hasTextSel = selectedLayers.some((l) => l.type === 'text');
+  const pathCountSel = selectedLayers.filter((l) => l.type === 'path').length;
+
+  const leftCardContent = (
+    <>
+      {activeTask && (
+        <div className="mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-lg bg-ui-control p-0.5">
+          <button
+            type="button"
+            onClick={() => setLeftPanelTab('layers')}
+            className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+              leftPanelTab === 'layers'
+                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                : 'text-paper-muted hover:text-paper-ink'
+            }`}
+          >
+            Слои
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTaskPanelOpen(true);
+              setLeftPanelTab('task');
+            }}
+            className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+              leftPanelTab === 'task'
+                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                : 'text-paper-muted hover:text-paper-ink'
+            }`}
+          >
+            Задание ({activeTaskSummary?.passed ?? 0}/{activeTaskSummary?.total ?? 0})
+          </button>
+        </div>
+      )}
+
+      {activeTask && leftPanelTab === 'task' ? (
+        <TaskPanel
+          scene={scene}
+          embedded
+          onRunPreflight={handleRunPreflight}
+          onOpenDocSetup={() => {
+            deselectAllLayers();
+            setPanelsCollapsed(false);
+            setShowInspector(true);
+          }}
+          onNotice={showNotice}
+        />
+      ) : (
+        <LayersPanel
+          layers={scene.layers}
+          selectedIds={selectedIds}
+          editingGroupId={editingGroupId}
+          onSelectLayer={handleSelectLayer}
+          onEnterGroup={handleEnterGroup}
+          onToggleVisible={(id) => {
+            const target = findLayerById(scene.layers, id);
+            if (target) updateLayers([id], { visible: !target.visible });
+          }}
+          onToggleLocked={(id) => {
+            const target = findLayerById(scene.layers, id);
+            if (target) updateLayers([id], { locked: !target.locked });
+          }}
+          onRenameLayer={(id, name) => updateLayers([id], { name })}
+          onMoveLayer={(id, dir, toExtreme) =>
+            reorderLayer(
+              id,
+              toExtreme
+                ? dir === 'up'
+                  ? 'front'
+                  : 'back'
+                : dir === 'up'
+                  ? 'forward'
+                  : 'backward'
+            )
+          }
+          onDeleteLayer={(id) => deleteLayers([id])}
+          onReleaseMask={(maskId) => releaseClipMask(maskId)}
+          onGroupSelected={() => handleGroupLayers(selectedIds)}
+          onCreateClipMask={() => handleCreateClipMask(selectedIds)}
+        />
+      )}
+    </>
+  );
+
+  const inspectorNode = (
+    <Inspector
+      scene={scene}
+      selectedIds={selectedIds}
+      activeArtboardId={activeArtboardId}
+      activeTool={activeTool}
+      smartShapeOptions={smartShapeOptions}
+      pencilSmoothness={pencilSmoothness}
+      onChangeSmartShapeOptions={setSmartShapeOptions}
+      onChangePencilSmoothness={setPencilSmoothness}
+      onSelectArtboard={handleSelectArtboard}
+      onAddArtboard={handleAddArtboard}
+      onDuplicateArtboard={handleDuplicateArtboard}
+      onDeleteArtboard={handleDeleteArtboard}
+      onUpdateArtboard={handleUpdateActiveArtboard}
+      showPrintMarks={settings.showPrintMarks}
+      onTogglePrintMarks={handleTogglePrintMarks}
+      onExportArtboard={handleExportArtboard}
+      onImportBackgroundImage={() => void handleImportBackgroundImage()}
+      onUpdateLayers={updateLayers}
+      onGroupLayers={handleGroupLayers}
+      onUngroupLayers={handleUngroupLayers}
+      onEnterGroup={handleEnterGroup}
+      onUploadFont={() => void handleUploadFont()}
+      onSmoothLayers={(ids) => smoothLayers(ids, 1)}
+      onWobbleLayers={(ids, intensity) => wobbleLayers(ids, intensity)}
+      onDuplicateLayers={(ids) => duplicateLayers(ids, 16, 16)}
+      onDeleteLayers={deleteLayers}
+      onReorderLayer={(id, mode) => reorderLayer(id, mode)}
+      onAlignLayers={alignLayers}
+      onFlipLayers={flipLayers}
+      onBooleanOp={handleBooleanOp}
+      onCreateClipMask={handleCreateClipMask}
+      onReleaseClipMask={(maskId) => releaseClipMask(maskId)}
+      onDetachFromMask={(layerId) => setClipMask(null, [layerId])}
+      onReplaceImage={(layerId) => void handleReplaceImage(layerId)}
+      onTraceImage={handleTraceImage}
+      onEditTextOnCanvas={(layerId) =>
+        canvasRef.current?.startTextEditing(layerId, false)
+      }
+      onTransformTextCase={transformTextCase}
+      onConvertToOutlines={(ids) => void handleConvertToOutlines(ids)}
+      onSplitText={handleSplitText}
+      onAttachTextToPath={handleAttachTextToPath}
+      onDetachTextFromPath={handleDetachTextFromPath}
+      onApplyTextPathArc={(layerId, arc) => applyTextPathArc(layerId, arc)}
+      onCreateTextOnPath={handleCreateTextOnPathFromShape}
+      onSplitCompound={handleSplitCompound}
+      onCombineCompound={handleCombineCompound}
+      onOffsetLayers={handleOffsetLayers}
+      onOutlineStroke={handleOutlineStroke}
+      onSimplifyLayers={(ids) => simplifyPathLayers(ids, 2.5)}
+      focusedEffect={focusedEffect}
+      onConsumeFocusedEffect={() => setFocusedEffect(null)}
+      onUpdateEffects={updateLayerEffects}
+      onExpandAppearance={handleExpandAppearance}
+      onCopySvg={() => handleCopySvg()}
+      onExportSelectionRaster={() => handleExportSelectionRaster()}
+    />
+  );
+
+  const toolbarNode = showToolbar && !panelsCollapsed ? (
+    <Toolbar
+      activeTool={activeTool}
+      showGrid={settings.showGrid}
+      snapEnabled={snapEnabled}
+      smartShapePreset={smartShapeOptions.preset}
+      textToolMode={textToolMode}
+      knifeToolMode={knifeToolMode}
+      onSelectTool={setActiveTool}
+      onSelectShapePreset={(preset) => setSmartShapeOptions({ preset })}
+      onSelectTextMode={setTextToolMode}
+      onCreateCircleText={handleCreateCircleText}
+      onSelectKnifeMode={setKnifeToolMode}
+      onPlaceImage={() => void handlePlaceImage()}
+      onToggleGrid={handleToggleGrid}
+      onToggleSnap={handleToggleSnap}
+      onFitArtboard={handleFitArtboard}
+    />
+  ) : null;
+
   return (
     <div
       onContextMenu={handleRootContextMenu}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex h-screen w-screen flex-col overflow-hidden bg-paper-bg text-paper-ink"
+      className={`flex h-screen w-screen flex-col overflow-hidden text-paper-ink ${
+        isIsland ? 'bg-paper-canvas' : 'bg-ui-shell'
+      }`}
     >
       <TopBar
         documentName={scene.name}
@@ -1039,169 +1296,126 @@ export function App() {
         onOpenCommandBar={openCommandBar}
         onRunPreflight={handleRunPreflight}
         activeTaskSummary={activeTaskSummary}
-        onToggleTaskPanel={() => setTaskPanelOpen(!isTaskPanelOpen)}
+        onToggleTaskPanel={handleToggleTaskPanel}
         aiDisabled={aiDisabled}
         classroomMode={classroomMode}
         courseLabel={runtimePolicy.courseLabel}
         onFitArtboard={handleFitArtboard}
         onOpenSettings={() => openSettingsTab(null)}
+        workspaceLayout={settings.workspaceLayout}
+        onToggleWorkspaceLayout={toggleWorkspaceLayout}
+        selectedCount={selectedIds.length}
+        hasGroupSelected={hasGroupSel}
+        hasTextSelected={hasTextSel}
+        canBoolean={pathCountSel >= 2}
+        artboardSummary={activeArtboardSummary}
+        onFocusArtboard={() => {
+          deselectAllLayers();
+          setPanelsCollapsed(false);
+          setShowInspector(true);
+        }}
+        onGroup={() => handleGroupLayers(selectedIds)}
+        onUngroup={() => handleUngroupLayers(selectedIds)}
+        onCreateClipMask={() => handleCreateClipMask(selectedIds)}
+        onConvertToOutlines={() => void handleConvertToOutlines(selectedIds)}
+        onBooleanOp={(op) => handleBooleanOp(selectedIds, op)}
+        onAlign={(mode) => alignLayers(selectedIds, mode)}
+        panelsCollapsed={panelsCollapsed}
+        onTogglePanelsCollapse={togglePanelsCollapse}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {showToolbar && (
-          <Toolbar
+      {isIsland ? (
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <PaperCanvas
+            ref={canvasRef}
+            scene={scene}
+            selectedIds={selectedIds}
+            selectedNode={selectedNode}
             activeTool={activeTool}
-            showGrid={settings.showGrid}
-            snapEnabled={snapEnabled}
-            smartShapePreset={smartShapeOptions.preset}
-            textToolMode={textToolMode}
-            knifeToolMode={knifeToolMode}
-            onSelectTool={setActiveTool}
-            onSelectShapePreset={(preset) => setSmartShapeOptions({ preset })}
-            onSelectTextMode={setTextToolMode}
-            onCreateCircleText={handleCreateCircleText}
-            onSelectKnifeMode={setKnifeToolMode}
-            onPlaceImage={() => void handlePlaceImage()}
-            onToggleGrid={handleToggleGrid}
-            onToggleSnap={handleToggleSnap}
-            onFitArtboard={handleFitArtboard}
+            isSpacePanning={isSpacePanning}
+            outlineMode={outlineMode}
+            onZoomChange={setZoomPercent}
+            onColorSampled={(hex, target) =>
+              showNotice(
+                target === 'stroke'
+                  ? `Цвет обводки: ${hex}`
+                  : `Цвет заливки: ${hex}`
+              )
+            }
+            onOpenContextMenu={({ x, y, layerId }) =>
+              setContextMenu({
+                x,
+                y,
+                area: 'canvas',
+                layerIds: layerId ? [layerId] : [],
+                editableElement: null,
+              })
+            }
           />
-        )}
 
-        <TaskPanel
-          scene={scene}
-          onRunPreflight={handleRunPreflight}
-          onOpenDocSetup={() => {
-            deselectAllLayers();
-            setShowInspector(true);
-          }}
-          onNotice={showNotice}
-        />
-
-        <PaperCanvas
-          ref={canvasRef}
-          scene={scene}
-          selectedIds={selectedIds}
-          selectedNode={selectedNode}
-          activeTool={activeTool}
-          isSpacePanning={isSpacePanning}
-          outlineMode={outlineMode}
-          onZoomChange={setZoomPercent}
-          onColorSampled={(hex, target) =>
-            showNotice(
-              target === 'stroke'
-                ? `Цвет обводки: ${hex}`
-                : `Цвет заливки: ${hex}`
-            )
-          }
-          onOpenContextMenu={({ x, y, layerId }) =>
-            setContextMenu({
-              x,
-              y,
-              area: 'canvas',
-              layerIds: layerId ? [layerId] : [],
-              editableElement: null,
-            })
-          }
-        />
-
-        {(showLayers || showInspector) && (
-          <aside className="flex w-[280px] shrink-0 flex-col border-l border-paper-border bg-paper-panel">
-            {showLayers && (
-              <LayersPanel
-                layers={scene.layers}
-                selectedIds={selectedIds}
-                editingGroupId={editingGroupId}
-                onSelectLayer={handleSelectLayer}
-                onEnterGroup={handleEnterGroup}
-                onToggleVisible={(id) => {
-                  const target = findLayerById(scene.layers, id);
-                  if (target) updateLayers([id], { visible: !target.visible });
-                }}
-                onToggleLocked={(id) => {
-                  const target = findLayerById(scene.layers, id);
-                  if (target) updateLayers([id], { locked: !target.locked });
-                }}
-                onRenameLayer={(id, name) => updateLayers([id], { name })}
-                onMoveLayer={(id, dir, toExtreme) =>
-                  reorderLayer(
-                    id,
-                    toExtreme
-                      ? dir === 'up'
-                        ? 'front'
-                        : 'back'
-                      : dir === 'up'
-                        ? 'forward'
-                        : 'backward'
-                  )
-                }
-                onDeleteLayer={(id) => deleteLayers([id])}
-                onReleaseMask={(maskId) => releaseClipMask(maskId)}
-              />
+          <div className="pointer-events-none fixed left-3 top-14 bottom-3 z-20 flex items-start gap-2">
+            {toolbarNode && <div className="pointer-events-auto">{toolbarNode}</div>}
+            {showLeftCard && (
+              <aside className="pointer-events-auto flex h-full max-h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel/95 shadow-2xl backdrop-blur-md">
+                {leftCardContent}
+              </aside>
             )}
-            {showInspector && (
-              <Inspector
-                scene={scene}
-                selectedIds={selectedIds}
-                activeArtboardId={activeArtboardId}
-                activeTool={activeTool}
-                smartShapeOptions={smartShapeOptions}
-                pencilSmoothness={pencilSmoothness}
-                onChangeSmartShapeOptions={setSmartShapeOptions}
-                onChangePencilSmoothness={setPencilSmoothness}
-                onSelectArtboard={handleSelectArtboard}
-                onAddArtboard={handleAddArtboard}
-                onDuplicateArtboard={handleDuplicateArtboard}
-                onDeleteArtboard={handleDeleteArtboard}
-                onUpdateArtboard={handleUpdateActiveArtboard}
-                showPrintMarks={settings.showPrintMarks}
-                onTogglePrintMarks={handleTogglePrintMarks}
-                onExportArtboard={handleExportArtboard}
-                onImportBackgroundImage={() => void handleImportBackgroundImage()}
-                onUpdateLayers={updateLayers}
-                onGroupLayers={handleGroupLayers}
-                onUngroupLayers={handleUngroupLayers}
-                onEnterGroup={handleEnterGroup}
-                onUploadFont={() => void handleUploadFont()}
-                onSmoothLayers={(ids) => smoothLayers(ids, 1)}
-                onWobbleLayers={(ids, intensity) => wobbleLayers(ids, intensity)}
-                onDuplicateLayers={(ids) => duplicateLayers(ids, 16, 16)}
-                onDeleteLayers={deleteLayers}
-                onReorderLayer={(id, mode) => reorderLayer(id, mode)}
-                onAlignLayers={alignLayers}
-                onFlipLayers={flipLayers}
-                onBooleanOp={handleBooleanOp}
-                onCreateClipMask={handleCreateClipMask}
-                onReleaseClipMask={(maskId) => releaseClipMask(maskId)}
-                onDetachFromMask={(layerId) => setClipMask(null, [layerId])}
-                onReplaceImage={(layerId) => void handleReplaceImage(layerId)}
-                onTraceImage={handleTraceImage}
-                onEditTextOnCanvas={(layerId) =>
-                  canvasRef.current?.startTextEditing(layerId, false)
-                }
-                onTransformTextCase={transformTextCase}
-                onConvertToOutlines={(ids) => void handleConvertToOutlines(ids)}
-                onSplitText={handleSplitText}
-                onAttachTextToPath={handleAttachTextToPath}
-                onDetachTextFromPath={handleDetachTextFromPath}
-                onApplyTextPathArc={(layerId, arc) => applyTextPathArc(layerId, arc)}
-                onCreateTextOnPath={handleCreateTextOnPathFromShape}
-                onSplitCompound={handleSplitCompound}
-                onCombineCompound={handleCombineCompound}
-                onOffsetLayers={handleOffsetLayers}
-                onOutlineStroke={handleOutlineStroke}
-                onSimplifyLayers={(ids) => simplifyPathLayers(ids, 2.5)}
-                focusedEffect={focusedEffect}
-                onConsumeFocusedEffect={() => setFocusedEffect(null)}
-                onUpdateEffects={updateLayerEffects}
-                onExpandAppearance={handleExpandAppearance}
-                onCopySvg={() => handleCopySvg()}
-                onExportSelectionRaster={() => handleExportSelectionRaster()}
-              />
-            )}
-          </aside>
-        )}
-      </div>
+          </div>
+
+          {showRightCard && (
+            <div className="pointer-events-none fixed right-3 top-14 bottom-3 z-20 flex items-start">
+              <aside className="pointer-events-auto flex h-full max-h-full w-[276px] shrink-0 flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel/95 shadow-2xl backdrop-blur-md">
+                {inspectorNode}
+              </aside>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden p-1.5">
+          {toolbarNode}
+
+          {showLeftCard && (
+            <aside className="flex w-[248px] shrink-0 flex-col overflow-hidden rounded-xl border border-ui-border-soft bg-paper-panel">
+              {leftCardContent}
+            </aside>
+          )}
+
+          <div className="smoothing-corners relative flex min-w-0 flex-1 overflow-hidden bg-paper-canvas">
+            <PaperCanvas
+              ref={canvasRef}
+              scene={scene}
+              selectedIds={selectedIds}
+              selectedNode={selectedNode}
+              activeTool={activeTool}
+              isSpacePanning={isSpacePanning}
+              outlineMode={outlineMode}
+              onZoomChange={setZoomPercent}
+              onColorSampled={(hex, target) =>
+                showNotice(
+                  target === 'stroke'
+                    ? `Цвет обводки: ${hex}`
+                    : `Цвет заливки: ${hex}`
+                )
+              }
+              onOpenContextMenu={({ x, y, layerId }) =>
+                setContextMenu({
+                  x,
+                  y,
+                  area: 'canvas',
+                  layerIds: layerId ? [layerId] : [],
+                  editableElement: null,
+                })
+              }
+            />
+          </div>
+
+          {showRightCard && (
+            <aside className="flex w-[276px] shrink-0 flex-col overflow-hidden rounded-xl border border-ui-border-soft bg-paper-panel">
+              {inspectorNode}
+            </aside>
+          )}
+        </div>
+      )}
 
       {contextMenu && (
         <ContextMenu

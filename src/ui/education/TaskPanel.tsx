@@ -17,6 +17,7 @@ import { saveFileBytes } from '../../platform/io';
 
 interface TaskPanelProps {
   scene: Scene;
+  embedded?: boolean;
   onRunPreflight: () => void;
   onOpenDocSetup: () => void;
   onNotice: (message: string) => void;
@@ -24,6 +25,7 @@ interface TaskPanelProps {
 
 export function TaskPanel({
   scene,
+  embedded = false,
   onRunPreflight,
   onOpenDocSetup,
   onNotice,
@@ -47,7 +49,7 @@ export function TaskPanel({
     return evaluateTask(activeTask, scene, manualSet);
   }, [activeTask, manualSet, scene]);
 
-  if (!activeTask || !isPanelOpen || !summary) return null;
+  if (!activeTask || (!embedded && !isPanelOpen) || !summary) return null;
 
   const progressPct =
     summary.totalCount > 0
@@ -88,9 +90,9 @@ export function TaskPanel({
     }
   };
 
-  return (
-    <aside className="animate-slide-in-left flex w-[296px] shrink-0 flex-col border-r border-paper-border bg-paper-panel text-paper-ink">
-      <div className="flex items-start justify-between gap-2 border-b border-paper-border px-3 py-2.5">
+  const innerContent = (
+    <>
+      <div className="flex items-start justify-between gap-2 border-b border-ui-border-soft px-3 py-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-paper-accent">
             <ClipboardCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -102,27 +104,29 @@ export function TaskPanel({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => setPanelOpen(false)}
-            title="Свернуть панель задания"
-            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
-          >
-            <PanelLeftClose className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setPanelOpen(false)}
+              title="Свернуть панель задания"
+              className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+            >
+              <PanelLeftClose className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          )}
           <button
             type="button"
             onClick={closeTask}
             title="Закрыть задание"
-            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-ui-control hover:text-paper-ink"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 space-y-3.5 overflow-y-auto px-3 py-3">
-        <div className="rounded border border-paper-border bg-paper-bg p-2.5 text-[12px] leading-relaxed text-paper-ink">
+      <div className="flex-1 space-y-3 overflow-y-auto px-3 py-2.5">
+        <div className="rounded-xl bg-ui-control/70 p-2.5 text-[12px] leading-relaxed text-paper-ink">
           {activeTask.brief}
         </div>
 
@@ -255,6 +259,20 @@ export function TaskPanel({
           </p>
         </div>
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col text-paper-ink">
+        {innerContent}
+      </div>
+    );
+  }
+
+  return (
+    <aside className="animate-slide-in-left flex w-[248px] shrink-0 flex-col rounded-xl border border-ui-border-soft bg-paper-panel text-paper-ink">
+      {innerContent}
     </aside>
   );
 }

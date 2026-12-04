@@ -52,6 +52,7 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
 
   it('applies 4 theme presets, custom accent hover and custom canvas background to DOM', () => {
     expect(THEME_PRESETS.map((t) => t.id)).toEqual([
+      'obsidian',
       'paper',
       'studio',
       'graphite',

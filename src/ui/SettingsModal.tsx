@@ -159,7 +159,7 @@ export function SettingsModal({
       }}
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-paper-ink/30 p-4 sm:items-center"
     >
-      <div className="animate-rise my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded border border-paper-border bg-paper-panel">
+      <div className="animate-rise my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel shadow-2xl">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
           <span className="text-[14px] font-semibold text-paper-ink">
             Настройки Locus

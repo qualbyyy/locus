@@ -11,7 +11,7 @@ import type { AlignMode } from '../../core/commands';
 import { clamp, computeLayerLocalBBox } from '../../core/math';
 import { BLEND_MODE_OPTIONS } from '../../core/paint';
 import type { BlendMode, Layer } from '../../core/types';
-import { Select } from '../controls';
+import { ScrubPill, Select } from '../controls';
 import { AlignSection, NumberField } from '../InspectorControls';
 
 interface InspectorTransformProps {
@@ -108,10 +108,10 @@ export function InspectorTransform({
           aria-label={lockAspect ? 'Отвязать пропорции' : 'Связать пропорции'}
           aria-pressed={lockAspect}
           title={lockAspect ? 'Пропорции связаны' : 'Связать пропорции W / H'}
-          className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
+          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
             lockAspect
-              ? 'border-paper-accent bg-paper-accent/15 text-paper-accent'
-              : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-accent'
+              : 'bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
           }`}
         >
           {lockAspect ? (
@@ -129,7 +129,7 @@ export function InspectorTransform({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         <NumberField
           label="X"
           value={layer.x}
@@ -142,41 +142,27 @@ export function InspectorTransform({
           decimals={1}
           onCommit={(y) => onUpdateLayers([layer.id], { y })}
         />
-        <NumberField
-          label="Поворот (°)"
+        <ScrubPill
+          label="Угол"
           value={layer.rotation}
+          min={-180}
+          max={180}
+          step={1}
           decimals={1}
-          onCommit={(rotation) => onUpdateLayers([layer.id], { rotation })}
+          unit="°"
+          defaultValue={0}
+          onChange={(rotation) => onUpdateLayers([layer.id], { rotation })}
         />
-        <NumberField
-          label="Непрозр. (%)"
+        <ScrubPill
+          label="Непрозр."
           value={Math.round(layer.opacity * 100)}
           min={0}
           max={100}
-          onCommit={(pct) =>
+          step={1}
+          unit="%"
+          defaultValue={100}
+          onChange={(pct) =>
             onUpdateLayers([layer.id], { opacity: clamp(pct / 100, 0, 1) })
-          }
-        />
-        <NumberField
-          label="Масштаб X"
-          value={layer.scaleX}
-          step={0.1}
-          decimals={2}
-          onCommit={(scaleX) =>
-            onUpdateLayers([layer.id], {
-              scaleX: Math.abs(scaleX) < 0.02 ? 0.02 : scaleX,
-            })
-          }
-        />
-        <NumberField
-          label="Масштаб Y"
-          value={layer.scaleY}
-          step={0.1}
-          decimals={2}
-          onCommit={(scaleY) =>
-            onUpdateLayers([layer.id], {
-              scaleY: Math.abs(scaleY) < 0.02 ? 0.02 : scaleY,
-            })
           }
         />
       </div>
@@ -200,7 +186,7 @@ export function InspectorTransform({
         onFlip={onFlipLayers}
       />
 
-      <div className="flex flex-col gap-1.5 border-t border-paper-border pt-2.5">
+      <div className="flex flex-col gap-1.5 border-t border-ui-border-soft pt-2.5">
         <span className="text-[11px] font-medium text-paper-muted">
           Порядок слоёв
         </span>
@@ -210,7 +196,7 @@ export function InspectorTransform({
             disabled={layerIndex >= totalLayers - 1}
             title="На передний план"
             onClick={() => onReorderLayer(layer.id, 'front')}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+            className="flex h-7 items-center justify-center rounded-lg bg-ui-control text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-40"
           >
             <ArrowUpToLine className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -219,7 +205,7 @@ export function InspectorTransform({
             disabled={layerIndex >= totalLayers - 1}
             title="Выше (])"
             onClick={() => onReorderLayer(layer.id, 'forward')}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+            className="flex h-7 items-center justify-center rounded-lg bg-ui-control text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-40"
           >
             <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -228,7 +214,7 @@ export function InspectorTransform({
             disabled={layerIndex <= 0}
             title="Ниже ([)"
             onClick={() => onReorderLayer(layer.id, 'backward')}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+            className="flex h-7 items-center justify-center rounded-lg bg-ui-control text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-40"
           >
             <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -237,7 +223,7 @@ export function InspectorTransform({
             disabled={layerIndex <= 0}
             title="На задний план"
             onClick={() => onReorderLayer(layer.id, 'back')}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+            className="flex h-7 items-center justify-center rounded-lg bg-ui-control text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-40"
           >
             <ArrowDownToLine className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>

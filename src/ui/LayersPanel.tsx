@@ -8,14 +8,18 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  Group,
   Image as ImageIcon,
   Layers,
   Lock,
+  Scissors,
+  Search,
   Shapes,
   Trash2,
   Type,
   Unlink,
   Unlock,
+  X,
 } from 'lucide-react';
 import type { Layer } from '../core/types';
 import { findLayerById, flattenLayers } from '../core/layerTree';
@@ -32,6 +36,8 @@ interface LayersPanelProps {
   onMoveLayer: (id: string, direction: 'up' | 'down', toExtreme?: boolean) => void;
   onDeleteLayer: (id: string) => void;
   onReleaseMask?: (maskId: string) => void;
+  onGroupSelected?: () => void;
+  onCreateClipMask?: () => void;
 }
 
 function LayerTypeIcon({ layer, expanded }: { layer: Layer; expanded?: boolean }) {
@@ -69,6 +75,8 @@ export function LayersPanel({
   onMoveLayer,
   onDeleteLayer,
   onReleaseMask,
+  onGroupSelected,
+  onCreateClipMask,
 }: LayersPanelProps) {
   const allLayersFlat = flattenLayers(layers);
   const totalLayers = allLayersFlat.length;
@@ -80,8 +88,19 @@ export function LayersPanel({
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const renameCancelledRef = useRef(false);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const layerMatchesQuery = (layer: Layer): boolean => {
+    if (!normalizedQuery) return true;
+    if (layer.name.toLowerCase().includes(normalizedQuery)) return true;
+    if (layer.type === 'group') {
+      return layer.children.some(layerMatchesQuery);
+    }
+    return false;
+  };
 
   useEffect(() => {
     if (editingId) {
@@ -107,7 +126,7 @@ export function LayersPanel({
   };
 
   const renderRows = (list: Layer[], depth: number): ReactNode[] => {
-    const ordered = [...list].reverse();
+    const ordered = [...list].reverse().filter(layerMatchesQuery);
 
     const rows: ReactNode[] = [];
     ordered.forEach((layer, viewIdx) => {
@@ -134,12 +153,12 @@ export function LayersPanel({
             setDraftName(layer.name);
           }}
           style={{ paddingLeft: `${10 + depth * 14}px` }}
-          className={`group flex h-7 cursor-pointer items-center justify-between gap-1 pr-2.5 text-[12px] ${
+          className={`group mx-1.5 my-0.5 flex h-7 cursor-pointer items-center justify-between gap-1 rounded-lg pr-1.5 text-[12px] transition-colors ${
             isSelected
-              ? 'bg-paper-accent/12 text-paper-ink'
+              ? 'bg-paper-accent/18 font-medium text-paper-ink'
               : isIsolationActive
-                ? 'bg-paper-accent/6 text-paper-ink ring-1 ring-inset ring-paper-accent/30'
-                : 'text-paper-ink hover:bg-paper-hover'
+                ? 'bg-paper-accent/8 text-paper-ink ring-1 ring-inset ring-paper-accent/30'
+                : 'text-paper-ink hover:bg-ui-control/70'
           }`}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -341,12 +360,14 @@ export function LayersPanel({
     return rows;
   };
 
+  const primarySelectedId = selectedIds[0] ?? null;
+
   return (
     <section
       data-tour="layers.root"
-      className="flex h-[45%] min-h-40 flex-col border-b border-paper-border bg-paper-panel"
+      className="flex min-h-0 flex-1 flex-col bg-paper-panel"
     >
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-paper-border px-3">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-ui-border-soft px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <Layers className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
           <span className="text-[12px] font-semibold text-paper-ink">Слои</span>
@@ -355,16 +376,41 @@ export function LayersPanel({
               type="button"
               onClick={() => onEnterGroup(null)}
               title={`Выйти из группы «${editingGroup.name}»`}
-              className="truncate rounded border border-paper-accent/40 bg-paper-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-paper-accent hover:bg-paper-accent/20"
+              className="truncate rounded-md bg-paper-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-paper-accent hover:bg-paper-accent/25"
             >
               Выйти
             </button>
           )}
         </div>
-        <span className="shrink-0 font-display text-[11px] text-paper-muted">
+        <span className="shrink-0 rounded-md bg-ui-control px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
           {totalLayers}
         </span>
       </div>
+
+      {layers.length > 0 && (
+        <div className="shrink-0 px-2 pt-2 pb-1">
+          <div className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control px-2">
+            <Search className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Поиск слоёв…"
+              className="min-w-0 flex-1 bg-transparent text-[11px] text-paper-ink placeholder:text-paper-muted outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                title="Очистить поиск"
+                className="text-paper-muted hover:text-paper-ink"
+              >
+                <X className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {layers.length === 0 ? (
         <div
@@ -381,6 +427,64 @@ export function LayersPanel({
           {renderRows(layers, 0)}
         </ul>
       )}
+
+      <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-t border-ui-border-soft px-2">
+        <div className="flex items-center gap-1">
+          {onGroupSelected && (
+            <button
+              type="button"
+              disabled={selectedIds.length < 2}
+              onClick={onGroupSelected}
+              title="Сгруппировать (Ctrl+G)"
+              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Group className="h-3 w-3" strokeWidth={1.75} />
+              <span>Группа</span>
+            </button>
+          )}
+          {onCreateClipMask && (
+            <button
+              type="button"
+              disabled={selectedIds.length < 2}
+              onClick={onCreateClipMask}
+              title="Обтравочная маска"
+              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Scissors className="h-3 w-3" strokeWidth={1.75} />
+              <span>Маска</span>
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            disabled={!primarySelectedId}
+            onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'up', false)}
+            title="Выше (])"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            disabled={!primarySelectedId}
+            onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'down', false)}
+            title="Ниже ([)"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            disabled={!primarySelectedId}
+            onClick={() => primarySelectedId && onDeleteLayer(primarySelectedId)}
+            title="Удалить (Delete)"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-danger disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
