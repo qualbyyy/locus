@@ -70,6 +70,7 @@ import {
 import { getActiveArtboard, getSceneArtboards } from './core/artboards';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
 import { tidyUpLayers } from './core/smartSelection';
+import { formatDimensions } from './core/units';
 import {
   isAiDisabled,
   isClassroomModeActive,
@@ -1733,7 +1734,21 @@ export function App() {
   const PANEL_GAP = 6;
   const EDGE_PAD = isFloatingChrome ? 12 : 6;
   const TOP_PAD = isFloatingChrome ? 56 : 6;
-  const BOTTOM_PAD = isFloatingChrome ? 12 : 6;
+  const BOTTOM_PAD = isFloatingChrome ? 30 : 6;
+
+  const statusArtboards = getSceneArtboards(scene);
+  const statusActiveAb = getActiveArtboard(scene, activeArtboardId);
+  const statusLayers = settings.showPerfStats ? flattenLayers(scene.layers) : [];
+  const statusAnchors = settings.showPerfStats
+    ? statusLayers.reduce(
+        (sum, layer) =>
+          sum +
+          (layer.type === 'path'
+            ? layer.subpaths.reduce((s, sp) => s + sp.anchors.length, 0)
+            : 0),
+        0
+      )
+    : 0;
 
   const viewportW = viewportSize.w;
   const viewportH = viewportSize.h;
@@ -2298,6 +2313,54 @@ export function App() {
         </aside>
       </div>
 
+      {/* Slim Bottom Status Bar outside the canvas & artboard */}
+      <footer
+        className={`pointer-events-none flex h-6 shrink-0 items-center justify-between px-3 font-display text-[11px] tabular-nums text-paper-muted/85 ${
+          isFloatingChrome ? 'bg-paper-canvas' : 'bg-ui-shell'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {statusArtboards.length > 1 && (
+            <>
+              <span className="max-w-44 truncate font-medium text-paper-ink/85">
+                {statusActiveAb.name}
+              </span>
+              <span className="opacity-45">·</span>
+            </>
+          )}
+          <span>
+            {formatDimensions(
+              statusActiveAb.width,
+              statusActiveAb.height,
+              scene.unit ?? 'px',
+              scene.dpi
+            )}
+          </span>
+          <span className="opacity-45">·</span>
+          <span>{scene.dpi} DPI</span>
+          {scene.print && (
+            <>
+              <span className="opacity-45">·</span>
+              <span>{scene.print.colorMode.toUpperCase()}</span>
+              {scene.print.bleedMm > 0 && (
+                <>
+                  <span className="opacity-45">·</span>
+                  <span>вылеты {scene.print.bleedMm} мм</span>
+                </>
+              )}
+            </>
+          )}
+          {settings.showPerfStats && (
+            <>
+              <span className="opacity-45">·</span>
+              <span>{statusLayers.length} сл.</span>
+              <span className="opacity-45">·</span>
+              <span>{statusAnchors} узл.</span>
+            </>
+          )}
+        </div>
+      </footer>
+
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}
@@ -2328,7 +2391,7 @@ export function App() {
         <div
           onClick={() => setNotice(null)}
           className={`animate-rise fixed left-1/2 z-40 -translate-x-1/2 cursor-pointer rounded-xl border border-ui-border-soft bg-ui-elevated px-3.5 py-2 text-[12px] font-medium text-paper-ink ui-surface-shadow ${
-            !isFreeLayout && toolbarVisible && toolbarPos === 'bottom' ? 'bottom-16' : 'bottom-4'
+            !isFreeLayout && toolbarVisible && toolbarPos === 'bottom' ? 'bottom-16' : 'bottom-8'
           }`}
         >
           {notice}

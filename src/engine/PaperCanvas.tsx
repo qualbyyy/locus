@@ -5,18 +5,15 @@ import {
   useRef,
 } from 'react';
 import { ChevronRight, FolderOpen, X } from 'lucide-react';
-import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { useCanvasBackdropStore } from '../core/canvasBackdrop';
 import { addGuide } from '../core/commands';
 import {
   findLayerPath,
-  flattenLayers,
   getParentGroupId,
 } from '../core/layerTree';
 import { useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene, SelectedNodeRef, ToolType } from '../core/types';
-import { formatDimensions } from '../core/units';
 import { CanvasRulers } from '../ui/CanvasRulers';
 import { InlineTextEditor, useInlineTextEditing } from './canvas/InlineTextEditor';
 import { useCanvasPointerRouter } from './canvas/useCanvasPointerRouter';
@@ -70,7 +67,6 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
     const showRulers = useSettingsStore((s) => s.settings.showRulers);
     const showGuides = useSettingsStore((s) => s.settings.showGuides);
     const updateSettings = useSettingsStore((s) => s.updateSettings);
-    const showPerfStats = useSettingsStore((s) => s.settings.showPerfStats);
     const canvasBackdrop = useCanvasBackdropStore((s) => s.meta?.url ?? null);
     const activeGradientTarget = useEditorStore((s) => s.activeGradientTarget);
     const editingGroupId = useEditorStore((s) => s.editingGroupId);
@@ -182,20 +178,6 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
             ? 'cursor-crosshair'
             : 'cursor-default';
 
-    const allSceneLayers = flattenLayers(scene.layers);
-    const totalAnchors = showPerfStats
-      ? allSceneLayers.reduce(
-          (sum, layer) =>
-            sum +
-            (layer.type === 'path'
-              ? layer.subpaths.reduce((s, sp) => s + sp.anchors.length, 0)
-              : 0),
-          0
-        )
-      : 0;
-
-    const artboards = getSceneArtboards(scene);
-    const activeAb = getActiveArtboard(scene, activeArtboardId);
     const groupTrail = editingGroupId
       ? (findLayerPath(scene.layers, editingGroupId)?.filter(
           (l) => l.type === 'group'
@@ -203,7 +185,6 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       : [];
 
     const hudLeft = (hudOffset?.left ?? 0) + 12;
-    const hudBottom = (hudOffset?.bottom ?? 0) + 10;
     const hudTop = (hudOffset?.top ?? 0) + (showRulers ? 28 : 12);
 
     return (
@@ -304,45 +285,6 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
             </button>
           </div>
         )}
-
-        <div
-          style={{ left: hudLeft, bottom: hudBottom }}
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 font-display text-[11px] tabular-nums text-paper-muted/75"
-        >
-          {artboards.length > 1 && (
-            <>
-              <span className="max-w-36 truncate font-medium text-paper-ink/80">
-                {activeAb.name}
-              </span>
-              <span className="opacity-45">·</span>
-            </>
-          )}
-          <span>
-            {formatDimensions(activeAb.width, activeAb.height, scene.unit ?? 'px', scene.dpi)}
-          </span>
-          <span className="opacity-45">·</span>
-          <span>{scene.dpi} DPI</span>
-          {scene.print && (
-            <>
-              <span className="opacity-45">·</span>
-              <span>{scene.print.colorMode.toUpperCase()}</span>
-              {scene.print.bleedMm > 0 && (
-                <>
-                  <span className="opacity-45">·</span>
-                  <span>вылеты {scene.print.bleedMm} мм</span>
-                </>
-              )}
-            </>
-          )}
-          {showPerfStats && (
-            <>
-              <span className="opacity-45">·</span>
-              <span>{allSceneLayers.length} сл.</span>
-              <span className="opacity-45">·</span>
-              <span>{totalAnchors} узл.</span>
-            </>
-          )}
-        </div>
       </div>
     );
   }

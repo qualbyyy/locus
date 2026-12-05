@@ -2,7 +2,12 @@ import { useRef, useState } from 'react';
 import { inferImageMimeType } from '../../core/assets';
 import { useCanvasBackdropStore } from '../../core/canvasBackdrop';
 import type { AppSettings, SettingsPatch } from '../../core/settings';
-import { ACCENT_PRESETS, getThemePreset, THEME_PRESETS } from '../../core/themes';
+import {
+  ACCENT_PRESETS,
+  getThemePreset,
+  resolveThemeTokens,
+  THEME_PRESETS,
+} from '../../core/themes';
 import {
   CUSTOM_FONT_FAMILY,
   FONT_PRESETS,
@@ -250,6 +255,11 @@ export function AppearanceTab({
         <div className="grid grid-cols-2 gap-2">
           {THEME_PRESETS.map((preset) => {
             const active = settings.themeId === preset.id;
+            const isDynamicMaterial = preset.id === 'midnight';
+            const previewAccent = isDynamicMaterial
+              ? settings.accentColor
+              : preset.defaultAccent;
+            const previewTokens = resolveThemeTokens(preset.id, previewAccent);
             return (
               <button
                 key={preset.id}
@@ -257,7 +267,7 @@ export function AppearanceTab({
                 onClick={() =>
                   updateSettings({
                     themeId: preset.id,
-                    accentColor: preset.defaultAccent,
+                    ...(isDynamicMaterial ? {} : { accentColor: preset.defaultAccent }),
                   })
                 }
                 className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
@@ -272,15 +282,15 @@ export function AppearanceTab({
                 <div className="flex items-center gap-1">
                   <span
                     className="h-3.5 w-3.5 rounded-sm border border-paper-border"
-                    style={{ backgroundColor: preset.tokens.bg }}
+                    style={{ backgroundColor: previewTokens.bg }}
                   />
                   <span
                     className="h-3.5 w-3.5 rounded-sm border border-paper-border"
-                    style={{ backgroundColor: preset.tokens.panel }}
+                    style={{ backgroundColor: previewTokens.panel }}
                   />
                   <span
                     className="h-3.5 w-3.5 rounded-sm border border-paper-border"
-                    style={{ backgroundColor: preset.defaultAccent }}
+                    style={{ backgroundColor: previewAccent }}
                   />
                 </div>
               </button>

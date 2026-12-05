@@ -57,15 +57,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     isDark: false,
     defaultAccent: '#da7756',
     tokens: {
-      shell: '#ece8df',
+      shell: '#e3ddd1',
       bg: '#f5f2eb',
-      canvas: '#ebe6dc',
+      canvas: '#dad3c5',
       panel: '#faf8f4',
       control: '#eee9df',
       elevated: '#ffffff',
       hover: '#f0ece3',
-      border: '#dfd9ce',
-      borderSoft: '#e7e2d8',
+      border: '#cbc3b4',
+      borderSoft: '#cfc7b7',
       ink: '#1c1b1a',
       muted: '#6b665e',
       danger: '#b83b2e',
@@ -77,15 +77,15 @@ export const THEME_PRESETS: ThemePreset[] = [
     isDark: false,
     defaultAccent: '#2563eb',
     tokens: {
-      shell: '#e8eaef',
+      shell: '#dfe4ec',
       bg: '#f3f4f6',
-      canvas: '#e5e7eb',
+      canvas: '#d3dae5',
       panel: '#ffffff',
       control: '#eef0f4',
       elevated: '#ffffff',
       hover: '#f1f5f9',
-      border: '#d6dae0',
-      borderSoft: '#e5e7eb',
+      border: '#c2cbd8',
+      borderSoft: '#cbd3e0',
       ink: '#111827',
       muted: '#64748b',
       danger: '#dc2626',
@@ -113,7 +113,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
   {
     id: 'midnight',
-    label: 'Ночной индиго',
+    label: 'Материал',
     isDark: true,
     defaultAccent: '#6384ff',
     tokens: {
@@ -264,6 +264,42 @@ export function getThemePreset(themeId: ThemeId): ThemePreset {
   return THEME_PRESETS.find((preset) => preset.id === themeId) ?? THEME_PRESETS[0];
 }
 
+/** Generates a full Material You tonal dark palette from any accent color. */
+export function buildMaterialDynamicTokens(accentHex: string): ThemeTokens {
+  const hsv = hexToHsv(accentHex) ?? { h: 225, s: 0.6, v: 0.9 };
+  const h = hsv.h;
+  const c = hsv.s < 0.08 ? 0.04 : Math.min(0.42, Math.max(0.14, hsv.s * 0.42));
+  return {
+    canvas: hsvToHex(h, c * 0.88, 0.085),
+    shell: hsvToHex(h, c * 0.92, 0.118),
+    bg: hsvToHex(h, c * 0.92, 0.13),
+    panel: hsvToHex(h, c * 0.96, 0.175),
+    elevated: hsvToHex(h, c * 0.96, 0.21),
+    control: hsvToHex(h, c, 0.235),
+    hover: hsvToHex(h, c, 0.28),
+    borderSoft: hsvToHex(h, c * 0.92, 0.265),
+    border: hsvToHex(h, c * 0.92, 0.33),
+    ink: hsvToHex(h, Math.min(0.14, c * 0.32), 0.97),
+    muted: hsvToHex(h, Math.min(0.32, c * 0.72), 0.73),
+    danger: '#f06262',
+  };
+}
+
+export function resolveThemeTokens(
+  themeId: ThemeId,
+  accentColor?: string
+): ThemeTokens {
+  const preset = getThemePreset(themeId);
+  if (themeId === 'midnight') {
+    const accent =
+      accentColor && isValidHexColor(accentColor)
+        ? accentColor
+        : preset.defaultAccent;
+    return buildMaterialDynamicTokens(accent);
+  }
+  return preset.tokens;
+}
+
 export function applyThemeToDom(opts: {
   themeId: ThemeId;
   accentColor?: string;
@@ -279,27 +315,28 @@ export function applyThemeToDom(opts: {
     opts.accentColor && isValidHexColor(opts.accentColor)
       ? opts.accentColor
       : preset.defaultAccent;
+  const tokens = resolveThemeTokens(preset.id, accent);
   const accentHover = computeAccentHover(accent, preset.isDark);
   const canvasBg =
     opts.customCanvasBg && isValidHexColor(opts.customCanvasBg)
       ? opts.customCanvasBg
-      : preset.tokens.canvas;
+      : tokens.canvas;
 
   const root = document.documentElement;
-  root.style.setProperty('--color-ui-shell', preset.tokens.shell);
-  root.style.setProperty('--color-paper-bg', preset.tokens.bg);
+  root.style.setProperty('--color-ui-shell', tokens.shell);
+  root.style.setProperty('--color-paper-bg', tokens.bg);
   root.style.setProperty('--color-paper-canvas', canvasBg);
-  root.style.setProperty('--color-paper-panel', preset.tokens.panel);
-  root.style.setProperty('--color-ui-control', preset.tokens.control);
-  root.style.setProperty('--color-ui-elevated', preset.tokens.elevated);
-  root.style.setProperty('--color-paper-hover', preset.tokens.hover);
-  root.style.setProperty('--color-paper-border', preset.tokens.border);
-  root.style.setProperty('--color-ui-border-soft', preset.tokens.borderSoft);
+  root.style.setProperty('--color-paper-panel', tokens.panel);
+  root.style.setProperty('--color-ui-control', tokens.control);
+  root.style.setProperty('--color-ui-elevated', tokens.elevated);
+  root.style.setProperty('--color-paper-hover', tokens.hover);
+  root.style.setProperty('--color-paper-border', tokens.border);
+  root.style.setProperty('--color-ui-border-soft', tokens.borderSoft);
   root.style.setProperty('--color-paper-accent', accent);
   root.style.setProperty('--color-paper-accent-hover', accentHover);
-  root.style.setProperty('--color-paper-ink', preset.tokens.ink);
-  root.style.setProperty('--color-paper-muted', preset.tokens.muted);
-  root.style.setProperty('--color-paper-danger', preset.tokens.danger);
+  root.style.setProperty('--color-paper-ink', tokens.ink);
+  root.style.setProperty('--color-paper-muted', tokens.muted);
+  root.style.setProperty('--color-paper-danger', tokens.danger);
 
   const fonts = getFontStacks(opts.fontPreset ?? 'lytkin', opts.customFontFamily);
   root.style.setProperty('--font-ui', fonts.ui);

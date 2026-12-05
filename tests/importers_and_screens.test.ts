@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { deflateRawSync } from 'node:zlib';
 import { sanitizeSettings } from '../src/core/settings';
+import { resolveThemeTokens } from '../src/core/themes';
 import { createDefaultScene, type Scene } from '../src/core/types';
 import { buildRoundedRectSubPath } from '../src/engine/geometry';
 import { importAiBytes } from '../src/export/importAi';
@@ -366,5 +367,15 @@ describe('Multi-screen UI scenes and Free layout settings', () => {
     expect(sanitized.layersFloatingHeight).toBe(460);
     expect(sanitized.inspectorFloatingPos).toEqual({ x: 840, y: 110 });
     expect(sanitized.inspectorFloatingHeight).toBe(520);
+  });
+
+  it('recomputes the full surface palette dynamically for the Material theme when accent changes', () => {
+    const green = resolveThemeTokens('midnight', '#1f9d74');
+    const rose = resolveThemeTokens('midnight', '#d4497a');
+    expect(green.bg).not.toBe(rose.bg);
+    expect(green.panel).not.toBe(rose.panel);
+    expect(green.canvas).not.toBe(rose.canvas);
+    expect(green.shell).not.toBe(rose.shell);
+    expect(green.border).not.toBe(rose.border);
   });
 });

@@ -591,7 +591,7 @@ export function TopBar({
             </button>
 
             {layoutMenuOpen && (
-              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[296px] rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[320px] rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
@@ -618,7 +618,7 @@ export function TopBar({
                     <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
                       Режим
                     </div>
-                    <div className="grid grid-cols-[0.82fr_0.9fr_1.28fr] gap-1 rounded-lg bg-ui-control p-0.5">
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
                       {([
                         { id: 'dock' as const, label: 'Dock' },
                         { id: 'island' as const, label: 'Island' },
@@ -632,14 +632,14 @@ export function TopBar({
                               ? onChangeWorkspaceLayout(opt.id)
                               : opt.id !== workspaceLayout && onToggleWorkspaceLayout?.()
                           }
-                          className={`flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium transition-colors ${
+                          className={`flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1 text-[10.5px] font-medium transition-colors ${
                             workspaceLayout === opt.id
                               ? 'bg-paper-panel text-paper-ink shadow-xs'
                               : 'text-paper-muted hover:text-paper-ink'
                           }`}
                         >
                           <WorkspaceLayoutIcon layout={opt.id} className="h-3 w-3 shrink-0" />
-                          <span className="truncate">{opt.label}</span>
+                          <span>{opt.label}</span>
                         </button>
                       ))}
                     </div>
