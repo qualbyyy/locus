@@ -22,12 +22,12 @@ import {
 import {
   exportDocumentDialog,
   exportSelectionDialog,
+  openWorkspaceBytes,
   openWorkspaceFileDialog,
   quickExportPngDialog,
   saveProjectDialog,
   type ExportKind,
 } from '../core/documentFile';
-import { parseLocusTaskBytes } from '../education/taskEvaluator';
 import { activateLoadedTask } from '../education/taskStore';
 import { registerProjectFontFromBytes, resolveEffectiveFontStyle } from '../core/fonts';
 import { findLayerById, flattenLayers } from '../core/layerTree';
@@ -35,7 +35,6 @@ import { useEditorStore } from '../core/store';
 import type { ImageLayer, ToolType } from '../core/types';
 import type { PaperCanvasHandle } from '../engine/PaperCanvas';
 import { parseSvgToLayers } from '../export/importSvg';
-import { openLocusFromBytes } from '../export/projectFile';
 import {
   isTauri,
   pickOpenFile,
@@ -84,22 +83,25 @@ export function useFileHandlers({
 
   const applyOpenedWorkspaceBytes = useCallback(
     async (fileName: string, bytes: Uint8Array) => {
-      if (/\.locus-task$/i.test(fileName)) {
-        const task = await parseLocusTaskBytes(bytes);
-        activateLoadedTask(task);
+      const opened = await openWorkspaceBytes(fileName, bytes);
+      if (opened.kind === 'task') {
+        activateLoadedTask(opened.task);
         setIsStartModalOpen(false);
         requestAnimationFrame(() => {
           canvasRef.current?.fitArtboard();
         });
-        showNotice(`Задание «${task.title}» открыто`);
+        showNotice(`Задание «${opened.task.title}» открыто`);
         return;
       }
-      const loaded = await openLocusFromBytes(bytes);
       setIsStartModalOpen(false);
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
-      showNotice(`Проект «${fileName || loaded.name}» открыт`);
+      const warnSuffix =
+        opened.warnings && opened.warnings.length > 0
+          ? ` (${opened.warnings[0]})`
+          : '';
+      showNotice(`Открыт файл «${opened.scene.name}»${warnSuffix}`);
     },
     [canvasRef, setIsStartModalOpen, showNotice]
   );
@@ -121,10 +123,14 @@ export function useFileHandlers({
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
-      showNotice(`Проект «${opened.scene.name}» открыт`);
+      const warnSuffix =
+        opened.warnings && opened.warnings.length > 0
+          ? ` (${opened.warnings[0]})`
+          : '';
+      showNotice(`Открыт файл «${opened.scene.name}»${warnSuffix}`);
     } catch (err) {
       showNotice(
-        err instanceof Error ? err.message : 'Не удалось открыть файл Locus'
+        err instanceof Error ? err.message : 'Не удалось открыть файл'
       );
     }
   }, [canvasRef, setIsStartModalOpen, showNotice]);
@@ -476,10 +482,10 @@ export function useFileHandlers({
           const file = await cachedLaunchFilePromise;
           if (disposed || launchFileHandled || !file) return;
           launchFileHandled = true;
-          if (/\.locus(?:-task)?$/i.test(file.name)) {
+          if (/\.(?:locus(?:-task)?|ai|fig)$/i.test(file.name)) {
             await applyOpenedWorkspaceBytes(file.name, file.bytes);
           } else if (/\.svg$/i.test(file.name)) {
-            await insertSvgFiles([{ name: file.name, bytes: file.bytes }]);
+            await applyOpenedWorkspaceBytes(file.name, file.bytes);
           } else if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
             await insertDroppedImages([{ name: file.name, bytes: file.bytes }]);
           }
@@ -497,12 +503,12 @@ export function useFileHandlers({
       (paths) => {
         if (disposed) return;
         void (async () => {
-          const locusPath = paths.find((p) => /\.locus(?:-task)?$/i.test(p));
-          if (locusPath) {
+          const workspacePath = paths.find((p) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(p));
+          if (workspacePath) {
             guardUnsaved(() => {
               void handleOpenLocusPath(
-                locusPath,
-                locusPath.split(/[\\/]/).pop() || 'project.locus'
+                workspacePath,
+                workspacePath.split(/[\\/]/).pop() || 'project.locus'
               );
             });
             return;
@@ -695,18 +701,18 @@ export function useFileHandlers({
       e.preventDefault();
       setIsFileDragHover(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
-      const locusFile = files.find((f) => /\.locus(?:-task)?$/i.test(f.name));
-      if (locusFile) {
+      const workspaceFile = files.find((f) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(f.name));
+      if (workspaceFile) {
         guardUnsaved(() => {
           void (async () => {
             try {
               await applyOpenedWorkspaceBytes(
-                locusFile.name,
-                new Uint8Array(await locusFile.arrayBuffer())
+                workspaceFile.name,
+                new Uint8Array(await workspaceFile.arrayBuffer())
               );
             } catch (err) {
               showNotice(
-                err instanceof Error ? err.message : 'Не удалось открыть файл Locus'
+                err instanceof Error ? err.message : 'Не удалось открыть файл'
               );
             }
           })();

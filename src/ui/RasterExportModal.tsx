@@ -212,7 +212,7 @@ export function RasterExportModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -228,7 +228,7 @@ export function RasterExportModal({
                 backgroundSize: '16px 16px',
                 backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
               }}
-              className="flex h-64 items-center justify-center overflow-hidden rounded border border-paper-border bg-paper-bg p-3"
+              className="flex h-64 items-center justify-center overflow-hidden rounded-lg border border-paper-border bg-paper-bg p-3"
             >
               {previewUrl ? (
                 <img
@@ -282,7 +282,7 @@ export function RasterExportModal({
                   onClick={() => {
                     if (selectedIds.length > 0) setScope('selection');
                   }}
-                  className={`flex-1 rounded border px-2 py-1 text-[11px] transition-colors disabled:opacity-45 ${
+                  className={`flex-1 rounded-lg border px-2 py-1 text-[11px] transition-colors disabled:opacity-45 ${
                     scope === 'selection'
                       ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
                       : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -382,7 +382,7 @@ export function RasterExportModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded border border-paper-border px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="h-7 rounded-lg border border-paper-border px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             Отмена
           </button>
@@ -390,7 +390,7 @@ export function RasterExportModal({
             type="button"
             disabled={isExporting}
             onClick={() => void handleConfirm()}
-            className="h-7 rounded bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="h-7 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
           >
             {isExporting ? 'Сохранение…' : `Экспортировать ${format.toUpperCase()}`}
           </button>

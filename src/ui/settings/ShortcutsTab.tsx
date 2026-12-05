@@ -100,7 +100,7 @@ export function ShortcutsTab({
             onSetRecordingAction(null);
             onSetShortcutConflict(null);
           }}
-          className="flex h-7 shrink-0 items-center gap-1 rounded border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
           <span>Сбросить клавиши</span>
@@ -108,7 +108,7 @@ export function ShortcutsTab({
       </div>
 
       {shortcutConflict && (
-        <div className="rounded border border-paper-danger/50 bg-paper-danger/10 px-3 py-1.5 text-[11px] text-paper-danger">
+        <div className="rounded-lg border border-paper-danger/50 bg-paper-danger/10 px-3 py-1.5 text-[11px] text-paper-danger">
           {shortcutConflict}
         </div>
       )}
@@ -118,7 +118,7 @@ export function ShortcutsTab({
           <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             {SHORTCUT_CATEGORY_LABELS[category]}
           </span>
-          <div className="divide-y divide-paper-border rounded border border-paper-border bg-paper-bg/50">
+          <div className="divide-y divide-paper-border rounded-lg border border-paper-border bg-paper-bg/50">
             {SHORTCUT_DEFINITIONS.filter(
               (d) => d.category === category
             ).map((def) => {
@@ -138,7 +138,7 @@ export function ShortcutsTab({
                       {def.label}
                     </span>
                     {def.note && (
-                      <span className="rounded border border-paper-border bg-paper-panel px-1.5 py-0.2 text-[10px] text-paper-muted">
+                      <span className="rounded-lg border border-paper-border bg-paper-panel px-1.5 py-0.2 text-[10px] text-paper-muted">
                         {def.note}
                       </span>
                     )}
@@ -167,7 +167,7 @@ export function ShortcutsTab({
                           prev === def.id ? null : def.id
                         );
                       }}
-                      className={`min-w-20 rounded border px-2 py-0.5 font-display text-[11px] transition-colors ${
+                      className={`min-w-20 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
                         isRecording
                           ? 'border-paper-accent bg-paper-accent text-white'
                           : def.editable === false

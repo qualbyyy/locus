@@ -45,7 +45,7 @@ export function AiTaskIndicator({ onOpen }: { onOpen: () => void }) {
         : error ?? 'Нажмите, чтобы открыть командную строку';
 
   return (
-    <div className="animate-rise fixed bottom-3 right-3 z-[70] flex w-[320px] max-w-[calc(100vw-24px)] items-start gap-2 overflow-hidden rounded border border-paper-border bg-paper-panel px-3 py-2 text-paper-ink">
+    <div className="animate-rise fixed bottom-3 right-3 z-[70] flex w-[320px] max-w-[calc(100vw-24px)] items-start gap-2 overflow-hidden rounded-lg border border-paper-border bg-paper-panel px-3 py-2 text-paper-ink">
       <button
         type="button"
         onClick={() => {
@@ -85,7 +85,7 @@ export function AiTaskIndicator({ onOpen }: { onOpen: () => void }) {
           onClick={stop}
           aria-label="Остановить ИИ"
           title="Остановить"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-paper-danger hover:bg-paper-danger/10"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-paper-danger hover:bg-paper-danger/10"
         >
           <Square className="h-3 w-3" strokeWidth={2} />
         </button>
@@ -95,7 +95,7 @@ export function AiTaskIndicator({ onOpen }: { onOpen: () => void }) {
           onClick={reset}
           aria-label="Скрыть уведомление"
           title="Скрыть"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>

@@ -69,7 +69,9 @@ function sameLayoutGrid(a: LayoutGrid | undefined, b: LayoutGrid | undefined): b
 }
 
 export function resetDocument(
-  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>>
+  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>> & {
+    screenCount?: number;
+  }
 ): Scene {
   clearAssets();
   clearProjectFonts();

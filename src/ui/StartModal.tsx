@@ -82,6 +82,7 @@ interface StartModalProps {
     background: string;
     unit?: DocumentUnit;
     print?: PrintSettings;
+    screenCount?: number;
   }) => void;
   onOpenProject: () => void;
   onRestoreDraft?: (scene: Scene) => void;
@@ -116,7 +117,11 @@ export function StartModal({
   onNotice,
 }: StartModalProps) {
   const digitalPresets = useMemo(
-    () => DOCUMENT_PRESETS.filter((p) => p.category !== 'print'),
+    () => DOCUMENT_PRESETS.filter((p) => p.category === 'digital'),
+    []
+  );
+  const uiPresets = useMemo(
+    () => DOCUMENT_PRESETS.filter((p) => p.category === 'ui'),
     []
   );
   const printPresets = useMemo(
@@ -133,6 +138,7 @@ export function StartModal({
   const [height, setHeight] = useState(digitalPresets[0]?.height ?? 1080);
   const [dpi, setDpi] = useState(digitalPresets[0]?.dpi ?? 72);
   const [background, setBackground] = useState('#ffffff');
+  const [screenCount, setScreenCount] = useState(1);
 
   const firstPrint = printPresets[0] ?? DOCUMENT_PRESETS[0];
   const [selectedPrintId, setSelectedPrintId] = useState<string>(firstPrint.id);
@@ -270,6 +276,7 @@ export function StartModal({
       height: safeHeight,
       dpi: safeDpi,
       background: /^#[0-9a-fA-F]{6}$/.test(background) ? background : '#ffffff',
+      screenCount,
     });
   };
 
@@ -305,7 +312,7 @@ export function StartModal({
       <div className="animate-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
-            <img src="/icon.svg" alt="Locus" className="h-5 w-5 rounded" />
+            <img src="/icon.svg" alt="Locus" className="h-5 w-5 rounded-lg" />
             <h2 className="text-[14px] font-semibold text-paper-ink">
               Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
             </h2>
@@ -345,7 +352,7 @@ export function StartModal({
         </div>
 
         {draft && onRestoreDraft && (
-          <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded border border-paper-accent/40 bg-paper-accent/8 px-3 py-2">
+          <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-paper-accent/40 bg-paper-accent/8 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <RotateCcw className="h-4 w-4 shrink-0 text-paper-accent" strokeWidth={1.75} />
               <div className="min-w-0">
@@ -367,7 +374,7 @@ export function StartModal({
               <button
                 type="button"
                 onClick={() => onRestoreDraft(draft.scene)}
-                className="h-7 rounded bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                className="h-7 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
               >
                 Восстановить
               </button>
@@ -377,7 +384,7 @@ export function StartModal({
                   void clearSceneDraft();
                   setDraft(null);
                 }}
-                className="h-7 rounded border border-paper-border bg-paper-panel px-2.5 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                className="h-7 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
               >
                 Удалить
               </button>
@@ -394,7 +401,42 @@ export function StartModal({
             <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 md:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-paper-muted">
-                  Экранные форматы
+                  Интерфейсы (UI)
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {uiPresets.map((preset) => {
+                    const active = selectedPresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPreset(preset)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                          active
+                            ? 'border-paper-accent bg-paper-accent/10'
+                            : 'border-ui-border-soft bg-ui-control/50 hover:bg-paper-hover'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-col">
+                          <span className="truncate text-[12px] font-medium text-paper-ink">
+                            {preset.label}
+                          </span>
+                          <span className="font-display text-[10px] tabular-nums text-paper-muted">
+                            {preset.width} × {preset.height}
+                          </span>
+                        </div>
+                        <PresetRatioPreview
+                          width={preset.width}
+                          height={preset.height}
+                          active={active}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span className="mt-1 text-[11px] font-medium uppercase tracking-wide text-paper-muted">
+                  Соцсети и экраны
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   {digitalPresets.map((preset) => {
@@ -440,7 +482,7 @@ export function StartModal({
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="h-8 rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                 </label>
 
@@ -454,7 +496,7 @@ export function StartModal({
                       setSelectedPresetId('custom');
                       setWidth(nextWidth);
                     }}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                   <button
                     type="button"
@@ -464,7 +506,7 @@ export function StartModal({
                       setHeight(width);
                     }}
                     title="Поменять ширину и высоту местами"
-                    className="flex h-8 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                    className="flex h-8 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
@@ -477,7 +519,7 @@ export function StartModal({
                       setSelectedPresetId('custom');
                       setHeight(nextHeight);
                     }}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                 </div>
 
@@ -491,7 +533,7 @@ export function StartModal({
                       setSelectedPresetId('custom');
                       setDpi(nextDpi);
                     }}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                   <label className="flex flex-col gap-1">
                     <span className="text-[11px] text-paper-muted">Фон</span>
@@ -505,10 +547,32 @@ export function StartModal({
                         type="text"
                         value={background}
                         onChange={(e) => setBackground(e.target.value)}
-                        className="h-8 min-w-0 flex-1 rounded border border-paper-border bg-paper-bg px-2 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                       />
                     </div>
                   </label>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] text-paper-muted">
+                    Количество экранов
+                  </span>
+                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-ui-control p-0.5">
+                    {[1, 2, 3, 4].map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => setScreenCount(count)}
+                        className={`h-7 rounded-lg text-[12px] font-medium tabular-nums transition-colors ${
+                          screenCount === count
+                            ? 'bg-paper-panel text-paper-ink shadow-xs'
+                            : 'text-paper-muted hover:text-paper-ink'
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -518,10 +582,11 @@ export function StartModal({
                 <button
                   type="button"
                   onClick={onOpenProject}
-                  className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+                  title="Открыть .locus, .svg, .ai, .fig или .locus-task"
+                  className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-ui-border-soft bg-ui-control px-3.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
                 >
                   <FolderOpen className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
-                  <span>Открыть .locus</span>
+                  <span>Открыть файл</span>
                 </button>
                 {onOpenTutorial && (
                   <button
@@ -529,13 +594,13 @@ export function StartModal({
                     onClick={onOpenTutorial}
                     className="text-[11px] text-paper-muted underline-offset-2 hover:text-paper-ink hover:underline"
                   >
-                    Впервые в Locus? Как это работает
+                    Как это работает
                   </button>
                 )}
               </div>
               <button
                 type="submit"
-                className="h-8 shrink-0 whitespace-nowrap rounded bg-paper-accent px-4 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+                className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-paper-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover"
               >
                 Создать документ
               </button>
@@ -601,7 +666,7 @@ export function StartModal({
                     type="text"
                     value={printName}
                     onChange={(e) => setPrintName(e.target.value)}
-                    className="h-8 rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                 </label>
 
@@ -615,7 +680,7 @@ export function StartModal({
                       setSelectedPrintId('custom');
                       setPrintWidthMm(val);
                     }}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                   <button
                     type="button"
@@ -625,7 +690,7 @@ export function StartModal({
                       setPrintHeightMm(printWidthMm);
                     }}
                     title="Поменять ширину и высоту местами"
-                    className="flex h-8 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                    className="flex h-8 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
@@ -638,7 +703,7 @@ export function StartModal({
                       setSelectedPrintId('custom');
                       setPrintHeightMm(val);
                     }}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                 </div>
 
@@ -651,7 +716,7 @@ export function StartModal({
                     step={0.5}
                     decimals={1}
                     onCommit={setBleedMm}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                   <NumberField
                     label="Охранная зона (мм)"
@@ -661,7 +726,7 @@ export function StartModal({
                     step={0.5}
                     decimals={1}
                     onCommit={setSafeMarginMm}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                 </div>
 
@@ -672,7 +737,7 @@ export function StartModal({
                     min={150}
                     max={600}
                     onCommit={setPrintDpi}
-                    className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
                   <div className="flex flex-col gap-1">
                     <span className="text-[11px] text-paper-muted">Цвет PDF</span>
@@ -697,14 +762,15 @@ export function StartModal({
               <button
                 type="button"
                 onClick={onOpenProject}
-                className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+                title="Открыть .locus, .svg, .ai, .fig или .locus-task"
+                className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-ui-border-soft bg-ui-control px-3.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
               >
                 <FolderOpen className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
-                <span>Открыть макет…</span>
+                <span>Открыть файл</span>
               </button>
               <button
                 type="submit"
-                className="h-8 shrink-0 whitespace-nowrap rounded bg-paper-accent px-4 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+                className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-paper-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover"
               >
                 Создать печатный макет
               </button>

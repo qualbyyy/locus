@@ -92,7 +92,7 @@ export function AiTab({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded border border-paper-border bg-paper-bg/70 px-3 py-2 text-[11px] text-paper-muted">
+      <div className="rounded-lg border border-paper-border bg-paper-bg/70 px-3 py-2 text-[11px] text-paper-muted">
         Параметры сохраняются в <span className="font-display text-paper-ink">settings.json</span> и не попадают в файл проекта. Панель команд открывается по{' '}
         <span className="font-display text-paper-ink">Ctrl+K</span>.
       </div>
@@ -156,12 +156,12 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ geminiApiKey: e.target.value });
                 }}
-                className="h-8 flex-1 rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
               />
               <button
                 type="button"
                 onClick={() => setShowGeminiKey((v) => !v)}
-                className="flex h-8 w-8 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
               >
                 {showGeminiKey ? (
                   <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -202,12 +202,12 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ anthropicApiKey: e.target.value });
                 }}
-                className="h-8 flex-1 rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
               />
               <button
                 type="button"
                 onClick={() => setShowAnthropicKey((v) => !v)}
-                className="flex h-8 w-8 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
               >
                 {showAnthropicKey ? (
                   <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -246,7 +246,7 @@ export function AiTab({
                 setModelsFetchError(null);
                 updateAi({ ollamaBaseUrl: e.target.value });
               }}
-              className="h-8 rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+              className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
             />
           </label>
 
@@ -297,7 +297,7 @@ export function AiTab({
                           openaiModel: preset.defaultModel,
                         });
                       }}
-                      className={`h-7 rounded border px-2.5 text-[11px] transition-colors ${
+                      className={`h-7 rounded-lg border px-2.5 text-[11px] transition-colors ${
                         active
                           ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
                           : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -321,7 +321,7 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ openaiBaseUrl: e.target.value });
                 }}
-                className="h-8 rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
               />
             </label>
 
@@ -338,12 +338,12 @@ export function AiTab({
                     setModelsFetchError(null);
                     updateAi({ openaiApiKey: e.target.value });
                   }}
-                  className="h-8 flex-1 rounded border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                  className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                 />
                 <button
                   type="button"
                   onClick={() => setShowOpenaiKey((v) => !v)}
-                  className="flex h-8 w-8 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
                 >
                   {showOpenaiKey ? (
                     <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />

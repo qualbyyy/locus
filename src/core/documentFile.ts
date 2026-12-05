@@ -1,10 +1,14 @@
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
+import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
 import type { LocusTask } from '../education/taskTypes';
+import { importAiBytes } from '../export/importAi';
+import { importFigBytes } from '../export/importFig';
+import { parseSvgToLayers } from '../export/importSvg';
 import { openLocusFromBytes, buildLocusArchive } from '../export/projectFile';
 import { extractSelectionScene } from '../export/selectionScene';
 import { sceneToSvg } from '../export/toSvg';
@@ -36,25 +40,81 @@ export function exportFileName(sceneName: string, kind: ExportKind): string {
   return `${documentFileBaseName(sceneName)}.${kind}`;
 }
 
-/** Диалог «Открыть» → `.locus` или `.locus-task`. */
-export async function openWorkspaceFileDialog(): Promise<
-  { kind: 'scene'; scene: Scene } | { kind: 'task'; task: LocusTask } | null
-> {
+export type OpenedWorkspaceFile =
+  | { kind: 'scene'; scene: Scene; warnings?: string[] }
+  | { kind: 'task'; task: LocusTask };
+
+function commitImportedScene(scene: Scene): Scene {
+  const loaded = loadScene(scene);
+  useEditorStore.setState({
+    editingGroupId: null,
+    activeArtboardId: getSceneArtboards(loaded)[0].id,
+  });
+  return loaded;
+}
+
+/** Единое открытие `.locus`, `.locus-task`, `.svg`, `.ai` и `.fig` из байтов. */
+export async function openWorkspaceBytes(
+  fileName: string,
+  bytes: Uint8Array
+): Promise<OpenedWorkspaceFile> {
+  if (/\.locus-task$/i.test(fileName)) {
+    const task = await parseLocusTaskBytes(bytes);
+    return { kind: 'task', task };
+  }
+  if (/\.svg$/i.test(fileName)) {
+    const svgText = new TextDecoder('utf-8').decode(bytes);
+    const parsed = await parseSvgToLayers(svgText, {
+      fileName,
+      fitToArtboard: false,
+      centerInArtboard: false,
+    });
+    const width = Math.max(64, Math.min(16000, Math.round(parsed.sourceWidth || 1080)));
+    const height = Math.max(64, Math.min(16000, Math.round(parsed.sourceHeight || 1080)));
+    const baseName = fileName.replace(/\.[^.]+$/, '').trim() || 'Импорт SVG';
+    const loaded = commitImportedScene({
+      version: 1,
+      name: baseName,
+      width,
+      height,
+      dpi: 72,
+      background: '#ffffff',
+      layers: parsed.layers,
+    });
+    return { kind: 'scene', scene: loaded, warnings: parsed.warnings };
+  }
+  if (/\.ai$/i.test(fileName)) {
+    const result = await importAiBytes(bytes, fileName);
+    const loaded = commitImportedScene(result.scene);
+    return { kind: 'scene', scene: loaded, warnings: result.warnings };
+  }
+  if (/\.fig$/i.test(fileName)) {
+    const result = await importFigBytes(bytes, fileName);
+    const loaded = commitImportedScene(result.scene);
+    return { kind: 'scene', scene: loaded, warnings: result.warnings };
+  }
+  const scene = await openLocusFromBytes(bytes);
+  return { kind: 'scene', scene };
+}
+
+/** Единый диалог «Открыть» → `.locus`, `.svg`, `.ai`, `.fig`, `.locus-task`. */
+export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | null> {
   const file = await pickOpenFile({
-    title: 'Открыть проект или задание Locus',
+    title: 'Открыть файл (Locus, SVG, AI, Figma)',
     filters: [
-      { name: 'Locus (макеты и задания)', extensions: ['locus', 'locus-task'] },
+      {
+        name: 'Все поддерживаемые (Locus, SVG, AI, Figma)',
+        extensions: ['locus', 'locus-task', 'svg', 'ai', 'fig'],
+      },
       { name: 'Locus Project', extensions: ['locus'] },
+      { name: 'SVG Vector', extensions: ['svg'] },
+      { name: 'Adobe Illustrator', extensions: ['ai'] },
+      { name: 'Figma Design', extensions: ['fig'] },
       { name: 'Locus Task', extensions: ['locus-task'] },
     ],
   });
   if (!file) return null;
-  if (/\.locus-task$/i.test(file.name)) {
-    const task = await parseLocusTaskBytes(file.bytes);
-    return { kind: 'task', task };
-  }
-  const scene = await openLocusFromBytes(file.bytes);
-  return { kind: 'scene', scene };
+  return openWorkspaceBytes(file.name, file.bytes);
 }
 
 /** Диалог «Открыть» → `.locus`. Возвращает `Scene | null`. */

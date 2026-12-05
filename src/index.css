@@ -348,12 +348,21 @@ html[data-motion="off"] *::after {
     line-height: 1.4;
     overflow: hidden;
     touch-action: pan-x pan-y;
+    -webkit-user-select: none;
     user-select: none;
     -webkit-font-smoothing: antialiased;
   }
 
+  #root * {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
   input,
-  textarea {
+  textarea,
+  [contenteditable="true"],
+  [contenteditable=""] {
+    -webkit-user-select: text;
     user-select: text;
   }
 

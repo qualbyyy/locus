@@ -28,7 +28,7 @@ export interface MenuBarState {
   snapToGuides: boolean;
   hasGuides: boolean;
   outlineMode: boolean;
-  workspaceLayout?: 'dock' | 'island';
+  workspaceLayout?: 'dock' | 'island' | 'free';
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -259,7 +259,7 @@ export function MenuBar({
         label: 'Файл',
         items: [
           { label: 'Новый…', shortcut: 'Ctrl+N', onClick: actions.onNewDocument },
-          { label: 'Открыть…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
+          { label: 'Открыть (.locus, .svg, .ai, .fig)…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
           { type: 'sep' },
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
           { label: 'Импорт изображения…', onClick: actions.onImportImage },
@@ -570,7 +570,7 @@ export function MenuBar({
               : 'text-paper-ink hover:bg-ui-control'
           }`}
         >
-          <img src="/icon.svg" alt="Locus" className="h-4.5 w-4.5 rounded" />
+          <img src="/icon.svg" alt="Locus" className="h-4.5 w-4.5 rounded-lg" />
           <span className="hidden font-brand font-bold tracking-tight sm:inline">Locus</span>
           <ChevronRight
             className={`h-3 w-3 text-paper-muted transition-transform ${compactOpen ? 'rotate-90' : ''}`}
@@ -634,7 +634,7 @@ export function MenuBar({
                   setOpenMenuId(menu.id);
                 }
               }}
-              className={`h-7 whitespace-nowrap rounded px-2 text-[12px] transition-colors ${
+              className={`h-7 whitespace-nowrap rounded-lg px-2 text-[12px] transition-colors ${
                 isOpen
                   ? 'bg-paper-hover font-medium text-paper-ink'
                   : 'text-paper-ink hover:bg-paper-hover'

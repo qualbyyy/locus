@@ -115,14 +115,14 @@ export function PrintExportModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         <div className="flex flex-col gap-3 p-4">
-          <div className="rounded border border-paper-border bg-paper-bg px-3 py-2 text-[11px] text-paper-muted">
+          <div className="rounded-lg border border-paper-border bg-paper-bg px-3 py-2 text-[11px] text-paper-muted">
             Обрезной формат: <span className="font-medium text-paper-ink">{trimWmm.toFixed(1)} × {trimHmm.toFixed(1)} мм</span>
             {bleedMm > 0 && (
               <> · с вылетами {bleedMm} мм: <span className="font-medium text-paper-ink">{pageWmm.toFixed(1)} × {pageHmm.toFixed(1)} мм</span></>
@@ -165,7 +165,7 @@ export function PrintExportModal({
             </span>
           </div>
 
-          <div className="flex flex-col gap-2 rounded border border-paper-border bg-paper-bg/60 p-3">
+          <div className="flex flex-col gap-2 rounded-lg border border-paper-border bg-paper-bg/60 p-3">
             <div className="flex flex-col gap-0.5">
               <Checkbox
                 checked={includeBleed}
@@ -204,7 +204,7 @@ export function PrintExportModal({
           </div>
 
           {showRgbNotice && (
-            <div className="flex items-start gap-2 rounded border border-paper-accent/40 bg-paper-accent/10 px-3 py-2 text-[11px] text-paper-ink">
+            <div className="flex items-start gap-2 rounded-lg border border-paper-accent/40 bg-paper-accent/10 px-3 py-2 text-[11px] text-paper-ink">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
               <span>
                 В макете есть {inspection.hasRasterImages ? 'растровые изображения' : ''}
@@ -219,7 +219,7 @@ export function PrintExportModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="h-7 rounded-lg border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             Отмена
           </button>
@@ -227,7 +227,7 @@ export function PrintExportModal({
             type="button"
             disabled={isExporting}
             onClick={() => void handleConfirm()}
-            className="flex h-7 items-center gap-1.5 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="flex h-7 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>{isExporting ? 'Сборка PDF…' : 'Сохранить печатный PDF…'}</span>

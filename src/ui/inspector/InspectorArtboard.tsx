@@ -67,7 +67,7 @@ function ArtboardPresetSelect({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-7 w-full items-center justify-between gap-2 rounded border border-paper-border bg-paper-bg px-2 text-left text-[12px] text-paper-ink hover:bg-paper-hover focus:border-paper-accent focus:outline-none"
+        className="flex h-7 w-full items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg px-2 text-left text-[12px] text-paper-ink hover:bg-paper-hover focus:border-paper-accent focus:outline-none"
       >
         <span className="truncate">
           {activePreset ? activePreset.label : 'Свой размер'}
@@ -79,7 +79,7 @@ function ArtboardPresetSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-paper-border bg-paper-panel py-1">
           {DOCUMENT_PRESETS.map((preset) => {
             const active = activePreset?.id === preset.id;
             return (
@@ -183,7 +183,7 @@ function ArtboardNameField({
           e.currentTarget.blur();
         }
       }}
-      className="h-7 w-full rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+      className="h-7 w-full rounded-lg border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
     />
   );
 }
@@ -279,7 +279,7 @@ export function InspectorArtboard({
           <button
             type="button"
             onClick={onAddArtboard}
-            className="flex items-center gap-1 rounded border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+            className="flex items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
           >
             <Plus className="h-3 w-3 text-paper-accent" strokeWidth={1.75} />
             <span>Добавить</span>
@@ -293,7 +293,7 @@ export function InspectorArtboard({
                 <div
                   key={ab.id}
                   onClick={() => onSelectArtboard(ab.id)}
-                  className={`group flex h-7 cursor-pointer items-center justify-between gap-1 rounded border px-2 text-[11px] ${
+                  className={`group flex h-7 cursor-pointer items-center justify-between gap-1 rounded-lg border px-2 text-[11px] ${
                     isActive
                       ? 'border-paper-accent bg-paper-accent/10 text-paper-ink font-medium'
                       : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
@@ -310,7 +310,7 @@ export function InspectorArtboard({
                       onDuplicateArtboard(ab.id);
                     }}
                     title="Дублировать артборд"
-                    className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-panel hover:text-paper-ink group-hover:flex"
+                    className="hidden h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-panel hover:text-paper-ink group-hover:flex"
                   >
                     <Copy className="h-3 w-3" strokeWidth={1.75} />
                   </button>
@@ -321,7 +321,7 @@ export function InspectorArtboard({
                       onDeleteArtboard(ab.id);
                     }}
                     title="Удалить артборд"
-                    className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-panel hover:text-paper-danger group-hover:flex"
+                    className="hidden h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-panel hover:text-paper-danger group-hover:flex"
                   >
                     <Trash2 className="h-3 w-3" strokeWidth={1.75} />
                   </button>
@@ -402,7 +402,7 @@ export function InspectorArtboard({
             })
           }
           title="Поменять ширину и высоту местами"
-          className="flex h-7 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
         >
           <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
@@ -472,7 +472,7 @@ export function InspectorArtboard({
                 key={mm}
                 type="button"
                 onClick={() => updatePrint({ bleedMm: mm })}
-                className={`flex-1 rounded border py-0.5 text-[10px] transition-colors ${
+                className={`flex-1 rounded-lg border py-0.5 text-[10px] transition-colors ${
                   Math.abs(currentPrint.bleedMm - mm) < 0.05
                     ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
                     : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -537,7 +537,7 @@ export function InspectorArtboard({
               key={preset.cols}
               type="button"
               onClick={() => applyGridPreset(preset.cols)}
-              className={`rounded border px-1 py-1 text-[10px] transition-colors ${
+              className={`rounded-lg border px-1 py-1 text-[10px] transition-colors ${
                 currentGrid.enabled && currentGrid.columns === preset.cols
                   ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
                   : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -591,7 +591,7 @@ export function InspectorArtboard({
         <button
           type="button"
           onClick={onImportBackgroundImage}
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
         >
           <ImagePlus className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Фон из изображения</span>
@@ -609,7 +609,7 @@ export function InspectorArtboard({
                 key={kind}
                 type="button"
                 onClick={() => onExportArtboard(kind, activeArtboard.id)}
-                className="h-7 rounded border border-paper-border bg-paper-bg font-display text-[11px] uppercase text-paper-ink hover:bg-paper-hover"
+                className="h-7 rounded-lg border border-paper-border bg-paper-bg font-display text-[11px] uppercase text-paper-ink hover:bg-paper-hover"
               >
                 {kind}
               </button>

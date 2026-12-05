@@ -42,7 +42,7 @@ export interface UseMenuModelOptions {
   snapEnabled: boolean;
   snapToGuides: boolean;
   outlineMode: boolean;
-  workspaceLayout?: 'dock' | 'island';
+  workspaceLayout?: 'dock' | 'island' | 'free';
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;

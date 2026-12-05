@@ -51,7 +51,7 @@ export function TechTab({
         <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
           Быстрые действия
         </div>
-        <div className="grid grid-cols-2 gap-3 rounded border border-paper-border bg-paper-bg/60 p-3">
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-paper-border bg-paper-bg/60 p-3">
           <NumberField
             label="Лимит истории Undo"
             value={settings.undoLimit}
@@ -154,7 +154,7 @@ export function TechTab({
         <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
           Черновик и восстановление
         </div>
-        <div className="flex items-center justify-between gap-2 rounded border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
           <div className="text-[11px] text-paper-muted">
             {draftState
               ? `Черновик: ${draftState.scene.name} (${new Date(
@@ -173,7 +173,7 @@ export function TechTab({
                 onRestoreDraft(draftState.scene);
               }
             }}
-            className="h-7 shrink-0 rounded border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-40 transition-colors"
+            className="h-7 shrink-0 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-40 transition-colors"
           >
             Восстановить
           </button>
@@ -189,7 +189,7 @@ export function TechTab({
             <button
               type="button"
               onClick={() => setConfirmReset(false)}
-              className="h-7 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover transition-colors"
+              className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover transition-colors"
             >
               Отмена
             </button>
@@ -199,7 +199,7 @@ export function TechTab({
                 resetSettings();
                 setConfirmReset(false);
               }}
-              className="h-7 rounded bg-paper-danger px-2.5 text-[11px] font-medium text-white hover:bg-paper-danger/90 transition-colors"
+              className="h-7 rounded-lg bg-paper-danger px-2.5 text-[11px] font-medium text-white hover:bg-paper-danger/90 transition-colors"
             >
               Подтвердить сброс
             </button>
@@ -208,7 +208,7 @@ export function TechTab({
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-danger hover:bg-paper-hover transition-colors"
+            className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-danger hover:bg-paper-hover transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Сбросить настройки</span>

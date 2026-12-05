@@ -115,7 +115,7 @@ export function PreflightModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -134,12 +134,12 @@ export function PreflightModal({
           </div>
           <div className="flex items-center gap-2 text-[11px] text-paper-muted">
             {errorCount > 0 && (
-              <span className="rounded bg-paper-danger/15 px-1.5 py-0.5 font-medium text-paper-danger">
+              <span className="rounded-lg bg-paper-danger/15 px-1.5 py-0.5 font-medium text-paper-danger">
                 Ошибок: {errorCount}
               </span>
             )}
             {warningCount > 0 && (
-              <span className="rounded bg-paper-accent/15 px-1.5 py-0.5 font-medium text-paper-accent">
+              <span className="rounded-lg bg-paper-accent/15 px-1.5 py-0.5 font-medium text-paper-accent">
                 Предупреждений: {warningCount}
               </span>
             )}
@@ -148,7 +148,7 @@ export function PreflightModal({
 
         <div className="flex-1 overflow-y-auto p-4">
           {report.issues.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded border border-paper-border bg-paper-bg/50 px-6 py-10 text-center">
+            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-paper-border bg-paper-bg/50 px-6 py-10 text-center">
               <CheckCircle2 className="h-8 w-8 text-emerald-600" strokeWidth={1.75} />
               <div className="text-[13px] font-medium text-paper-ink">
                 Макет готов к экспорту и печати
@@ -168,7 +168,7 @@ export function PreflightModal({
                     onClick={() => {
                       if (layerId) onFocusLayer(layerId);
                     }}
-                    className={`flex flex-col gap-1 rounded border p-3 transition-colors ${
+                    className={`flex flex-col gap-1 rounded-lg border p-3 transition-colors ${
                       layerId ? 'cursor-pointer hover:bg-paper-hover/60' : ''
                     } ${
                       isError
@@ -183,7 +183,7 @@ export function PreflightModal({
                         ) : (
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
                         )}
-                        <span className="rounded border border-paper-border bg-paper-panel px-1.5 py-0.5 text-[10px] font-medium text-paper-muted">
+                        <span className="rounded-lg border border-paper-border bg-paper-panel px-1.5 py-0.5 text-[10px] font-medium text-paper-muted">
                           {CATEGORY_LABELS[issue.category]}
                         </span>
                         <span className="text-[12px] font-medium text-paper-ink">
@@ -198,7 +198,7 @@ export function PreflightModal({
                             e.stopPropagation();
                             onFixPureBlack(layerId);
                           }}
-                          className="shrink-0 rounded border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-paper-accent hover:text-white"
+                          className="shrink-0 rounded-lg border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-paper-accent hover:text-white"
                         >
                           Сделать 100% Black
                         </button>
@@ -225,7 +225,7 @@ export function PreflightModal({
                 type="button"
                 disabled={isOutlining}
                 onClick={() => void handleOutlineAll()}
-                className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+                className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
               >
                 <Type className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                 <span>
@@ -238,7 +238,7 @@ export function PreflightModal({
             <button
               type="button"
               onClick={() => setRefreshTick((n) => n + 1)}
-              className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
             >
               <RefreshCw className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
               <span>Проверить снова</span>
@@ -252,7 +252,7 @@ export function PreflightModal({
                 onClose();
                 onOpenPrintExport();
               }}
-              className="flex h-7 items-center gap-1.5 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90"
+              className="flex h-7 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90"
             >
               <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Печатный PDF…</span>
@@ -260,7 +260,7 @@ export function PreflightModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-7 rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+              className="h-7 rounded-lg border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
             >
               Закрыть
             </button>

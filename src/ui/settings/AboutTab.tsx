@@ -132,7 +132,7 @@ export function AboutTab() {
           <button
             type="button"
             onClick={() => void handleCopyDiagnostics()}
-            className="h-7 rounded border border-paper-border bg-paper-panel px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="h-7 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             Скопировать сведения о системе
           </button>

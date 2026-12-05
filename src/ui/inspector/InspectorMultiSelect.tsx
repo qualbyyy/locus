@@ -179,7 +179,7 @@ export function InspectorMultiSelect({
         <button
           type="button"
           onClick={() => onGroupLayers(selectedIds)}
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
         >
           <Group className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Сгруппировать (Ctrl+G)</span>
@@ -188,7 +188,7 @@ export function InspectorMultiSelect({
           <button
             type="button"
             onClick={() => onUngroupLayers(selectedIds)}
-            className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             <Ungroup className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
             <span>Разгруппировать (Ctrl+Shift+G)</span>
@@ -205,7 +205,7 @@ export function InspectorMultiSelect({
             <button
               type="button"
               onClick={() => onAttachTextToPath(pairText.id, pairPath.id)}
-              className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
+              className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
             >
               <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
               <span>Пустить текст по контуру</span>
@@ -214,7 +214,7 @@ export function InspectorMultiSelect({
           <button
             type="button"
             onClick={() => onConvertToOutlines(selectedIds)}
-            className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
             <span>Текст в кривые (Ctrl+Shift+O)</span>

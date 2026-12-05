@@ -11,8 +11,7 @@ import {
   GraduationCap,
   Group,
   LayoutGrid,
-  LayoutPanelLeft,
-  Maximize2,
+  LayoutList,
   MinusSquare,
   PanelLeft,
   Redo2,
@@ -90,6 +89,7 @@ interface TopBarProps {
   onFocusArtboard?: () => void;
   onGroup?: () => void;
   onUngroup?: () => void;
+  onToggleAutoLayout?: () => void;
   onCreateClipMask?: () => void;
   onConvertToOutlines?: () => void;
   onBooleanOp?: (op: BooleanOp) => void;
@@ -104,6 +104,66 @@ const CAPSULE_CLS =
 
 const ICON_BTN_CLS =
   'flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
+
+function WorkspaceLayoutIcon({
+  layout,
+  className = 'h-3.5 w-3.5',
+}: {
+  layout: WorkspaceLayout;
+  className?: string;
+}) {
+  if (layout === 'island') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        <rect x="1.5" y="2.5" width="3.5" height="11" rx="1.2" />
+        <rect x="11" y="2.5" width="3.5" height="11" rx="1.2" />
+        <rect x="6.5" y="10.5" width="3" height="2.8" rx="0.9" />
+      </svg>
+    );
+  }
+  if (layout === 'free') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        <rect x="1.75" y="2" width="6" height="7" rx="1.5" />
+        <rect x="8.25" y="6.5" width="6" height="7.5" rx="1.5" />
+        <path d="M11.25 2v3M9.75 3.5h3" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="1.5" y="2" width="13" height="12" rx="2" />
+      <path d="M5.25 2v12M10.75 2v12" />
+    </svg>
+  );
+}
 
 export function TopBar({
   documentName,
@@ -149,6 +209,7 @@ export function TopBar({
   onFocusArtboard,
   onGroup,
   onUngroup,
+  onToggleAutoLayout,
   onCreateClipMask,
   onConvertToOutlines,
   onBooleanOp,
@@ -205,12 +266,13 @@ export function TopBar({
     setIsEditingName(false);
   };
 
-  const isIsland = workspaceLayout === 'island';
+  const isFloatingChrome = workspaceLayout === 'island' || workspaceLayout === 'free';
+  const isFreeLayout = workspaceLayout === 'free';
 
   return (
     <header
       className={
-        isIsland
+        isFloatingChrome
           ? 'pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-2.5'
           : 'flex h-11 shrink-0 items-center justify-between gap-2 bg-ui-shell px-1.5 pt-1.5'
       }
@@ -305,6 +367,17 @@ export function TopBar({
                 className={ICON_BTN_CLS}
               >
                 <Ungroup className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            )}
+            {onToggleAutoLayout && (
+              <button
+                type="button"
+                onClick={onToggleAutoLayout}
+                title="Автолэйаут (Shift+A)"
+                className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+              >
+                <LayoutList className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+                <span className="hidden xl:inline">Автолэйаут</span>
               </button>
             )}
             {selectedCount >= 2 && onCreateClipMask && (
@@ -506,7 +579,7 @@ export function TopBar({
             <span className="hidden whitespace-nowrap text-paper-muted lg:inline">
               ИИ…
             </span>
-            <kbd className="rounded bg-paper-panel px-1 py-0.2 font-display text-[10px] text-paper-muted">
+            <kbd className="rounded-lg bg-paper-panel px-1 py-0.2 font-display text-[10px] text-paper-muted">
               Ctrl+K
             </kbd>
           </button>
@@ -532,17 +605,13 @@ export function TopBar({
               title="Расстановка интерфейса и панелей"
               aria-haspopup="true"
               aria-expanded={layoutMenuOpen}
-              className={`${ICON_BTN_CLS} ${layoutMenuOpen || isIsland ? 'text-paper-accent' : ''}`}
+              className={`${ICON_BTN_CLS} ${layoutMenuOpen || isFloatingChrome ? 'text-paper-accent' : ''}`}
             >
-              {isIsland ? (
-                <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <LayoutPanelLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
+              <WorkspaceLayoutIcon layout={workspaceLayout} className="h-3.5 w-3.5" />
             </button>
 
             {layoutMenuOpen && (
-              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
@@ -556,7 +625,7 @@ export function TopBar({
                         setLayoutMenuOpen(false);
                       }}
                       title="Сбросить расстановку по умолчанию"
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+                      className="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] text-paper-muted hover:bg-ui-control hover:text-paper-ink"
                     >
                       <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                       <span>Сброс</span>
@@ -569,10 +638,11 @@ export function TopBar({
                     <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
                       Режим
                     </div>
-                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-ui-control p-0.5">
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
                       {([
                         { id: 'dock' as const, label: 'Dock' },
                         { id: 'island' as const, label: 'Island' },
+                        { id: 'free' as const, label: 'Свободный' },
                       ]).map((opt) => (
                         <button
                           key={opt.id}
@@ -582,74 +652,83 @@ export function TopBar({
                               ? onChangeWorkspaceLayout(opt.id)
                               : opt.id !== workspaceLayout && onToggleWorkspaceLayout?.()
                           }
-                          className={`rounded-md py-1 font-medium transition-colors ${
+                          className={`flex items-center justify-center gap-1 rounded-lg py-1 font-medium transition-colors ${
                             workspaceLayout === opt.id
                               ? 'bg-paper-panel text-paper-ink shadow-xs'
                               : 'text-paper-muted hover:text-paper-ink'
                           }`}
                         >
-                          {opt.label}
+                          <WorkspaceLayoutIcon layout={opt.id} className="h-3 w-3 shrink-0" />
+                          <span>{opt.label}</span>
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  {onChangePanelArrangement && (
-                    <div>
-                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                        Панели
-                      </div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {([
-                          { id: 'standard' as const, label: 'Классика' },
-                          { id: 'swapped' as const, label: 'Зеркало' },
-                          { id: 'right-stack' as const, label: 'Обе справа' },
-                          { id: 'left-stack' as const, label: 'Обе слева' },
-                        ]).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => onChangePanelArrangement(opt.id)}
-                            className={`rounded-lg border px-2 py-1 text-left transition-colors ${
-                              panelArrangement === opt.id
-                                ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                                : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
+                  {isFreeLayout ? (
+                    <div className="rounded-lg border border-ui-border-soft bg-ui-control/50 px-2.5 py-2 text-[11px] leading-snug text-paper-muted">
+                      Свободный режим: тяните любую панель за капсулу в любую точку экрана, а край — для изменения размера.
                     </div>
-                  )}
+                  ) : (
+                    <>
+                      {onChangePanelArrangement && (
+                        <div>
+                          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                            Панели
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {([
+                              { id: 'standard' as const, label: 'Классика' },
+                              { id: 'swapped' as const, label: 'Зеркало' },
+                              { id: 'right-stack' as const, label: 'Обе справа' },
+                              { id: 'left-stack' as const, label: 'Обе слева' },
+                            ]).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onChangePanelArrangement(opt.id)}
+                                className={`rounded-lg border px-2 py-1 text-left transition-colors ${
+                                  panelArrangement === opt.id
+                                    ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
+                                    : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
-                  {onChangeToolbarPosition && (
-                    <div>
-                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                        Инструменты
-                      </div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {([
-                          { id: 'left' as const, label: 'Слева' },
-                          { id: 'right' as const, label: 'Справа' },
-                          { id: 'bottom' as const, label: 'Снизу' },
-                          { id: 'floating' as const, label: 'Плавающая' },
-                        ]).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => onChangeToolbarPosition(opt.id)}
-                            className={`rounded-lg border px-2 py-1 text-left transition-colors ${
-                              toolbarPosition === opt.id
-                                ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                                : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                      {onChangeToolbarPosition && (
+                        <div>
+                          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                            Инструменты
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {([
+                              { id: 'left' as const, label: 'Слева' },
+                              { id: 'right' as const, label: 'Справа' },
+                              { id: 'bottom' as const, label: 'Снизу' },
+                              { id: 'floating' as const, label: 'Плавающая' },
+                            ]).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onChangeToolbarPosition(opt.id)}
+                                className={`rounded-lg border px-2 py-1 text-left transition-colors ${
+                                  toolbarPosition === opt.id
+                                    ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
+                                    : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
 
                   {onChangeUiScale && (

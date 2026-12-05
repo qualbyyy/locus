@@ -100,7 +100,7 @@ function EffectCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded border border-paper-border bg-paper-bg">
+    <div className="rounded-lg border border-paper-border bg-paper-bg">
       <div className="flex items-center justify-between gap-1 px-2 py-1">
         <button
           type="button"
@@ -124,7 +124,7 @@ function EffectCard({
           onClick={onRemove}
           title="Удалить эффект"
           aria-label={`Удалить ${title}`}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-paper-muted hover:text-paper-danger"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:text-paper-danger"
         >
           <X className="h-3 w-3" strokeWidth={1.75} />
         </button>
@@ -369,13 +369,13 @@ export function InspectorEffects({
               type="button"
               disabled={!hasAvailableItems}
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="flex h-5 items-center gap-0.5 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+              className="flex h-5 items-center gap-0.5 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
             >
               <Plus className="h-3 w-3 text-paper-accent" strokeWidth={1.75} />
               <span>Добавить</span>
             </button>
             {menuOpen && hasAvailableItems && (
-              <div className="absolute right-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
+              <div className="absolute right-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-paper-border bg-paper-panel py-1">
                 {availableCategories.map((category, idx) => (
                   <div
                     key={category.title}
@@ -550,7 +550,7 @@ export function InspectorEffects({
           <button
             type="button"
             onClick={() => onExpandAppearance(layerIds)}
-            className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             <Sparkles className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
             <span>Разобрать оформление</span>

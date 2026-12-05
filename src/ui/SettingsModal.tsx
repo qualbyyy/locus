@@ -168,7 +168,7 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             title="Закрыть (Esc)"
-            className="flex h-7 w-7 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -263,7 +263,7 @@ export function SettingsModal({
               onClick={onOpenTutorial}
               disabled={!onOpenTutorial}
               title="Открыть обучение (F1)"
-              className="h-7 rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60"
+              className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60"
             >
               Обучение
             </button>
@@ -275,7 +275,7 @@ export function SettingsModal({
             type="button"
             onClick={handleApplyAndClose}
             title="Применить настройки и закрыть (Enter)"
-            className="h-7 shrink-0 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 shrink-0 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
           >
             Применить
           </button>

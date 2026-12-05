@@ -408,7 +408,7 @@ export interface DocumentPreset {
   dpi: number;
   unit?: DocumentUnit;
   print?: PrintSettings;
-  category?: 'digital' | 'print';
+  category?: 'digital' | 'ui' | 'print';
 }
 
 export interface AssetEntry {
@@ -475,6 +475,38 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     category: 'digital',
   },
   {
+    id: 'iphone_16',
+    label: 'iPhone 16',
+    width: 393,
+    height: 852,
+    dpi: 72,
+    category: 'ui',
+  },
+  {
+    id: 'android_compact',
+    label: 'Android',
+    width: 360,
+    height: 800,
+    dpi: 72,
+    category: 'ui',
+  },
+  {
+    id: 'ipad_air',
+    label: 'iPad / Планшет',
+    width: 834,
+    height: 1194,
+    dpi: 72,
+    category: 'ui',
+  },
+  {
+    id: 'web_desktop',
+    label: 'Web Desktop',
+    width: 1440,
+    height: 900,
+    dpi: 72,
+    category: 'ui',
+  },
+  {
     id: 'a4',
     label: 'A4 Print (300 DPI)',
     width: 2480,
@@ -526,18 +558,42 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
   },
 ];
 
+export const UI_SCREEN_PRESETS: DocumentPreset[] = DOCUMENT_PRESETS.filter(
+  (p) => p.category === 'ui'
+);
+
 export function createDefaultScene(
-  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>>
+  init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>> & {
+    screenCount?: number;
+  }
 ): Scene {
+  const width = init?.width ?? 1080;
+  const height = init?.height ?? 1080;
+  const background = init?.background ?? '#ffffff';
+  const count = Math.max(1, Math.min(8, Math.round(init?.screenCount ?? 1)));
+  const artboards: Artboard[] | undefined =
+    count > 1
+      ? Array.from({ length: count }, (_, idx) => ({
+          id: idx === 0 ? 'artboard_1' : `artboard_${idx + 1}`,
+          name: `Экран ${idx + 1}`,
+          x: idx * (width + 80),
+          y: 0,
+          width,
+          height,
+          background,
+        }))
+      : undefined;
+
   return {
     version: 1,
     name: init?.name?.trim() || 'Без названия',
-    width: init?.width ?? 1080,
-    height: init?.height ?? 1080,
+    width,
+    height,
     dpi: init?.dpi ?? 72,
-    background: init?.background ?? '#ffffff',
+    background,
     ...(init?.unit !== undefined ? { unit: init.unit } : {}),
     ...(init?.print !== undefined ? { print: { ...init.print } } : {}),
+    ...(artboards ? { artboards } : {}),
     layers: [],
   };
 }

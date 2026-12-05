@@ -67,7 +67,7 @@ export function UnsavedChangesModal({
             type="button"
             disabled={isSaving}
             onClick={onCancel}
-            className="rounded border border-paper-border px-3 py-1.5 text-[12px] text-paper-muted transition-colors hover:bg-paper-hover hover:text-paper-ink disabled:opacity-50"
+            className="rounded-lg border border-paper-border px-3 py-1.5 text-[12px] text-paper-muted transition-colors hover:bg-paper-hover hover:text-paper-ink disabled:opacity-50"
           >
             Отменить
           </button>
@@ -75,7 +75,7 @@ export function UnsavedChangesModal({
             type="button"
             disabled={isSaving}
             onClick={onDiscard}
-            className="rounded border border-paper-border px-3 py-1.5 text-[12px] text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-50"
+            className="rounded-lg border border-paper-border px-3 py-1.5 text-[12px] text-paper-ink transition-colors hover:bg-paper-hover disabled:opacity-50"
           >
             Не сохранять
           </button>
@@ -84,7 +84,7 @@ export function UnsavedChangesModal({
             type="button"
             disabled={isSaving}
             onClick={onSave}
-            className="rounded bg-paper-accent px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover disabled:opacity-60"
+            className="rounded-lg bg-paper-accent px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover disabled:opacity-60"
           >
             {isSaving ? 'Сохранение…' : 'Сохранить'}
           </button>

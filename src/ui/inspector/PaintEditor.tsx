@@ -160,7 +160,7 @@ export function GlobalSwatchesSection({
             }
           }}
           title="Сохранить текущий цвет как глобальный свотч"
-          className="flex items-center gap-0.5 rounded border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10px] text-paper-ink hover:bg-paper-hover"
+          className="flex items-center gap-0.5 rounded-lg border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10px] text-paper-ink hover:bg-paper-hover"
         >
           <Plus className="h-2.5 w-2.5 text-paper-accent" strokeWidth={2} />
           <span>В палитру</span>
@@ -196,7 +196,7 @@ export function GlobalSwatchesSection({
                     setEditingId(sw.id);
                     setEditHex(normSw);
                   }}
-                  className="ml-0.5 hidden h-4 w-4 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink group-hover:flex"
+                  className="ml-0.5 hidden h-4 w-4 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink group-hover:flex"
                 >
                   <Pencil className="h-2.5 w-2.5" strokeWidth={1.75} />
                 </button>
@@ -207,7 +207,7 @@ export function GlobalSwatchesSection({
       )}
 
       {editingSwatch && (
-        <div className="animate-fade-in flex flex-col gap-1 rounded border border-paper-border bg-paper-bg p-1.5">
+        <div className="animate-fade-in flex flex-col gap-1 rounded-lg border border-paper-border bg-paper-bg p-1.5">
           <div className="flex items-center justify-between text-[10px] text-paper-muted">
             <span className="truncate">Обновить «{editingSwatch.name}» везде</span>
             <div className="flex items-center gap-1">
@@ -240,7 +240,7 @@ export function GlobalSwatchesSection({
                 setEditingId(null);
               }
             }}
-            className="flex h-6 items-center justify-center gap-1 rounded bg-paper-accent px-2 text-[10px] font-medium text-white hover:opacity-90"
+            className="flex h-6 items-center justify-center gap-1 rounded-lg bg-paper-accent px-2 text-[10px] font-medium text-white hover:opacity-90"
           >
             <Check className="h-3 w-3" strokeWidth={2} />
             <span>Обновить везде</span>
@@ -339,7 +339,7 @@ export function PaintEditor({
         {colorInputMode === 'hex' ? (
           <HexColorRow value={value} onChange={onChange} />
         ) : (
-          <div className="animate-fade-in flex flex-col gap-1.5 rounded border border-paper-border bg-paper-bg/60 p-1.5">
+          <div className="animate-fade-in flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 p-1.5">
             <div className="grid grid-cols-4 gap-1">
               <NumberField
                 label="C"
@@ -377,7 +377,7 @@ export function PaintEditor({
               <button
                 type="button"
                 onClick={() => onChange(PURE_BLACK_HEX)}
-                className="rounded border border-paper-border bg-paper-panel px-1.5 py-0.5 text-[10px] font-medium text-paper-ink hover:bg-paper-hover"
+                className="rounded-lg border border-paper-border bg-paper-panel px-1.5 py-0.5 text-[10px] font-medium text-paper-ink hover:bg-paper-hover"
               >
                 100% Black (0/0/0/100)
               </button>
@@ -505,7 +505,7 @@ export function PaintEditor({
           title="Нажмите на полосу, чтобы добавить точку градиента"
           onClick={handleTrackClick}
           style={{ background: gradientToCss(value) }}
-          className="relative h-5 w-full cursor-crosshair rounded border border-paper-border"
+          className="relative h-5 w-full cursor-crosshair rounded-lg border border-paper-border"
         >
           {stops.map((stop, idx) => {
             const isSelected = idx === safeIdx;
@@ -559,7 +559,7 @@ export function PaintEditor({
           disabled={stops.length <= 2}
           title="Удалить точку градиента"
           onClick={removeStop}
-          className="flex h-7 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-danger disabled:opacity-40"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-danger disabled:opacity-40"
         >
           <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
@@ -581,7 +581,7 @@ export function PaintEditor({
             type="button"
             title="Развернуть градиент"
             onClick={reverseStops}
-            className="flex h-7 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -591,7 +591,7 @@ export function PaintEditor({
           <button
             type="button"
             onClick={reverseStops}
-            className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             <ArrowLeftRight className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
             <span>Развернуть</span>
@@ -606,7 +606,7 @@ export function PaintEditor({
                 end: { x: 1, y: 0.5 },
               });
             }}
-            className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             <Crosshair className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
             <span>По центру</span>

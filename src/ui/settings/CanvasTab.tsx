@@ -23,7 +23,7 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
             Параметры сетки
           </div>
-          <div className="flex flex-col gap-2 rounded border border-paper-border bg-paper-bg/60 p-3">
+          <div className="flex flex-col gap-2 rounded-lg border border-paper-border bg-paper-bg/60 p-3">
             <div className="flex items-end justify-between gap-3">
               <div className="w-32">
                 <NumberField
@@ -40,7 +40,7 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
                     key={size}
                     type="button"
                     onClick={() => updateSettings({ gridSize: size })}
-                    className={`h-7 rounded border px-2 font-display text-[11px] transition-colors ${
+                    className={`h-7 rounded-lg border px-2 font-display text-[11px] transition-colors ${
                       settings.gridSize === size
                         ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
                         : 'border-paper-border bg-paper-panel text-paper-ink hover:bg-paper-hover hover:border-paper-border/60'

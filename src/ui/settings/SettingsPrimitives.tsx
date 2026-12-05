@@ -14,7 +14,7 @@ export function ToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
       <div className="min-w-0">
         <div className="text-[12px] font-medium text-paper-ink">{label}</div>
         {hint && <div className="text-[11px] text-paper-muted">{hint}</div>}
@@ -61,7 +61,7 @@ export function SettingNumberRow({
   onCommit: (nextValue: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded border border-paper-border bg-paper-bg/60 px-3 py-2">
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2">
       <div className="min-w-0">
         <div className="text-[12px] font-medium text-paper-ink">{label}</div>
         {hint && <div className="text-[11px] text-paper-muted">{hint}</div>}

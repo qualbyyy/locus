@@ -132,7 +132,7 @@ function LessonView({
           return (
             <li
               key={step.id}
-              className="flex gap-2.5 rounded border border-paper-border bg-paper-bg/60 px-3 py-2.5"
+              className="flex gap-2.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5"
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-medium ${
@@ -150,7 +150,7 @@ function LessonView({
                       {step.title}
                     </span>
                     {combo && (
-                      <kbd className="rounded border border-paper-border bg-paper-panel px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
+                      <kbd className="rounded-lg border border-paper-border bg-paper-panel px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
                         {combo}
                       </kbd>
                     )}
@@ -159,7 +159,7 @@ function LessonView({
                     <button
                       type="button"
                       onClick={() => onHighlightTarget(step.target!, step.id)}
-                      className="flex h-6 shrink-0 items-center gap-1 rounded border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-ink hover:border-paper-accent hover:text-paper-accent"
+                      className="flex h-6 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-ink hover:border-paper-accent hover:text-paper-accent"
                     >
                       <Eye className="h-3 w-3" strokeWidth={1.75} />
                       <span>Показать</span>
@@ -185,7 +185,7 @@ function LessonView({
             : 'Отметь урок, когда закончишь.'}
         </span>
         {stats.completed ? (
-          <span className="flex items-center gap-1.5 rounded border border-paper-accent/40 bg-paper-accent/10 px-2.5 py-1 text-[11px] text-paper-accent">
+          <span className="flex items-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 px-2.5 py-1 text-[11px] text-paper-accent">
             <Check className="h-3.5 w-3.5" strokeWidth={2} />
             Пройдено
           </span>
@@ -193,7 +193,7 @@ function LessonView({
           <button
             type="button"
             onClick={onComplete}
-            className="h-7 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
           >
             Отметить пройденным
           </button>
@@ -227,7 +227,7 @@ function ChapterView({
               key={lesson.id}
               type="button"
               onClick={() => onOpenLesson(lesson.id)}
-              className="flex flex-col gap-1.5 rounded border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover"
+              className="flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover"
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12px] font-medium text-paper-ink">
@@ -354,7 +354,7 @@ export function TutorialModal() {
               onClick={closeAcademy}
               title="Закрыть (Esc)"
               aria-label="Закрыть обучение"
-              className="flex h-7 w-7 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
             >
               <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
@@ -363,7 +363,7 @@ export function TutorialModal() {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav className="flex w-56 shrink-0 flex-col border-r border-paper-border bg-paper-bg/60 p-2">
-            <label className="flex items-center gap-1.5 rounded border border-paper-border bg-paper-panel px-2">
+            <label className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-panel px-2">
               <Search className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
               <input
                 ref={searchRef}
@@ -385,7 +385,7 @@ export function TutorialModal() {
                     key={chapter.id}
                     type="button"
                     onClick={() => selectChapter(chapter.id)}
-                    className={`flex items-center gap-2 rounded px-2 py-1.5 text-left transition-colors ${
+                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
                       active
                         ? 'bg-paper-accent/15 text-paper-ink'
                         : 'text-paper-ink hover:bg-paper-hover'
@@ -421,12 +421,12 @@ export function TutorialModal() {
                   Найдено уроков: {results.length}
                 </p>
                 {results.length === 0 && (
-                  <div className="rounded border border-paper-border bg-paper-bg/60 px-3 py-6 text-center text-[12px] text-paper-muted">
+                  <div className="rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-6 text-center text-[12px] text-paper-muted">
                     Ничего не найдено. Попробуй «маска», «шрифт» или «экспорт».
                     <button
                       type="button"
                       onClick={() => setSearch('')}
-                      className="mt-2 rounded border border-paper-border bg-paper-panel px-2.5 py-1 text-[11px] text-paper-ink hover:bg-paper-hover"
+                      className="mt-2 rounded-lg border border-paper-border bg-paper-panel px-2.5 py-1 text-[11px] text-paper-ink hover:bg-paper-hover"
                     >
                       Очистить поиск
                     </button>
@@ -437,7 +437,7 @@ export function TutorialModal() {
                     key={result.lesson.id}
                     type="button"
                     onClick={() => openLesson(result.lesson.id)}
-                    className="flex flex-col gap-1 rounded border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover"
+                    className="flex flex-col gap-1 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover"
                   >
                     <span className="text-[10px] uppercase tracking-wide text-paper-muted">
                       {result.chapter.title}
@@ -485,14 +485,14 @@ export function TutorialModal() {
                   updateSettings({ tutorial: resetTutorialProgress() });
                   setConfirmReset(false);
                 }}
-                className="h-7 rounded bg-paper-danger px-2.5 text-[11px] font-medium text-white hover:opacity-90"
+                className="h-7 rounded-lg bg-paper-danger px-2.5 text-[11px] font-medium text-white hover:opacity-90"
               >
                 Сбросить
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="h-7 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+                className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
               >
                 Отмена
               </button>
@@ -501,7 +501,7 @@ export function TutorialModal() {
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="flex h-7 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
             >
               <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
               Сбросить прогресс

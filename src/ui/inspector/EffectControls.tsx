@@ -493,7 +493,7 @@ export function BlurEffectFields({
             key={preset}
             type="button"
             onClick={() => callbacks.onCommit({ blur: preset })}
-            className={`h-6 rounded border font-display text-[10px] transition-colors ${
+            className={`h-6 rounded-lg border font-display text-[10px] transition-colors ${
               Math.abs(blur - preset) < 0.25
                 ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
                 : 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink'

@@ -125,7 +125,7 @@ export function TutorialSpotlight({
             width: rect.width + 8,
             height: rect.height + 8,
           }}
-          className="pointer-events-none fixed rounded border-2 border-paper-accent bg-paper-accent/10 shadow-[0_0_0_9999px_rgba(28,27,26,0.18)] transition-[transform,width,height,opacity] duration-150"
+          className="pointer-events-none fixed rounded-lg border-2 border-paper-accent bg-paper-accent/10 shadow-[0_0_0_9999px_rgba(28,27,26,0.18)] transition-[transform,width,height,opacity] duration-150"
         />
       )}
 
@@ -133,7 +133,7 @@ export function TutorialSpotlight({
         role="dialog"
         aria-label="Подсказка обучения"
         style={{ top: cardTop, left: cardLeft, width: cardWidth }}
-        className="animate-rise fixed z-[71] rounded border border-paper-border bg-paper-panel p-3"
+        className="animate-rise fixed z-[71] rounded-lg border border-paper-border bg-paper-panel p-3"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -142,7 +142,7 @@ export function TutorialSpotlight({
               {step?.title ?? 'Элемент интерфейса'}
             </span>
             {combo && (
-              <kbd className="rounded border border-paper-border bg-paper-bg px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
+              <kbd className="rounded-lg border border-paper-border bg-paper-bg px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
                 {combo}
               </kbd>
             )}
@@ -151,7 +151,7 @@ export function TutorialSpotlight({
             type="button"
             onClick={clearHighlight}
             aria-label="Скрыть подсказку"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -172,14 +172,14 @@ export function TutorialSpotlight({
           <button
             type="button"
             onClick={() => openAcademy()}
-            className="h-6 rounded border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="h-6 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             К уроку
           </button>
           <button
             type="button"
             onClick={clearHighlight}
-            className="h-6 rounded bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-6 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
           >
             Понятно
           </button>

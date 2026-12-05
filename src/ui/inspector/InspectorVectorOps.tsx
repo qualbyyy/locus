@@ -60,7 +60,7 @@ export function InspectorVectorOps({
         <button
           type="button"
           onClick={() => onSmoothLayers([layer.id])}
-          className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           <Sparkles className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Сгладить</span>
@@ -68,7 +68,7 @@ export function InspectorVectorOps({
         <button
           type="button"
           onClick={() => onSimplifyLayers([layer.id])}
-          className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           <WandSparkles className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
           <span>Упростить</span>
@@ -88,14 +88,14 @@ export function InspectorVectorOps({
         <button
           type="button"
           onClick={() => onWobbleLayers([layer.id], wobbleIntensity)}
-          className="flex h-7 shrink-0 items-center gap-1 rounded border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           <Waves className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
           <span>Шум ({wobbleIntensity})</span>
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5 rounded border border-paper-border bg-paper-bg/50 p-2">
+      <div className="flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/50 p-2">
         <div className="flex items-center justify-between">
           <span className="text-[11px] text-paper-muted">
             Параллельный контур (Offset)
@@ -103,7 +103,7 @@ export function InspectorVectorOps({
           <button
             type="button"
             onClick={() => setOffsetCopyBehind((v) => !v)}
-            className={`rounded border px-1.5 py-0.5 text-[10px] ${
+            className={`rounded-lg border px-1.5 py-0.5 text-[10px] ${
               offsetCopyBehind
                 ? 'border-paper-accent bg-paper-accent text-white'
                 : 'border-paper-border bg-paper-bg text-paper-muted'
@@ -129,7 +129,7 @@ export function InspectorVectorOps({
             onClick={() =>
               onOffsetLayers([layer.id], offsetDistance, offsetCopyBehind)
             }
-            className="h-7 flex-1 rounded border border-paper-border bg-paper-bg px-2 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+            className="h-7 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
           >
             {offsetCopyBehind ? 'Создать' : 'Сместить'}
           </button>
@@ -140,7 +140,7 @@ export function InspectorVectorOps({
         <button
           type="button"
           onClick={() => onOutlineStroke([layer.id])}
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
         >
           <Expand className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
           <span>Обводку в контур</span>
@@ -152,7 +152,7 @@ export function InspectorVectorOps({
           type="button"
           onClick={() => onSplitCompound([layer.id])}
           title="Разбить составной контур (Ctrl+Shift+8)"
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
         >
           <Split className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Разбить на части / буквы</span>
@@ -163,7 +163,7 @@ export function InspectorVectorOps({
         <button
           type="button"
           onClick={() => onCreateTextOnPath(layer.id)}
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
         >
           <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Текст по контуру (вокруг)</span>

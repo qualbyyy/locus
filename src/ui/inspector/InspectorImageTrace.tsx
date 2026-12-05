@@ -33,7 +33,7 @@ export function InspectorImageTrace({
       <button
         type="button"
         onClick={() => onReplaceImage(layer.id)}
-        className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+        className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
       >
         <ImagePlus className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
         <span>Заменить изображение</span>
@@ -120,7 +120,7 @@ export function InspectorImageTrace({
               simplify: traceSimplify,
             })
           }
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
         >
           <Wand2 className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>Векторизовать</span>

@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Copy,
   CornerDownRight,
   Eye,
   EyeOff,
@@ -13,6 +14,8 @@ import {
   Image as ImageIcon,
   Layers,
   Lock,
+  MonitorSmartphone,
+  Plus,
   Scissors,
   Search,
   Shapes,
@@ -22,13 +25,19 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import type { Layer } from '../core/types';
+import { UI_SCREEN_PRESETS, type Artboard, type Layer } from '../core/types';
 import { findLayerById, flattenLayers, isContainerLayer } from '../core/layerTree';
 
 interface LayersPanelProps {
   layers: Layer[];
+  artboards?: Artboard[];
+  activeArtboardId?: string;
   selectedIds: string[];
   editingGroupId?: string | null;
+  onSelectArtboard?: (id: string) => void;
+  onAddArtboard?: (preset?: { name: string; width: number; height: number }) => void;
+  onDuplicateArtboard?: (id: string) => void;
+  onDeleteArtboard?: (id: string) => void;
   onSelectLayer: (id: string, additive: boolean) => void;
   onEnterGroup?: (id: string | null) => void;
   onToggleVisible: (id: string) => void;
@@ -88,8 +97,14 @@ function LayerTypeIcon({ layer, expanded }: { layer: Layer; expanded?: boolean }
 
 export function LayersPanel({
   layers,
+  artboards = [],
+  activeArtboardId,
   selectedIds,
   editingGroupId = null,
+  onSelectArtboard,
+  onAddArtboard,
+  onDuplicateArtboard,
+  onDeleteArtboard,
   onSelectLayer,
   onEnterGroup,
   onToggleVisible,
@@ -112,8 +127,32 @@ export function LayersPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [screenMenuOpen, setScreenMenuOpen] = useState(false);
+  const screenMenuRef = useRef<HTMLDivElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const renameCancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!screenMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (screenMenuRef.current && !screenMenuRef.current.contains(e.target as Node)) {
+        setScreenMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setScreenMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [screenMenuOpen]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const layerMatchesQuery = (layer: Layer): boolean => {
@@ -194,7 +233,7 @@ export function LayersPanel({
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
                 title={isExpanded ? 'Свернуть группу' : 'Развернуть группу'}
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-bg hover:text-paper-ink"
+                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-ink"
               >
                 {isExpanded ? (
                   <ChevronDown className="h-3 w-3" strokeWidth={1.75} />
@@ -239,7 +278,7 @@ export function LayersPanel({
                     setEditingId(null);
                   }
                 }}
-                className="h-5 min-w-0 flex-1 rounded border border-paper-accent bg-paper-bg px-1 text-[12px] text-paper-ink outline-none"
+                className="h-5 min-w-0 flex-1 rounded-lg border border-paper-accent bg-paper-bg px-1 text-[12px] text-paper-ink outline-none"
               />
             ) : (
               <span
@@ -251,7 +290,7 @@ export function LayersPanel({
               </span>
             )}
             {isGroup && !isEditing && (
-              <span className="shrink-0 rounded bg-paper-bg px-1 font-display text-[9px] text-paper-muted">
+              <span className="shrink-0 rounded-lg bg-paper-bg px-1 font-display text-[9px] text-paper-muted">
                 {layer.children.length}
               </span>
             )}
@@ -265,13 +304,13 @@ export function LayersPanel({
                   }}
                   onDoubleClick={(e) => e.stopPropagation()}
                   title="Снять обтравочную маску"
-                  className="flex shrink-0 items-center gap-0.5 rounded border border-paper-border bg-paper-bg px-1 font-display text-[9px] text-paper-muted hover:border-paper-accent hover:text-paper-accent"
+                  className="flex shrink-0 items-center gap-0.5 rounded-lg border border-paper-border bg-paper-bg px-1 font-display text-[9px] text-paper-muted hover:border-paper-accent hover:text-paper-accent"
                 >
                   <Unlink className="h-2.5 w-2.5" strokeWidth={1.75} />
                   <span>Mask</span>
                 </button>
               ) : (
-                <span className="shrink-0 rounded border border-paper-border bg-paper-bg px-1 font-display text-[9px] text-paper-muted">
+                <span className="shrink-0 rounded-lg border border-paper-border bg-paper-bg px-1 font-display text-[9px] text-paper-muted">
                   Mask
                 </span>
               ))}
@@ -289,7 +328,7 @@ export function LayersPanel({
                   onEnterGroup(isIsolationActive ? null : layer.id);
                 }}
                 title={isIsolationActive ? 'Выйти из изоляции' : 'Войти в группу'}
-                className={`h-5 w-5 items-center justify-center rounded hover:bg-paper-bg hover:text-paper-ink ${
+                className={`h-5 w-5 items-center justify-center rounded-lg hover:bg-paper-bg hover:text-paper-ink ${
                   isIsolationActive
                     ? 'flex text-paper-accent'
                     : 'hidden text-paper-muted group-hover:flex'
@@ -306,7 +345,7 @@ export function LayersPanel({
                 onMoveLayer(layer.id, 'up', e.shiftKey);
               }}
               title="Выше (], с Shift — на передний план)"
-              className="hidden h-5 w-5 items-center justify-center rounded text-paper-muted hover:bg-paper-bg hover:text-paper-ink disabled:opacity-30 group-hover:flex"
+              className="hidden h-5 w-5 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-ink disabled:opacity-30 group-hover:flex"
             >
               <ChevronUp className="h-3 w-3" strokeWidth={1.75} />
             </button>
@@ -318,7 +357,7 @@ export function LayersPanel({
                 onMoveLayer(layer.id, 'down', e.shiftKey);
               }}
               title="Ниже ([, с Shift — на задний план)"
-              className="hidden h-5 w-5 items-center justify-center rounded text-paper-muted hover:bg-paper-bg hover:text-paper-ink disabled:opacity-30 group-hover:flex"
+              className="hidden h-5 w-5 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-ink disabled:opacity-30 group-hover:flex"
             >
               <ChevronDown className="h-3 w-3" strokeWidth={1.75} />
             </button>
@@ -329,7 +368,7 @@ export function LayersPanel({
                 onToggleVisible(layer.id);
               }}
               title={layer.visible ? 'Скрыть' : 'Показать'}
-              className={`flex h-5 w-5 items-center justify-center rounded hover:bg-paper-bg hover:text-paper-ink ${
+              className={`flex h-5 w-5 items-center justify-center rounded-lg hover:bg-paper-bg hover:text-paper-ink ${
                 layer.visible
                   ? 'text-paper-muted opacity-0 transition-opacity group-hover:opacity-100'
                   : 'text-paper-ink opacity-100'
@@ -348,7 +387,7 @@ export function LayersPanel({
                 onToggleLocked(layer.id);
               }}
               title={layer.locked ? 'Разблокировать' : 'Заблокировать'}
-              className={`flex h-5 w-5 items-center justify-center rounded hover:bg-paper-bg hover:text-paper-ink ${
+              className={`flex h-5 w-5 items-center justify-center rounded-lg hover:bg-paper-bg hover:text-paper-ink ${
                 layer.locked
                   ? 'text-paper-accent opacity-100'
                   : 'text-paper-muted opacity-0 transition-opacity group-hover:opacity-100'
@@ -367,7 +406,7 @@ export function LayersPanel({
                 onDeleteLayer(layer.id);
               }}
               title="Удалить слой"
-              className="hidden h-5 w-5 items-center justify-center rounded text-paper-muted hover:bg-paper-bg hover:text-paper-danger group-hover:flex"
+              className="hidden h-5 w-5 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-danger group-hover:flex"
             >
               <Trash2 className="h-3 w-3" strokeWidth={1.75} />
             </button>
@@ -409,6 +448,114 @@ export function LayersPanel({
           {totalLayers}
         </span>
       </div>
+
+      {artboards.length > 0 && onSelectArtboard && onAddArtboard && (
+        <div className="shrink-0 border-b border-ui-border-soft px-2 py-1.5">
+          <div className="flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+              <MonitorSmartphone className="h-3 w-3" strokeWidth={1.75} />
+              <span>Экраны ({artboards.length})</span>
+            </span>
+            <div ref={screenMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setScreenMenuOpen((v) => !v)}
+                title="Добавить экран"
+                className="flex h-5 items-center gap-0.5 rounded-md bg-ui-control px-1.5 text-[10px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
+              >
+                <Plus className="h-3 w-3 text-paper-accent" strokeWidth={2} />
+                <span>Экран</span>
+              </button>
+              {screenMenuOpen && (
+                <div className="animate-menu-in absolute right-0 top-full z-40 mt-1 w-48 rounded-xl border border-ui-border-soft bg-paper-panel p-1 text-[11px] ui-surface-shadow">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAddArtboard();
+                      setScreenMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-paper-ink hover:bg-ui-control"
+                  >
+                    <span className="font-medium">Как текущий</span>
+                    <span className="font-display text-[10px] text-paper-muted">Копия</span>
+                  </button>
+                  <div className="my-1 h-px bg-ui-border-soft" />
+                  {UI_SCREEN_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onAddArtboard({
+                          name: preset.label,
+                          width: preset.width,
+                          height: preset.height,
+                        });
+                        setScreenMenuOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-paper-ink hover:bg-ui-control"
+                    >
+                      <span>{preset.label}</span>
+                      <span className="font-display text-[10px] tabular-nums text-paper-muted">
+                        {preset.width}×{preset.height}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {artboards.length > 1 && (
+            <div className="mt-1.5 flex max-h-28 flex-col gap-0.5 overflow-y-auto">
+              {artboards.map((ab) => {
+                const isActive = ab.id === activeArtboardId;
+                return (
+                  <div
+                    key={ab.id}
+                    onClick={() => onSelectArtboard(ab.id)}
+                    className={`group flex h-6 cursor-pointer items-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors ${
+                      isActive
+                        ? 'bg-paper-accent/15 font-medium text-paper-ink'
+                        : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{ab.name}</span>
+                    <span className="shrink-0 font-display text-[9px] tabular-nums text-paper-muted">
+                      {ab.width}×{ab.height}
+                    </span>
+                    {onDuplicateArtboard && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDuplicateArtboard(ab.id);
+                        }}
+                        title="Дублировать экран"
+                        className="hidden h-4 w-4 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-paper-panel hover:text-paper-ink group-hover:flex"
+                      >
+                        <Copy className="h-2.5 w-2.5" strokeWidth={1.75} />
+                      </button>
+                    )}
+                    {onDeleteArtboard && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteArtboard(ab.id);
+                        }}
+                        title="Удалить экран"
+                        className="hidden h-4 w-4 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-paper-panel hover:text-paper-danger group-hover:flex"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" strokeWidth={1.75} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {layers.length > 0 && (
         <div className="shrink-0 px-2 pt-2 pb-1">

@@ -184,7 +184,7 @@ export function TaskPanel({
               return (
                 <li
                   key={criterion.id}
-                  className={`rounded border px-2 py-1.5 ${
+                  className={`rounded-lg border px-2 py-1.5 ${
                     passed
                       ? 'border-emerald-500/35 bg-emerald-500/5'
                       : 'border-paper-border bg-paper-bg'
@@ -211,7 +211,7 @@ export function TaskPanel({
           <button
             type="button"
             onClick={onRunPreflight}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
             Проверка к печати
@@ -219,7 +219,7 @@ export function TaskPanel({
           <button
             type="button"
             onClick={onOpenDocSetup}
-            className="flex items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
+            className="flex items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
             title="Параметры листа, DPI и вылетов"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
@@ -236,20 +236,20 @@ export function TaskPanel({
             value={studentName}
             onChange={(e) => setStudentInfo({ name: e.target.value })}
             placeholder="ФИО студента"
-            className="h-7 w-full rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+            className="h-7 w-full rounded-lg border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
           />
           <input
             type="text"
             value={studentGroup}
             onChange={(e) => setStudentInfo({ group: e.target.value })}
             placeholder="Группа (например, Д-21)"
-            className="h-7 w-full rounded border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+            className="h-7 w-full rounded-lg border border-paper-border bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
           />
           <button
             type="button"
             disabled={isExporting}
             onClick={() => void handleSubmit()}
-            className="flex h-8 w-full items-center justify-center gap-1.5 rounded bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
             {isExporting ? 'Упаковка работы…' : 'Сдать работу (.zip)'}

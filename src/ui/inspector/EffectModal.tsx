@@ -209,7 +209,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
             onClick={handleCancel}
             title="Отмена (Esc)"
             aria-label="Закрыть"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -219,7 +219,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           <div className="text-[11px] text-paper-muted">{targetLabel}</div>
 
           {needsTextOutlineNotice && (
-            <div className="rounded border border-paper-border bg-paper-bg px-2.5 py-1.5 text-[11px] text-paper-muted">
+            <div className="rounded-lg border border-paper-border bg-paper-bg px-2.5 py-1.5 text-[11px] text-paper-muted">
               Текстовый слой будет преобразован в кривые после нажатия «Применить».
             </div>
           )}
@@ -278,14 +278,14 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           <button
             type="button"
             onClick={handleCancel}
-            className="h-7 rounded border border-paper-border bg-paper-panel px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="h-7 rounded-lg border border-paper-border bg-paper-panel px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             Отмена
           </button>
           <button
             type="button"
             onClick={handleConfirm}
-            className="h-7 rounded bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
           >
             Применить
           </button>

@@ -487,7 +487,7 @@ export function Slider({
           onChangeEnd?.();
         }
       }}
-      className={`relative flex h-5 w-full cursor-pointer items-center rounded outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
+      className={`relative flex h-5 w-full cursor-pointer items-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
         disabled ? 'cursor-default opacity-50' : ''
       } ${className}`}
     >

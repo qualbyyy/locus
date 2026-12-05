@@ -64,14 +64,14 @@ export function AIModelField({
             spellCheck={false}
             placeholder={placeholder}
             onChange={(e) => onChange(e.target.value)}
-            className="h-8 w-full rounded border border-paper-border bg-paper-bg pl-2.5 pr-8 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+            className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg pl-2.5 pr-8 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
           />
           {fetchedModels.length > 0 && (
             <button
               type="button"
               onClick={() => setDropdownOpen((open) => !open)}
               title="Выбрать из загруженных моделей"
-              className="absolute right-1 flex h-6 w-6 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+              className="absolute right-1 flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
             >
               <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
@@ -86,7 +86,7 @@ export function AIModelField({
             setDropdownOpen(true);
           }}
           title="Загрузить список моделей от провайдера"
-          className="flex h-8 shrink-0 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 text-paper-muted ${isFetching ? 'animate-spin' : ''}`}
@@ -96,7 +96,7 @@ export function AIModelField({
         </button>
 
         {dropdownOpen && fetchedModels.length > 0 && (
-          <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded border border-paper-border bg-paper-panel py-1">
+          <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-lg border border-paper-border bg-paper-panel py-1">
             {fetchedModels.map((modelId) => {
               const active = modelId === value;
               return (
@@ -136,7 +136,7 @@ export function AIModelField({
                 key={modelId}
                 type="button"
                 onClick={() => onChange(modelId)}
-                className={`rounded border px-2 py-0.5 font-display text-[10px] transition-colors ${
+                className={`rounded-lg border px-2 py-0.5 font-display text-[10px] transition-colors ${
                   active
                     ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
                     : 'border-paper-border bg-paper-bg/60 text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -150,7 +150,7 @@ export function AIModelField({
       )}
 
       {fetchError && (
-        <div className="rounded border border-paper-danger/40 bg-paper-danger/10 px-2.5 py-1 text-[11px] text-paper-danger">
+        <div className="rounded-lg border border-paper-danger/40 bg-paper-danger/10 px-2.5 py-1 text-[11px] text-paper-danger">
           {fetchError}
         </div>
       )}

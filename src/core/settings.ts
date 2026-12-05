@@ -32,7 +32,7 @@ export const SETTINGS_FILE_PATH = 'settings.json';
 export const AUTOSAVE_DRAFT_PATH = 'autosave-draft.json';
 
 export type UiScale = 'compact' | 'normal' | 'large';
-export type WorkspaceLayout = 'dock' | 'island';
+export type WorkspaceLayout = 'dock' | 'island' | 'free';
 export type PanelArrangement = 'standard' | 'swapped' | 'right-stack' | 'left-stack';
 export type ToolbarPosition = 'left' | 'right' | 'bottom' | 'floating';
 export type ToolbarOrientation = 'vertical' | 'horizontal';
@@ -50,6 +50,10 @@ export interface AppSettings {
   toolbarPosition: ToolbarPosition;
   toolbarFloatingPos: { x: number; y: number };
   toolbarFloatingOrientation: ToolbarOrientation;
+  layersFloatingPos: { x: number; y: number };
+  layersFloatingHeight: number | null;
+  inspectorFloatingPos: { x: number; y: number };
+  inspectorFloatingHeight: number | null;
   layersWidth: number | null;
   inspectorWidth: number | null;
   animationsEnabled: boolean;
@@ -103,6 +107,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   toolbarPosition: 'left',
   toolbarFloatingPos: { x: 16, y: 64 },
   toolbarFloatingOrientation: 'vertical',
+  layersFloatingPos: { x: 68, y: 60 },
+  layersFloatingHeight: null,
+  inspectorFloatingPos: { x: -1, y: 60 },
+  inspectorFloatingHeight: null,
   layersWidth: null,
   inspectorWidth: null,
   animationsEnabled: true,
@@ -184,7 +192,11 @@ export function sanitizeSettings(raw: unknown): AppSettings {
         ? 'large'
         : 'normal';
   const workspaceLayout: WorkspaceLayout =
-    src.workspaceLayout === 'island' ? 'island' : 'dock';
+    src.workspaceLayout === 'island'
+      ? 'island'
+      : src.workspaceLayout === 'free'
+        ? 'free'
+        : 'dock';
   const validArrangements: PanelArrangement[] = [
     'standard',
     'swapped',
@@ -222,6 +234,39 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   };
   const toolbarFloatingOrientation: ToolbarOrientation =
     src.toolbarFloatingOrientation === 'horizontal' ? 'horizontal' : 'vertical';
+  const rawLayersFloatPos =
+    src.layersFloatingPos && typeof src.layersFloatingPos === 'object'
+      ? (src.layersFloatingPos as Record<string, unknown>)
+      : {};
+  const layersFloatingPos = {
+    x: Math.round(
+      readFinite(rawLayersFloatPos.x, DEFAULT_SETTINGS.layersFloatingPos.x, -1, 4000)
+    ),
+    y: Math.round(
+      readFinite(rawLayersFloatPos.y, DEFAULT_SETTINGS.layersFloatingPos.y, 0, 4000)
+    ),
+  };
+  const layersFloatingHeight =
+    typeof src.layersFloatingHeight === 'number' && Number.isFinite(src.layersFloatingHeight)
+      ? Math.round(clamp(src.layersFloatingHeight, 220, 1400))
+      : null;
+  const rawInspectorFloatPos =
+    src.inspectorFloatingPos && typeof src.inspectorFloatingPos === 'object'
+      ? (src.inspectorFloatingPos as Record<string, unknown>)
+      : {};
+  const inspectorFloatingPos = {
+    x: Math.round(
+      readFinite(rawInspectorFloatPos.x, DEFAULT_SETTINGS.inspectorFloatingPos.x, -1, 4000)
+    ),
+    y: Math.round(
+      readFinite(rawInspectorFloatPos.y, DEFAULT_SETTINGS.inspectorFloatingPos.y, 0, 4000)
+    ),
+  };
+  const inspectorFloatingHeight =
+    typeof src.inspectorFloatingHeight === 'number' &&
+    Number.isFinite(src.inspectorFloatingHeight)
+      ? Math.round(clamp(src.inspectorFloatingHeight, 240, 1400))
+      : null;
   const layersWidth =
     typeof src.layersWidth === 'number' && Number.isFinite(src.layersWidth)
       ? Math.round(clamp(src.layersWidth, 200, 380))
@@ -273,6 +318,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     toolbarPosition,
     toolbarFloatingPos,
     toolbarFloatingOrientation,
+    layersFloatingPos,
+    layersFloatingHeight,
+    inspectorFloatingPos,
+    inspectorFloatingHeight,
     layersWidth,
     inspectorWidth,
     animationsEnabled: readBool(

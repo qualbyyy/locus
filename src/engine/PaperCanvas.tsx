@@ -41,6 +41,7 @@ interface PaperCanvasProps {
   activeTool: ToolType;
   isSpacePanning: boolean;
   outlineMode?: boolean;
+  hudOffset?: { left?: number; bottom?: number; top?: number };
   onZoomChange: (zoomPercent: number) => void;
   onColorSampled?: (hex: string, target: 'fill' | 'stroke') => void;
   onOpenContextMenu?: (payload: {
@@ -59,6 +60,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       activeTool,
       isSpacePanning,
       outlineMode = false,
+      hudOffset,
       onZoomChange,
       onColorSampled,
       onOpenContextMenu,
@@ -200,13 +202,17 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         ) ?? [])
       : [];
 
+    const hudLeft = (hudOffset?.left ?? 0) + 12;
+    const hudBottom = (hudOffset?.bottom ?? 0) + 10;
+    const hudTop = (hudOffset?.top ?? 0) + (showRulers ? 28 : 12);
+
     return (
       <div
         ref={rigState.containerRef}
         data-tour="canvas.root"
         onPointerMove={pointer.handleContainerPointerMove}
         onPointerLeave={pointer.handleContainerPointerLeave}
-        className={`relative isolate flex-1 overflow-hidden bg-paper-canvas ${cursorClass}`}
+        className={`relative isolate h-full w-full flex-1 overflow-hidden bg-paper-canvas ${cursorClass}`}
         style={
           canvasBackdrop
             ? {
@@ -244,11 +250,11 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
 
         {groupTrail.length > 0 && editingGroupId && (
           <div
-            className={`animate-rise absolute z-20 flex items-center gap-1 rounded border border-paper-border bg-paper-panel px-2 py-1 text-[11px] text-paper-ink ${
-              showRulers
-                ? 'left-7 top-7 max-w-[calc(100%-40px)]'
-                : 'left-3 top-3 max-w-[calc(100%-24px)]'
-            }`}
+            style={{
+              left: hudLeft + (showRulers ? 16 : 0),
+              top: hudTop,
+            }}
+            className="animate-rise absolute z-20 flex max-w-[calc(100%-32px)] items-center gap-1 rounded-lg border border-ui-border-soft bg-paper-panel px-2 py-1 text-[11px] text-paper-ink ui-surface-shadow"
           >
             <FolderOpen className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
             <button
@@ -299,27 +305,30 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
           </div>
         )}
 
-        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded border border-paper-border bg-paper-panel px-2.5 py-1 text-[11px] text-paper-muted font-display">
+        <div
+          style={{ left: hudLeft, bottom: hudBottom }}
+          className="pointer-events-none absolute z-10 flex items-center gap-1.5 font-display text-[11px] tabular-nums text-paper-muted/75"
+        >
           {artboards.length > 1 && (
             <>
-              <span className="max-w-36 truncate font-medium text-paper-ink">
+              <span className="max-w-36 truncate font-medium text-paper-ink/80">
                 {activeAb.name}
               </span>
-              <span className="text-paper-border">•</span>
+              <span className="opacity-45">·</span>
             </>
           )}
           <span>
             {formatDimensions(activeAb.width, activeAb.height, scene.unit ?? 'px', scene.dpi)}
           </span>
-          <span className="text-paper-border">•</span>
+          <span className="opacity-45">·</span>
           <span>{scene.dpi} DPI</span>
           {scene.print && (
             <>
-              <span className="text-paper-border">•</span>
+              <span className="opacity-45">·</span>
               <span>{scene.print.colorMode.toUpperCase()}</span>
               {scene.print.bleedMm > 0 && (
                 <>
-                  <span className="text-paper-border">•</span>
+                  <span className="opacity-45">·</span>
                   <span>вылеты {scene.print.bleedMm} мм</span>
                 </>
               )}
@@ -327,9 +336,9 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
           )}
           {showPerfStats && (
             <>
-              <span className="text-paper-border">•</span>
+              <span className="opacity-45">·</span>
               <span>{allSceneLayers.length} сл.</span>
-              <span className="text-paper-border">•</span>
+              <span className="opacity-45">·</span>
               <span>{totalAnchors} узл.</span>
             </>
           )}

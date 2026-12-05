@@ -16,8 +16,10 @@ import {
   Grid3x3,
   Hexagon,
   ImagePlus,
+  LayoutTemplate,
   Magnet,
   Maximize2,
+  Monitor,
   MoreHorizontal,
   MousePointer,
   MousePointer2,
@@ -26,14 +28,16 @@ import {
   Pipette,
   Scissors,
   Shapes,
+  Smartphone,
   Spline,
   Split,
   Square,
   Squircle,
   Star,
+  Tablet,
   Type,
 } from 'lucide-react';
-import type { SmartShapePreset, ToolType } from '../core/types';
+import { UI_SCREEN_PRESETS, type SmartShapePreset, type ToolType } from '../core/types';
 
 type ToolbarIcon = ComponentType<{ className?: string; strokeWidth?: number }>;
 
@@ -55,6 +59,7 @@ export interface ToolbarProps {
   onSelectTextMode?: (mode: 'point' | 'path') => void;
   onCreateCircleText?: () => void;
   onSelectKnifeMode?: (mode: 'knife' | 'scissors') => void;
+  onCreatePresetFrame?: (preset: { name: string; width: number; height: number }) => void;
   onPlaceImage: () => void;
   onToggleGrid: () => void;
   onToggleSnap: () => void;
@@ -178,6 +183,7 @@ export function Toolbar({
   onSelectTextMode,
   onCreateCircleText,
   onSelectKnifeMode,
+  onCreatePresetFrame,
   onPlaceImage,
   onToggleGrid,
   onToggleSnap,
@@ -219,6 +225,47 @@ export function Toolbar({
     };
 
     return {
+      ...(onCreatePresetFrame
+        ? {
+            frame: [
+              {
+                id: 'frame:free',
+                label: 'Свободный фрейм',
+                shortcut: 'F',
+                Icon: Frame,
+                active: activeTool === 'frame',
+                onSelect: () => onSelectTool('frame'),
+              },
+              ...UI_SCREEN_PRESETS.map((preset) => ({
+                id: `frame:${preset.id}`,
+                label: `${preset.label} (${preset.width}×${preset.height})`,
+                Icon:
+                  preset.width < 500
+                    ? Smartphone
+                    : preset.width < 1000
+                      ? Tablet
+                      : Monitor,
+                onSelect: () =>
+                  onCreatePresetFrame({
+                    name: preset.label,
+                    width: preset.width,
+                    height: preset.height,
+                  }),
+              })),
+              {
+                id: 'frame:card',
+                label: 'Карточка UI (320×200)',
+                Icon: LayoutTemplate,
+                onSelect: () =>
+                  onCreatePresetFrame({
+                    name: 'Карточка',
+                    width: 320,
+                    height: 200,
+                  }),
+              },
+            ],
+          }
+        : {}),
       blob: VISIBLE_SHAPE_PRESETS.map(
         (preset) => ({
           id: `shape:${preset}`,
@@ -280,6 +327,7 @@ export function Toolbar({
     activeTool,
     knifeToolMode,
     onCreateCircleText,
+    onCreatePresetFrame,
     onSelectKnifeMode,
     onSelectShapePreset,
     onSelectTextMode,
@@ -710,7 +758,7 @@ export function Toolbar({
                             item.onSelect();
                             closeMenus();
                           }}
-                          className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
                             item.active
                               ? 'bg-paper-accent/15 font-medium text-paper-accent'
                               : 'text-paper-ink hover:bg-paper-hover'
@@ -743,7 +791,7 @@ export function Toolbar({
                       item.onSelect();
                       closeMenus();
                     }}
-                    className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left transition-colors ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
                       item.active
                         ? 'bg-paper-accent/15 font-medium text-paper-accent'
                         : 'text-paper-ink hover:bg-paper-hover'

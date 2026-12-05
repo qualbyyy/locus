@@ -307,7 +307,7 @@ export function TaskBuilderModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
@@ -321,7 +321,7 @@ export function TaskBuilderModal({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
+                className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
               />
             </label>
             <label className="space-y-1">
@@ -330,7 +330,7 @@ export function TaskBuilderModal({
                 type="text"
                 value={course}
                 onChange={(e) => setCourse(e.target.value)}
-                className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
+                className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
               />
             </label>
             <label className="space-y-1">
@@ -339,7 +339,7 @@ export function TaskBuilderModal({
                 type="text"
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
-                className="h-8 w-full rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
+                className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] outline-none focus:border-paper-accent"
               />
             </label>
             <label className="space-y-1 sm:col-span-2">
@@ -348,12 +348,12 @@ export function TaskBuilderModal({
                 rows={3}
                 value={brief}
                 onChange={(e) => setBrief(e.target.value)}
-                className="w-full rounded border border-paper-border bg-paper-bg px-2.5 py-2 text-[12px] outline-none focus:border-paper-accent"
+                className="w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 py-2 text-[12px] outline-none focus:border-paper-accent"
               />
             </label>
           </div>
 
-          <div className="rounded border border-paper-border bg-paper-bg p-2.5">
+          <div className="rounded-lg border border-paper-border bg-paper-bg p-2.5">
             <Checkbox
               checked={includeStarterScene}
               onChange={setIncludeStarterScene}
@@ -366,7 +366,7 @@ export function TaskBuilderModal({
               Автоматические критерии проверки
             </div>
 
-            <div className="space-y-2 rounded border border-paper-border bg-paper-bg p-3">
+            <div className="space-y-2 rounded-lg border border-paper-border bg-paper-bg p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Checkbox
                   checked={useSize}
@@ -381,7 +381,7 @@ export function TaskBuilderModal({
                       max={2000}
                       value={widthMm}
                       onChange={(e) => setWidthMm(Number(e.target.value))}
-                      className="h-7 w-16 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                      className="h-7 w-16 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                     />
                     <span className="text-paper-muted">×</span>
                     <input
@@ -390,7 +390,7 @@ export function TaskBuilderModal({
                       max={2000}
                       value={heightMm}
                       onChange={(e) => setHeightMm(Number(e.target.value))}
-                      className="h-7 w-16 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                      className="h-7 w-16 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                     />
                     <span className="text-[11px] text-paper-muted">мм</span>
                   </div>
@@ -410,7 +410,7 @@ export function TaskBuilderModal({
                     max={600}
                     value={minDpi}
                     onChange={(e) => setMinDpi(Number(e.target.value))}
-                    className="h-7 w-20 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                   />
                 )}
               </div>
@@ -429,7 +429,7 @@ export function TaskBuilderModal({
                     step={0.5}
                     value={minBleedMm}
                     onChange={(e) => setMinBleedMm(Number(e.target.value))}
-                    className="h-7 w-20 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                   />
                 )}
               </div>
@@ -447,7 +447,7 @@ export function TaskBuilderModal({
                     max={50}
                     value={minLayersCount}
                     onChange={(e) => setMinLayersCount(Number(e.target.value))}
-                    className="h-7 w-20 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                   />
                 )}
               </div>
@@ -465,7 +465,7 @@ export function TaskBuilderModal({
                     max={24}
                     value={maxColors}
                     onChange={(e) => setMaxColors(Number(e.target.value))}
-                    className="h-7 w-20 rounded border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
                   />
                 )}
               </div>
@@ -500,12 +500,12 @@ export function TaskBuilderModal({
                   }
                 }}
                 placeholder="Например: Проверена иерархия заголовков"
-                className="h-7 flex-1 rounded border border-paper-border bg-paper-bg px-2 text-[12px] outline-none focus:border-paper-accent"
+                className="h-7 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[12px] outline-none focus:border-paper-accent"
               />
               <button
                 type="button"
                 onClick={addCustomItem}
-                className="flex h-7 items-center gap-1 rounded border border-paper-border bg-paper-bg px-2.5 text-[12px] hover:border-paper-accent"
+                className="flex h-7 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] hover:border-paper-accent"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Добавить
@@ -516,7 +516,7 @@ export function TaskBuilderModal({
                 {customItems.map((item, idx) => (
                   <li
                     key={`${idx}_${item}`}
-                    className="flex items-center justify-between rounded border border-paper-border bg-paper-bg px-2.5 py-1"
+                    className="flex items-center justify-between rounded-lg border border-paper-border bg-paper-bg px-2.5 py-1"
                   >
                     <span className="truncate">{item}</span>
                     <button

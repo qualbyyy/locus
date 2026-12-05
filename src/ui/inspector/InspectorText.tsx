@@ -208,7 +208,7 @@ export function InspectorText({
                 fontStyle: isItalic ? 'normal' : 'italic',
               })
             }
-            className={`flex h-6 w-8 shrink-0 items-center justify-center rounded border transition-colors ${
+            className={`flex h-6 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
               !italicAvailable
                 ? 'cursor-not-allowed border-paper-border bg-paper-bg text-paper-muted opacity-45'
                 : isItalic
@@ -283,7 +283,7 @@ export function InspectorText({
             type="button"
             title="ВСЕ ПРОПИСНЫЕ"
             onClick={() => onTransformTextCase([layer.id], 'upper')}
-            className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             <CaseUpper className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>АА</span>
@@ -292,7 +292,7 @@ export function InspectorText({
             type="button"
             title="все строчные"
             onClick={() => onTransformTextCase([layer.id], 'lower')}
-            className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             <CaseLower className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>аа</span>
@@ -301,7 +301,7 @@ export function InspectorText({
             type="button"
             title="С Заглавной Каждого Слова"
             onClick={() => onTransformTextCase([layer.id], 'title')}
-            className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
           >
             <CaseSensitive className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Аа</span>
@@ -354,7 +354,7 @@ export function InspectorText({
                 type="button"
                 title={label}
                 onClick={() => onUpdateLayers([layer.id], { align: id })}
-                className={`flex h-7 flex-1 items-center justify-center rounded border transition-colors ${
+                className={`flex h-7 flex-1 items-center justify-center rounded-lg border transition-colors ${
                   active
                     ? 'border-paper-accent bg-paper-accent text-white'
                     : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
@@ -504,7 +504,7 @@ export function InspectorText({
                       pathBaselineOffset: margin,
                     });
                   }}
-                  className="h-7 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+                  className="h-7 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
                 >
                   Сверху дугой
                 </button>
@@ -523,7 +523,7 @@ export function InspectorText({
                       pathBaselineOffset: -Math.round(layer.fontSize * 0.72 + margin),
                     });
                   }}
-                  className="h-7 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+                  className="h-7 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
                 >
                   Снизу дугой
                 </button>
@@ -601,7 +601,7 @@ export function InspectorText({
               type="button"
               disabled={!canSplitChars}
               onClick={() => onSplitText([layer.id], 'chars')}
-              className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+              className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
             >
               <Type className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
               <span>На буквы</span>
@@ -610,7 +610,7 @@ export function InspectorText({
               type="button"
               disabled={!canSplitLines}
               onClick={() => onSplitText([layer.id], 'lines')}
-              className="flex h-7 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+              className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
             >
               <Rows3 className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
               <span>На строки</span>
@@ -621,7 +621,7 @@ export function InspectorText({
           type="button"
           onClick={() => onConvertToOutlines([layer.id])}
           title="Перевести текст в кривые Безье (Ctrl+Shift+O)"
-          className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] font-medium text-paper-ink hover:bg-paper-hover"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] font-medium text-paper-ink hover:bg-paper-hover"
         >
           <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
           <span>В кривые (Ctrl+Shift+O)</span>

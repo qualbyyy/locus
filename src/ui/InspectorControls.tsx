@@ -340,7 +340,7 @@ export function FontFamilySelect({
                         removeProjectFontFamily(family);
                       }}
                       title={`Удалить шрифт ${family}`}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-bg hover:text-paper-danger"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-danger"
                     >
                       <Trash2 className="h-3 w-3" strokeWidth={1.75} />
                     </button>
@@ -461,7 +461,7 @@ export function TextContentField({
           e.currentTarget.blur();
         }
       }}
-      className="w-full resize-y rounded border border-paper-border bg-paper-bg px-2 py-1.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+      className="w-full resize-y rounded-lg border border-paper-border bg-paper-bg px-2 py-1.5 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
     />
   );
 }
@@ -502,7 +502,7 @@ export function AlignSection({
             type="button"
             title={title}
             onClick={() => onAlign(layerIds, mode)}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
+            className="flex h-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
           >
             <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -512,7 +512,7 @@ export function AlignSection({
         <button
           type="button"
           onClick={() => onAlign(layerIds, 'artboard_center')}
-          className="h-6 flex-1 rounded border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className="h-6 flex-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           Центр артборда
         </button>
@@ -521,7 +521,7 @@ export function AlignSection({
           disabled={!canDistribute}
           title="Распределить по горизонтали (от 3 слоёв)"
           onClick={() => onAlign(layerIds, 'distribute_h')}
-          className="flex h-6 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+          className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
         >
           <AlignHorizontalSpaceBetween className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
@@ -530,7 +530,7 @@ export function AlignSection({
           disabled={!canDistribute}
           title="Распределить по вертикали (от 3 слоёв)"
           onClick={() => onAlign(layerIds, 'distribute_v')}
-          className="flex h-6 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+          className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
         >
           <AlignVerticalSpaceBetween className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
@@ -538,7 +538,7 @@ export function AlignSection({
           type="button"
           title="Отразить по горизонтали"
           onClick={() => onFlip(layerIds, 'horizontal')}
-          className="flex h-6 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
+          className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
         >
           <FlipHorizontal2 className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
@@ -546,7 +546,7 @@ export function AlignSection({
           type="button"
           title="Отразить по вертикали"
           onClick={() => onFlip(layerIds, 'vertical')}
-          className="flex h-6 w-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
+          className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
         >
           <FlipVertical2 className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
