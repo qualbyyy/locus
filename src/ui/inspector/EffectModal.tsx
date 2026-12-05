@@ -186,13 +186,13 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) handleCancel();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-paper-ink/30 p-4"
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="animate-rise flex w-full max-w-sm flex-col overflow-hidden rounded-md border border-paper-border bg-paper-panel"
+        className="animate-modal-in flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
           <div className="flex min-w-0 items-center gap-2">

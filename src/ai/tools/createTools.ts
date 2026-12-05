@@ -276,7 +276,7 @@ export const CREATE_TOOLS: ToolSpec[] = [
           fontFamily: {
             type: 'string',
             description:
-              'Семейство шрифта (встроенное: Inter, Manrope, Golos Text, Playfair Display, JetBrains Mono, Unbounded или загруженное в проект)',
+              'Семейство шрифта (встроенное: Lytkin, Inter, Manrope, Golos Text, Playfair Display, JetBrains Mono, Unbounded или загруженное в проект)',
           },
           fontWeight: { type: 'integer', description: 'Жирность: 400 или 700' },
           lineHeight: { type: 'number', description: 'Межстрочный интервал, 0.6..4' },

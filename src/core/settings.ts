@@ -33,6 +33,8 @@ export const AUTOSAVE_DRAFT_PATH = 'autosave-draft.json';
 
 export type UiScale = 'compact' | 'normal';
 export type WorkspaceLayout = 'dock' | 'island';
+export type PanelArrangement = 'standard' | 'swapped' | 'right-stack' | 'left-stack';
+export type ToolbarPosition = 'left' | 'right' | 'bottom';
 
 export interface AppSettings {
   version: 1;
@@ -43,6 +45,8 @@ export interface AppSettings {
   customFontFamily: string;
   uiScale: UiScale;
   workspaceLayout: WorkspaceLayout;
+  panelArrangement: PanelArrangement;
+  toolbarPosition: ToolbarPosition;
   animationsEnabled: boolean;
   showGrid: boolean;
   gridSize: number;
@@ -86,10 +90,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   themeId: 'obsidian',
   accentColor: '#0070e7',
   customCanvasBg: null,
-  fontPreset: 'paper',
+  fontPreset: 'lytkin',
   customFontFamily: '',
   uiScale: 'normal',
   workspaceLayout: 'dock',
+  panelArrangement: 'standard',
+  toolbarPosition: 'left',
   animationsEnabled: true,
   showGrid: false,
   gridSize: 16,
@@ -165,6 +171,23 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   const uiScale: UiScale = src.uiScale === 'compact' ? 'compact' : 'normal';
   const workspaceLayout: WorkspaceLayout =
     src.workspaceLayout === 'island' ? 'island' : 'dock';
+  const validArrangements: PanelArrangement[] = [
+    'standard',
+    'swapped',
+    'right-stack',
+    'left-stack',
+  ];
+  const panelArrangement: PanelArrangement =
+    typeof src.panelArrangement === 'string' &&
+    validArrangements.includes(src.panelArrangement as PanelArrangement)
+      ? (src.panelArrangement as PanelArrangement)
+      : 'standard';
+  const validToolbarPositions: ToolbarPosition[] = ['left', 'right', 'bottom'];
+  const toolbarPosition: ToolbarPosition =
+    typeof src.toolbarPosition === 'string' &&
+    validToolbarPositions.includes(src.toolbarPosition as ToolbarPosition)
+      ? (src.toolbarPosition as ToolbarPosition)
+      : 'left';
 
   const customShortcuts: Record<string, string> = {};
   if (src.customShortcuts && typeof src.customShortcuts === 'object') {
@@ -204,6 +227,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     customFontFamily,
     uiScale,
     workspaceLayout,
+    panelArrangement,
+    toolbarPosition,
     animationsEnabled: readBool(
       src.animationsEnabled,
       DEFAULT_SETTINGS.animationsEnabled

@@ -98,6 +98,7 @@ import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
 import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
 import { TaskPanel } from './ui/education/TaskPanel';
 import { evaluateTask } from './education/taskEvaluator';
+import { useEducationLibraryStore } from './education/libraryStore';
 import { activateLoadedTask, useTaskStore } from './education/taskStore';
 import type { LocusTask } from './education/taskTypes';
 import { TutorialModal } from './ui/tutorial/TutorialModal';
@@ -167,6 +168,9 @@ export function App() {
   }, [activeTask, isTaskPanelOpen, manualCheckedIds, scene]);
 
   const [isStartModalOpen, setIsStartModalOpen] = useState(true);
+  const [startModalInitialTab, setStartModalInitialTab] =
+    useState<'digital' | 'print' | 'practicum' | 'demo'>('digital');
+  const [editingTaskForBuilder, setEditingTaskForBuilder] = useState<LocusTask | null>(null);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] =
     useState<SettingsTabId | null>(null);
@@ -272,6 +276,7 @@ export function App() {
   useEffect(() => {
     void useSettingsStore.getState().loadSettings();
     void useRuntimePolicyStore.getState().loadRuntimePolicy();
+    void useEducationLibraryStore.getState().loadLibrary();
   }, []);
 
   useEffect(() => {
@@ -937,7 +942,14 @@ export function App() {
     setShowLayers,
     openCommandBar,
     handleRunPreflight,
-    openTaskBuilder: () => setTaskBuilderOpen(true),
+    openTaskBuilder: () => {
+      setEditingTaskForBuilder(null);
+      setTaskBuilderOpen(true);
+    },
+    openLibraryManager: () => {
+      setStartModalInitialTab('practicum');
+      setIsStartModalOpen(true);
+    },
     toggleTaskPanel: () => setTaskPanelOpen(!isTaskPanelOpen),
     showNotice,
   });
@@ -1311,7 +1323,7 @@ export function App() {
     />
   );
 
-  const toolbarNode = showToolbar && !panelsCollapsed ? (
+  const toolbarNode = (
     <Toolbar
       activeTool={activeTool}
       showGrid={settings.showGrid}
@@ -1319,6 +1331,14 @@ export function App() {
       smartShapePreset={smartShapeOptions.preset}
       textToolMode={textToolMode}
       knifeToolMode={knifeToolMode}
+      orientation={settings.toolbarPosition === 'bottom' ? 'horizontal' : 'vertical'}
+      popoverSide={
+        settings.toolbarPosition === 'right'
+          ? 'left'
+          : settings.toolbarPosition === 'bottom'
+            ? 'top'
+            : 'right'
+      }
       onSelectTool={setActiveTool}
       onSelectShapePreset={(preset) => setSmartShapeOptions({ preset })}
       onSelectTextMode={setTextToolMode}
@@ -1329,7 +1349,72 @@ export function App() {
       onToggleSnap={handleToggleSnap}
       onFitArtboard={handleFitArtboard}
     />
-  ) : null;
+  );
+
+  const toolbarVisible = showToolbar && !panelsCollapsed;
+  const toolbarPos = settings.toolbarPosition;
+  const arrangement = settings.panelArrangement;
+
+  const layersSlotSide: 'left' | 'right' =
+    arrangement === 'swapped' || arrangement === 'right-stack' ? 'right' : 'left';
+  const inspectorSlotSide: 'left' | 'right' =
+    arrangement === 'swapped' || arrangement === 'left-stack' ? 'left' : 'right';
+
+  const TOOLBAR_W = 44;
+  const LAYERS_W = 248;
+  const INSPECTOR_W = 276;
+  const PANEL_GAP = 6;
+  const EDGE_PAD = isIsland ? 12 : 6;
+  const TOP_PAD = isIsland ? 56 : 6;
+  const BOTTOM_PAD = isIsland ? 12 : 6;
+
+  const toolbarLeftPx = toolbarPos === 'left' ? EDGE_PAD : null;
+  const toolbarRightPx = toolbarPos === 'right' ? EDGE_PAD : null;
+
+  const leftSideStart =
+    EDGE_PAD + (toolbarVisible && toolbarPos === 'left' ? TOOLBAR_W + PANEL_GAP : 0);
+  const rightSideStart =
+    EDGE_PAD + (toolbarVisible && toolbarPos === 'right' ? TOOLBAR_W + PANEL_GAP : 0);
+
+  let layersLeftPx: number | null = null;
+  let layersRightPx: number | null = null;
+  let inspectorLeftPx: number | null = null;
+  let inspectorRightPx: number | null = null;
+
+  if (arrangement === 'standard') {
+    layersLeftPx = leftSideStart;
+    inspectorRightPx = rightSideStart;
+  } else if (arrangement === 'swapped') {
+    inspectorLeftPx = leftSideStart;
+    layersRightPx = rightSideStart;
+  } else if (arrangement === 'left-stack') {
+    layersLeftPx = leftSideStart;
+    inspectorLeftPx = leftSideStart + (showLeftCard ? LAYERS_W + PANEL_GAP : 0);
+  } else {
+    inspectorRightPx = rightSideStart;
+    layersRightPx = rightSideStart + (showRightCard ? INSPECTOR_W + PANEL_GAP : 0);
+  }
+
+  let dockLeftInset = EDGE_PAD;
+  let dockRightInset = EDGE_PAD;
+  let dockBottomInset = EDGE_PAD;
+  if (!isIsland) {
+    if (toolbarVisible && toolbarPos === 'left') dockLeftInset += TOOLBAR_W + PANEL_GAP;
+    if (toolbarVisible && toolbarPos === 'right') dockRightInset += TOOLBAR_W + PANEL_GAP;
+    if (toolbarVisible && toolbarPos === 'bottom') dockBottomInset += 44 + PANEL_GAP;
+    if (showLeftCard) {
+      if (layersSlotSide === 'left') dockLeftInset += LAYERS_W + PANEL_GAP;
+      else dockRightInset += LAYERS_W + PANEL_GAP;
+    }
+    if (showRightCard) {
+      if (inspectorSlotSide === 'left') dockLeftInset += INSPECTOR_W + PANEL_GAP;
+      else dockRightInset += INSPECTOR_W + PANEL_GAP;
+    }
+  }
+
+  const sidePanelSurfaceCls = isIsland
+    ? 'rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow'
+    : 'rounded-xl border border-ui-border-soft bg-paper-panel';
 
   return (
     <div
@@ -1362,7 +1447,29 @@ export function App() {
         onFitArtboard={handleFitArtboard}
         onOpenSettings={() => openSettingsTab(null)}
         workspaceLayout={settings.workspaceLayout}
+        onChangeWorkspaceLayout={(workspaceLayout) => updateSettings({ workspaceLayout })}
         onToggleWorkspaceLayout={toggleWorkspaceLayout}
+        panelArrangement={settings.panelArrangement}
+        onChangePanelArrangement={(panelArrangement) => updateSettings({ panelArrangement })}
+        toolbarPosition={settings.toolbarPosition}
+        onChangeToolbarPosition={(toolbarPosition) => updateSettings({ toolbarPosition })}
+        showToolbar={showToolbar}
+        onToggleToolbar={() => setShowToolbar((v) => !v)}
+        showLayers={showLayers}
+        onToggleLayers={() => setShowLayers((v) => !v)}
+        showInspector={showInspector}
+        onToggleInspector={() => setShowInspector((v) => !v)}
+        onResetLayout={() => {
+          updateSettings({
+            workspaceLayout: 'dock',
+            panelArrangement: 'standard',
+            toolbarPosition: 'left',
+          });
+          setShowToolbar(true);
+          setShowLayers(true);
+          setShowInspector(true);
+          setPanelsCollapsed(false);
+        }}
         selectedCount={selectedIds.length}
         hasGroupSelected={hasGroupSel}
         hasTextSelected={hasTextSel}
@@ -1384,8 +1491,25 @@ export function App() {
         onTogglePanelsCollapse={togglePanelsCollapse}
       />
 
-      {isIsland ? (
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Persistent Canvas Viewport (never unmounts when switching Dock/Island or panels) */}
+        <div
+          style={
+            isIsland
+              ? undefined
+              : {
+                  top: 6,
+                  left: dockLeftInset,
+                  right: dockRightInset,
+                  bottom: dockBottomInset,
+                }
+          }
+          className={
+            isIsland
+              ? 'relative flex min-w-0 flex-1 overflow-hidden bg-paper-canvas'
+              : 'smoothing-corners absolute overflow-hidden bg-paper-canvas'
+          }
+        >
           <PaperCanvas
             ref={canvasRef}
             scene={scene}
@@ -1412,70 +1536,92 @@ export function App() {
               })
             }
           />
-
-          <div className="pointer-events-none fixed left-3 top-14 bottom-3 z-20 flex items-start gap-2">
-            {toolbarNode && <div className="pointer-events-auto">{toolbarNode}</div>}
-            {showLeftCard && (
-              <aside className="pointer-events-auto flex h-full max-h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel/95 shadow-2xl backdrop-blur-md">
-                {leftCardContent}
-              </aside>
-            )}
-          </div>
-
-          {showRightCard && (
-            <div className="pointer-events-none fixed right-3 top-14 bottom-3 z-20 flex items-start">
-              <aside className="pointer-events-auto flex h-full max-h-full w-[276px] shrink-0 flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel/95 shadow-2xl backdrop-blur-md">
-                {inspectorNode}
-              </aside>
-            </div>
-          )}
         </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden p-1.5">
+
+        {/* Animated Toolbar */}
+        <div
+          aria-hidden={!toolbarVisible}
+          style={
+            toolbarPos === 'bottom'
+              ? {
+                  bottom: BOTTOM_PAD,
+                  left: '50%',
+                  transform: toolbarVisible
+                    ? 'translate3d(-50%, 0, 0)'
+                    : 'translate3d(-50%, 18px, 0)',
+                }
+              : {
+                  top: TOP_PAD,
+                  bottom: BOTTOM_PAD,
+                  ...(toolbarLeftPx !== null
+                    ? { left: toolbarLeftPx }
+                    : { right: toolbarRightPx ?? EDGE_PAD }),
+                  transform: toolbarVisible
+                    ? 'translate3d(0, 0, 0)'
+                    : toolbarPos === 'right'
+                      ? 'translate3d(24px, 0, 0)'
+                      : 'translate3d(-24px, 0, 0)',
+                }
+          }
+          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} ${
+            toolbarVisible
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        >
           {toolbarNode}
-
-          {showLeftCard && (
-            <aside className="flex w-[248px] shrink-0 flex-col overflow-hidden rounded-xl border border-ui-border-soft bg-paper-panel">
-              {leftCardContent}
-            </aside>
-          )}
-
-          <div className="smoothing-corners relative flex min-w-0 flex-1 overflow-hidden bg-paper-canvas">
-            <PaperCanvas
-              ref={canvasRef}
-              scene={scene}
-              selectedIds={selectedIds}
-              selectedNode={selectedNode}
-              activeTool={activeTool}
-              isSpacePanning={isSpacePanning}
-              outlineMode={outlineMode}
-              onZoomChange={setZoomPercent}
-              onColorSampled={(hex, target) =>
-                showNotice(
-                  target === 'stroke'
-                    ? `Цвет обводки: ${hex}`
-                    : `Цвет заливки: ${hex}`
-                )
-              }
-              onOpenContextMenu={({ x, y, layerId }) =>
-                setContextMenu({
-                  x,
-                  y,
-                  area: 'canvas',
-                  layerIds: layerId ? [layerId] : [],
-                  editableElement: null,
-                })
-              }
-            />
-          </div>
-
-          {showRightCard && (
-            <aside className="flex w-[276px] shrink-0 flex-col overflow-hidden rounded-xl border border-ui-border-soft bg-paper-panel">
-              {inspectorNode}
-            </aside>
-          )}
         </div>
-      )}
+
+        {/* Animated Left Card (Layers / Assets / Task) */}
+        <aside
+          aria-hidden={!showLeftCard}
+          style={{
+            top: TOP_PAD,
+            bottom: BOTTOM_PAD,
+            width: LAYERS_W,
+            ...(layersLeftPx !== null
+              ? { left: layersLeftPx }
+              : { right: layersRightPx ?? EDGE_PAD }),
+            transform: showLeftCard
+              ? 'translate3d(0, 0, 0)'
+              : layersSlotSide === 'right'
+                ? 'translate3d(28px, 0, 0)'
+                : 'translate3d(-28px, 0, 0)',
+          }}
+          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
+            showLeftCard
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        >
+          {leftCardContent}
+        </aside>
+
+        {/* Animated Inspector Card */}
+        <aside
+          aria-hidden={!showRightCard}
+          style={{
+            top: TOP_PAD,
+            bottom: BOTTOM_PAD,
+            width: INSPECTOR_W,
+            ...(inspectorLeftPx !== null
+              ? { left: inspectorLeftPx }
+              : { right: inspectorRightPx ?? EDGE_PAD }),
+            transform: showRightCard
+              ? 'translate3d(0, 0, 0)'
+              : inspectorSlotSide === 'right'
+                ? 'translate3d(28px, 0, 0)'
+                : 'translate3d(-28px, 0, 0)',
+          }}
+          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
+            showRightCard
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        >
+          {inspectorNode}
+        </aside>
+      </div>
 
       {contextMenu && (
         <ContextMenu
@@ -1536,7 +1682,7 @@ export function App() {
       {notice && (
         <div
           onClick={() => setNotice(null)}
-          className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 cursor-pointer rounded border border-paper-border bg-paper-panel px-3 py-1.5 text-[12px] text-paper-ink"
+          className="animate-rise fixed bottom-4 left-1/2 z-40 -translate-x-1/2 cursor-pointer rounded-xl border border-ui-border-soft bg-ui-elevated px-3.5 py-2 text-[12px] font-medium text-paper-ink ui-surface-shadow"
         >
           {notice}
         </div>
@@ -1557,7 +1703,12 @@ export function App() {
 
       <StartModal
         isOpen={isStartModalOpen}
-        onClose={() => setIsStartModalOpen(false)}
+        initialTab={startModalInitialTab}
+        currentScene={scene}
+        onClose={() => {
+          setIsStartModalOpen(false);
+          setStartModalInitialTab('digital');
+        }}
         onCreateDocument={handleCreateDocument}
         onOpenProject={requestOpenProject}
         onRestoreDraft={handleRestoreDraft}
@@ -1579,6 +1730,17 @@ export function App() {
           });
           showNotice(`Демо «${demoScene.name}» открыто`);
         }}
+        onCreateTaskInBuilder={() => {
+          setIsStartModalOpen(false);
+          setEditingTaskForBuilder(null);
+          setTaskBuilderOpen(true);
+        }}
+        onEditTaskInBuilder={(task: LocusTask) => {
+          setIsStartModalOpen(false);
+          setEditingTaskForBuilder(task);
+          setTaskBuilderOpen(true);
+        }}
+        onNotice={showNotice}
       />
 
       <SettingsModal
@@ -1649,7 +1811,15 @@ export function App() {
       <TaskBuilderModal
         isOpen={taskBuilderOpen}
         currentScene={scene}
-        onClose={() => setTaskBuilderOpen(false)}
+        editingTask={editingTaskForBuilder}
+        onClose={() => {
+          setTaskBuilderOpen(false);
+          setEditingTaskForBuilder(null);
+        }}
+        onSaveToLibrary={(task) => {
+          const saved = useEducationLibraryStore.getState().saveTask(task);
+          showNotice(`Задание «${saved.title}» сохранено в практикум`);
+        }}
         onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
         onError={showNotice}
       />

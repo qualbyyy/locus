@@ -71,14 +71,14 @@ export function AboutTab() {
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           О приложении
         </span>
-        <div className="flex items-center gap-3 rounded border border-paper-border bg-paper-bg/50 p-3">
+        <div className="flex items-center gap-3 rounded-xl border border-ui-border-soft bg-paper-bg/50 p-3">
           <img
             src="/icon.svg"
             alt={`Логотип ${APP_INFO.name}`}
-            className="h-12 w-12 shrink-0 rounded-[10px] border border-paper-border"
+            className="h-12 w-12 shrink-0 rounded-[11px]"
           />
           <div className="min-w-0">
-            <div className="text-[14px] font-semibold text-paper-ink">
+            <div className="font-brand text-[15px] font-bold tracking-tight text-paper-ink">
               {APP_INFO.name}
             </div>
             <p className="mt-1 text-[12px] text-paper-muted">

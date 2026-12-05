@@ -254,6 +254,7 @@ export interface PathLayer extends BaseLayer {
 }
 
 export type BuiltinFontFamily =
+  | 'Lytkin'
   | 'Inter'
   | 'Manrope'
   | 'Golos Text'

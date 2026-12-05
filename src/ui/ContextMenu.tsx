@@ -64,7 +64,7 @@ export function ContextMenu({
         event.preventDefault();
         event.stopPropagation();
       }}
-      className="animate-fade-in fixed z-[70] min-w-52 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] text-paper-ink shadow-2xl"
+      className="animate-menu-in fixed z-[70] min-w-52 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] text-paper-ink ui-surface-shadow"
       style={{ left: position.x, top: position.y }}
     >
       {items.map((item) => (

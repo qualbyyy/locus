@@ -40,6 +40,7 @@ describe('UI typography presets', () => {
   });
 
   it('builds font stacks for presets and a custom family', () => {
+    expect(getFontStacks('lytkin', null).ui).toContain('Lytkin');
     expect(getFontStacks('paper', null).ui).toContain('Golos Text');
     expect(getFontStacks('editorial', null).display).toContain('Playfair Display');
     expect(getFontStacks('custom', 'My Font').ui).toContain('"My Font"');

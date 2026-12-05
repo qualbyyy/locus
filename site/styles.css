@@ -1,4 +1,52 @@
 @font-face {
+  font-family: "Lytkin";
+  src: url("assets/fonts/Lytkin-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lytkin";
+  src: url("assets/fonts/Lytkin-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lytkin";
+  src: url("assets/fonts/Lytkin-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lytkin";
+  src: url("assets/fonts/Lytkin-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Unbounded";
+  src: url("assets/fonts/Unbounded-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Unbounded";
+  src: url("assets/fonts/Unbounded-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Manrope";
   src: url("assets/fonts/Manrope-Regular.ttf") format("truetype");
   font-weight: 400;
@@ -47,19 +95,20 @@
 }
 
 :root {
-  --paper-bg: #f5f2eb;
-  --paper-canvas: #ebe6dc;
-  --paper-panel: #faf8f4;
-  --paper-hover: #f0ece3;
-  --paper-border: #dfd9ce;
-  --paper-accent: #da7756;
-  --paper-accent-hover: #c86443;
-  --paper-ink: #1c1b1a;
-  --paper-muted: #6b665e;
-  --paper-danger: #b83b2e;
+  --paper-bg: #181818;
+  --paper-canvas: #111112;
+  --paper-panel: #1e1e20;
+  --paper-hover: #2a2a2d;
+  --paper-border: #2d2d30;
+  --paper-accent: #0070e7;
+  --paper-accent-hover: #1e82ed;
+  --paper-ink: #f5f5f7;
+  --paper-muted: #98989d;
+  --paper-danger: #ff6a6a;
 
-  --font-ui: "Golos Text", "Manrope", system-ui, sans-serif;
-  --font-display: "Manrope", "Golos Text", system-ui, sans-serif;
+  --font-ui: "Lytkin", "Golos Text", "Manrope", system-ui, sans-serif;
+  --font-display: "Lytkin", "Manrope", "Golos Text", system-ui, sans-serif;
+  --font-brand: "Unbounded", "Lytkin", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
 }
 
@@ -118,7 +167,7 @@ input:focus-visible {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(245, 242, 235, 0.9);
+  background: rgba(24, 24, 24, 0.86);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--paper-border);
 }
@@ -138,6 +187,13 @@ input:focus-visible {
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 1.1rem;
+}
+
+.brand-name,
+.brand-word {
+  font-family: var(--font-brand);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .badge {
@@ -192,7 +248,7 @@ input:focus-visible {
 
 .btn-primary {
   background: var(--paper-accent);
-  color: #fffdf9;
+  color: #ffffff;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -280,7 +336,7 @@ input:focus-visible {
   border: 1px solid var(--paper-border);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 16px 36px rgba(28, 27, 26, 0.06);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
 }
 
 .hero-card-bar {
@@ -344,7 +400,7 @@ input:focus-visible {
   border: 1px solid var(--paper-border);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 14px 34px rgba(28, 27, 26, 0.05);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.32);
 }
 
 .toolbar {
@@ -649,7 +705,7 @@ input[type="range"] {
 .os-tab.is-active {
   background: var(--paper-panel);
   color: var(--paper-ink);
-  box-shadow: 0 1px 2px rgba(28, 27, 26, 0.08);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .download-grid {

@@ -96,6 +96,7 @@ export interface UseMenuModelOptions {
   openCommandBar: () => void;
   handleRunPreflight: () => void;
   openTaskBuilder?: () => void;
+  openLibraryManager?: () => void;
   toggleTaskPanel?: () => void;
   showNotice: (message: string) => void;
 }
@@ -166,6 +167,7 @@ export function useMenuModel({
   openCommandBar,
   handleRunPreflight,
   openTaskBuilder,
+  openLibraryManager,
   toggleTaskPanel,
   showNotice,
 }: UseMenuModelOptions) {
@@ -359,6 +361,7 @@ export function useMenuModel({
       onOpenCommandBar: openCommandBar,
       onRunPreflight: handleRunPreflight,
       onOpenTaskBuilder: openTaskBuilder,
+      onOpenLibraryManager: openLibraryManager,
       onToggleTaskPanel: toggleTaskPanel,
     }),
     [
@@ -401,6 +404,7 @@ export function useMenuModel({
       openRasterExport,
       openSettingsTab,
       openTaskBuilder,
+      openLibraryManager,
       openTutorial,
       requestNewProject,
       requestOpenProject,

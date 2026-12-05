@@ -13,7 +13,9 @@ import { Checkbox } from '../controls';
 interface TaskBuilderModalProps {
   isOpen: boolean;
   currentScene: Scene;
+  editingTask?: LocusTask | null;
   onClose: () => void;
+  onSaveToLibrary?: (task: LocusTask) => void;
   onSaved: (target: string) => void;
   onError: (message: string) => void;
 }
@@ -25,7 +27,9 @@ function createId(prefix: string): string {
 export function TaskBuilderModal({
   isOpen,
   currentScene,
+  editingTask = null,
   onClose,
+  onSaveToLibrary,
   onSaved,
   onError,
 }: TaskBuilderModalProps) {
@@ -64,6 +68,72 @@ export function TaskBuilderModal({
   const [customItems, setCustomItems] = useState<string[]>([]);
   const [newCustomText, setNewCustomText] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingTask) {
+      setTitle(editingTask.title);
+      setCourse(editingTask.course ?? '');
+      setAuthor(editingTask.author ?? '');
+      setBrief(editingTask.brief);
+      setIncludeStarterScene(Boolean(editingTask.starterScene));
+
+      const sizeCrit = editingTask.criteria.find((c) => c.kind === 'artboard_size_mm');
+      setUseSize(Boolean(sizeCrit));
+      setWidthMm(sizeCrit?.params?.widthMm ?? (currentW || 90));
+      setHeightMm(sizeCrit?.params?.heightMm ?? (currentH || 50));
+
+      const dpiCrit = editingTask.criteria.find((c) => c.kind === 'min_dpi');
+      setUseDpi(Boolean(dpiCrit));
+      setMinDpi(dpiCrit?.params?.minDpi ?? 300);
+
+      const bleedCrit = editingTask.criteria.find((c) => c.kind === 'bleed_required');
+      setUseBleed(Boolean(bleedCrit));
+      setMinBleedMm(bleedCrit?.params?.minBleedMm ?? 2);
+
+      setUsePreflight(editingTask.criteria.some((c) => c.kind === 'preflight_no_errors'));
+
+      const layersCrit = editingTask.criteria.find((c) => c.kind === 'min_layers');
+      setUseMinLayers(Boolean(layersCrit));
+      setMinLayersCount(layersCrit?.params?.count ?? 3);
+
+      setUseTextOutlined(editingTask.criteria.some((c) => c.kind === 'text_outlined'));
+
+      const colorCrit = editingTask.criteria.find((c) => c.kind === 'swatches_limit');
+      setUseColorLimit(Boolean(colorCrit));
+      setMaxColors(colorCrit?.params?.maxColors ?? 3);
+
+      setCustomItems(
+        editingTask.criteria
+          .filter((c) => c.kind === 'custom_checklist')
+          .map((c) => c.title)
+      );
+      setNewCustomText('');
+    } else {
+      setTitle('Новое практическое задание');
+      setCourse('Допечатная подготовка');
+      setAuthor('Преподаватель');
+      setBrief(
+        'Подготовьте макет по заданным техническим требованиям, проверьте вылеты под обрез и отсутствие ошибок в «Проверке к печати».'
+      );
+      setIncludeStarterScene(true);
+      setUseSize(true);
+      setWidthMm(currentW || 90);
+      setHeightMm(currentH || 50);
+      setUseDpi(true);
+      setMinDpi(300);
+      setUseBleed(true);
+      setMinBleedMm(2);
+      setUsePreflight(true);
+      setUseMinLayers(true);
+      setMinLayersCount(3);
+      setUseTextOutlined(false);
+      setUseColorLimit(false);
+      setMaxColors(3);
+      setCustomItems([]);
+      setNewCustomText('');
+    }
+  }, [isOpen, editingTask, currentW, currentH]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -145,16 +215,32 @@ export function TaskBuilderModal({
       });
     });
 
+    const starterScene = includeStarterScene
+      ? editingTask?.starterScene
+        ? structuredClone(editingTask.starterScene)
+        : structuredClone(currentScene)
+      : undefined;
+
     return {
       version: 1,
-      id: createId('task'),
+      id: editingTask?.id ?? createId('task'),
       title: title.trim() || 'Практическое задание',
       course: course.trim() || undefined,
       author: author.trim() || undefined,
       brief: brief.trim() || 'Выполните макет согласно критериям.',
-      ...(includeStarterScene ? { starterScene: structuredClone(currentScene) } : {}),
+      ...(starterScene ? { starterScene } : {}),
       criteria,
     };
+  };
+
+  const handleSaveToLibrary = () => {
+    const task = buildTask();
+    if (task.criteria.length === 0) {
+      onError('Добавьте хотя бы один критерий проверки');
+      return;
+    }
+    onSaveToLibrary?.(task);
+    onClose();
   };
 
   const handleSaveTaskFile = async () => {
@@ -200,7 +286,7 @@ export function TaskBuilderModal({
 
   return (
     <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -209,12 +295,14 @@ export function TaskBuilderModal({
         role="dialog"
         aria-modal="true"
         aria-label="Конструктор задания (.locus-task)"
-        className="animate-rise flex max-h-[88vh] w-full max-w-[580px] flex-col rounded-lg border border-paper-border bg-paper-panel text-paper-ink"
+        className="animate-modal-in flex max-h-[88vh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow"
       >
-        <div className="flex items-center justify-between border-b border-paper-border px-4 py-3">
+        <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
             <ClipboardPlus className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
-            <h2 className="text-[14px] font-semibold">Создать учебное задание (.locus-task)</h2>
+            <h2 className="text-[14px] font-semibold">
+              {editingTask ? 'Редактировать задание' : 'Создать учебное задание (.locus-task)'}
+            </h2>
           </div>
           <button
             type="button"
@@ -447,29 +535,39 @@ export function TaskBuilderModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-paper-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border-soft px-4 py-3">
           <button
             type="button"
             onClick={handleTestNow}
-            className="flex h-8 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-3 text-[12px] font-medium hover:border-paper-accent"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control px-3 text-[12px] font-medium hover:border-paper-accent"
           >
             <Play className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
             Открыть в панели
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="h-8 rounded border border-paper-border bg-paper-bg px-3 text-[12px] hover:bg-paper-hover"
+              className="h-8 rounded-lg border border-ui-border-soft bg-ui-control px-3 text-[12px] hover:bg-paper-hover"
             >
               Отмена
             </button>
+            {onSaveToLibrary && (
+              <button
+                type="button"
+                onClick={handleSaveToLibrary}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-paper-accent/50 bg-paper-accent/15 px-3 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/25"
+              >
+                <Save className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+                В библиотеку
+              </button>
+            )}
             <button
               type="button"
               disabled={isSaving}
               onClick={() => void handleSaveTaskFile()}
-              className="flex h-8 items-center gap-1.5 rounded bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
+              className="flex h-8 items-center gap-1.5 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
               {isSaving ? 'Сохранение…' : 'Сохранить .locus-task'}

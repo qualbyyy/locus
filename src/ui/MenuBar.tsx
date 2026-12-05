@@ -109,6 +109,7 @@ export interface MenuBarActions {
   onOpenCommandBar: () => void;
   onRunPreflight: () => void;
   onOpenTaskBuilder?: () => void;
+  onOpenLibraryManager?: () => void;
   onToggleTaskPanel?: () => void;
 }
 
@@ -145,7 +146,7 @@ const WARP_MENU_ITEMS: Array<{ style: WarpStyle; label: string }> = [
 function MenuDropdown({
   items,
   onSelectDone,
-  className = 'absolute left-0 top-full z-50 mt-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl',
+  className = 'animate-menu-in absolute left-0 top-full z-50 mt-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] ui-surface-shadow',
 }: {
   items: MenuItem[];
   onSelectDone: () => void;
@@ -295,8 +296,16 @@ export function MenuBar({
           { label: 'Добавить артборд', onClick: actions.onAddArtboard },
           { label: 'Параметры документа…', onClick: actions.onOpenDocSetup },
           { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
-          ...(actions.onOpenTaskBuilder
-            ? [{ type: 'sep' as const }, { label: 'Создать задание (.locus-task)…', onClick: actions.onOpenTaskBuilder }]
+          ...(actions.onOpenTaskBuilder || actions.onOpenLibraryManager
+            ? [
+                { type: 'sep' as const },
+                ...(actions.onOpenTaskBuilder
+                  ? [{ label: 'Создать задание (.locus-task)…', onClick: actions.onOpenTaskBuilder }]
+                  : []),
+                ...(actions.onOpenLibraryManager
+                  ? [{ label: 'Управление практикумами и демо…', onClick: actions.onOpenLibraryManager }]
+                  : []),
+              ]
             : []),
         ],
       },
@@ -562,7 +571,7 @@ export function MenuBar({
           }`}
         >
           <img src="/icon.svg" alt="Locus" className="h-4.5 w-4.5 rounded" />
-          <span className="hidden sm:inline tracking-tight">Locus</span>
+          <span className="hidden font-brand font-bold tracking-tight sm:inline">Locus</span>
           <ChevronRight
             className={`h-3 w-3 text-paper-muted transition-transform ${compactOpen ? 'rotate-90' : ''}`}
             strokeWidth={1.75}
@@ -570,7 +579,7 @@ export function MenuBar({
         </button>
 
         {compactOpen && (
-          <div className="absolute left-0 top-full z-50 mt-1.5 min-w-44 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl">
+          <div className="animate-menu-in absolute left-0 top-full z-50 mt-1.5 min-w-44 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] ui-surface-shadow">
             {menus.map((menu) => {
               const isOpen = openMenuId === menu.id;
               return (
@@ -594,7 +603,7 @@ export function MenuBar({
                   {isOpen && (
                     <MenuDropdown
                       items={menu.items}
-                      className="absolute left-full top-0 z-50 ml-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] shadow-2xl"
+                      className="animate-menu-in absolute left-full top-0 z-50 ml-1 min-w-56 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] ui-surface-shadow"
                       onSelectDone={() => {
                         setOpenMenuId(null);
                         setCompactOpen(false);

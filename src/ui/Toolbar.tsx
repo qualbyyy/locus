@@ -44,6 +44,8 @@ export interface ToolbarProps {
   smartShapePreset?: SmartShapePreset;
   textToolMode?: 'point' | 'path';
   knifeToolMode?: 'knife' | 'scissors';
+  orientation?: 'vertical' | 'horizontal';
+  popoverSide?: 'right' | 'left' | 'top';
   onSelectTool: (tool: ToolType) => void;
   onSelectShapePreset?: (preset: SmartShapePreset) => void;
   onSelectTextMode?: (mode: 'point' | 'path') => void;
@@ -104,7 +106,31 @@ const TOOLS: ToolButtonDef[] = [
 const HOLD_DELAY_MS = 280;
 const VIEWPORT_PADDING = 8;
 
-function clampPopoverPosition(anchorRect: DOMRect, panelWidth: number, panelHeight: number) {
+function clampPopoverPosition(
+  anchorRect: DOMRect,
+  panelWidth: number,
+  panelHeight: number,
+  side: 'right' | 'left' | 'top' = 'right'
+) {
+  if (side === 'left') {
+    const left = Math.max(VIEWPORT_PADDING, anchorRect.left - panelWidth - 6);
+    const top = Math.max(
+      VIEWPORT_PADDING,
+      Math.min(window.innerHeight - panelHeight - VIEWPORT_PADDING, anchorRect.top)
+    );
+    return { left, top };
+  }
+  if (side === 'top') {
+    const left = Math.max(
+      VIEWPORT_PADDING,
+      Math.min(
+        window.innerWidth - panelWidth - VIEWPORT_PADDING,
+        anchorRect.left + anchorRect.width / 2 - panelWidth / 2
+      )
+    );
+    const top = Math.max(VIEWPORT_PADDING, anchorRect.top - panelHeight - 6);
+    return { left, top };
+  }
   const left = Math.min(
     window.innerWidth - panelWidth - VIEWPORT_PADDING,
     anchorRect.right + 6
@@ -123,6 +149,8 @@ export function Toolbar({
   smartShapePreset = 'ellipse',
   textToolMode = 'point',
   knifeToolMode = 'knife',
+  orientation = 'vertical',
+  popoverSide = 'right',
   onSelectTool,
   onSelectShapePreset,
   onSelectTextMode,
@@ -255,10 +283,11 @@ export function Toolbar({
       clampPopoverPosition(
         anchorRect,
         popRect?.width ?? (drawerOpen ? 236 : 220),
-        popRect?.height ?? (drawerOpen ? 360 : 180)
+        popRect?.height ?? (drawerOpen ? 360 : 180),
+        popoverSide
       )
     );
-  }, [anyMenuOpen, drawerOpen, flyoutTool]);
+  }, [anyMenuOpen, drawerOpen, flyoutTool, popoverSide]);
 
   useEffect(() => {
     if (!anyMenuOpen) return;
@@ -404,12 +433,24 @@ export function Toolbar({
     [activeTool, onSelectTool, subToolsByTool]
   );
 
+  const isHorizontal = orientation === 'horizontal';
+
   return (
     <aside
       data-tour="toolbar.root"
-      className="flex w-11 shrink-0 flex-col items-center justify-between rounded-xl border border-ui-border-soft bg-paper-panel py-2 shadow-sm"
+      className={
+        isHorizontal
+          ? 'flex h-11 shrink-0 flex-row items-center gap-1 rounded-xl border border-ui-border-soft bg-paper-panel px-2 shadow-sm'
+          : 'flex h-full w-11 shrink-0 flex-col items-center justify-between rounded-xl border border-ui-border-soft bg-paper-panel py-2 shadow-sm'
+      }
     >
-      <div className="flex flex-col items-center gap-1">
+      <div
+        className={
+          isHorizontal
+            ? 'flex flex-row items-center gap-1'
+            : 'flex flex-col items-center gap-1'
+        }
+      >
         {TOOLS.map((def) => {
           const { id } = def;
           const active = activeTool === id;
@@ -479,7 +520,11 @@ export function Toolbar({
           );
         })}
 
-        <span className="my-1 h-px w-6 bg-ui-border-soft" />
+        <span
+          className={
+            isHorizontal ? 'mx-1 h-6 w-px bg-ui-border-soft' : 'my-1 h-px w-6 bg-ui-border-soft'
+          }
+        />
 
         <button
           type="button"
@@ -526,8 +571,18 @@ export function Toolbar({
         </button>
       </div>
 
-      <div className="flex flex-col items-center gap-1">
-        <span className="my-1 h-px w-6 bg-ui-border-soft" />
+      <div
+        className={
+          isHorizontal
+            ? 'flex flex-row items-center gap-1'
+            : 'flex flex-col items-center gap-1'
+        }
+      >
+        <span
+          className={
+            isHorizontal ? 'mx-1 h-6 w-px bg-ui-border-soft' : 'my-1 h-px w-6 bg-ui-border-soft'
+          }
+        />
         <button
           type="button"
           data-tour="toolbar.grid"
@@ -577,7 +632,7 @@ export function Toolbar({
               left: popoverCoords ? `${popoverCoords.left}px` : '-9999px',
               top: popoverCoords ? `${popoverCoords.top}px` : '-9999px',
             }}
-            className="fixed z-[80] min-w-[228px] max-w-[264px] rounded-xl border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink shadow-2xl"
+            className="animate-menu-in fixed z-[80] min-w-[228px] max-w-[264px] rounded-xl border border-paper-border bg-paper-panel p-1.5 text-[12px] text-paper-ink ui-surface-shadow"
           >
             {drawerOpen ? (
               <div className="flex flex-col gap-2">

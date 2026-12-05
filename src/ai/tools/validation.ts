@@ -19,6 +19,7 @@ export interface ToolSpec {
 }
 
 export const FONT_FAMILIES: BuiltinFontFamily[] = [
+  'Lytkin',
   'Inter',
   'Manrope',
   'Golos Text',

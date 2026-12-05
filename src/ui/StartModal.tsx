@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Check,
   ClipboardCheck,
+  Copy,
+  Download,
   FilePlus2,
   FolderOpen,
+  Pencil,
   Play,
+  Plus,
   Printer,
   RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
+import { documentFileBaseName } from '../core/documentFile';
 import { clearSceneDraft, loadSceneDraft } from '../core/settings';
 import {
   DOCUMENT_PRESETS,
@@ -18,13 +27,19 @@ import {
   type Scene,
 } from '../core/types';
 import { mmToPx, pxToMm } from '../core/units';
-import { BUILTIN_TASKS } from '../education/builtinTasks';
-import { DEMO_ITEMS } from '../education/demoScenes';
+import {
+  getManagedDemos,
+  getManagedTasks,
+  useEducationLibraryStore,
+} from '../education/libraryStore';
+import { parseLocusTaskBytes, serializeLocusTask } from '../education/taskEvaluator';
 import type { LocusTask } from '../education/taskTypes';
+import { openLocusFromBytes } from '../export/projectFile';
+import { pickOpenFile, saveFileBytes } from '../platform/io';
 import { NumberField } from './InspectorControls';
 import { ColorField, Select } from './controls';
 
-type StartTabId = 'digital' | 'print' | 'practicum' | 'demo';
+export type StartTabId = 'digital' | 'print' | 'practicum' | 'demo';
 
 function PresetRatioPreview({
   width,
@@ -56,6 +71,8 @@ function PresetRatioPreview({
 
 interface StartModalProps {
   isOpen: boolean;
+  initialTab?: StartTabId;
+  currentScene?: Scene;
   onClose: () => void;
   onCreateDocument: (opts: {
     name: string;
@@ -71,6 +88,9 @@ interface StartModalProps {
   onOpenTutorial?: () => void;
   onOpenTask?: (task: LocusTask) => void;
   onOpenDemoScene?: (scene: Scene) => void;
+  onCreateTaskInBuilder?: () => void;
+  onEditTaskInBuilder?: (task: LocusTask) => void;
+  onNotice?: (message: string) => void;
 }
 
 const START_TABS: Array<{ id: StartTabId; label: string; Icon: typeof FilePlus2 }> = [
@@ -82,6 +102,8 @@ const START_TABS: Array<{ id: StartTabId; label: string; Icon: typeof FilePlus2 
 
 export function StartModal({
   isOpen,
+  initialTab = 'digital',
+  currentScene,
   onClose,
   onCreateDocument,
   onOpenProject,
@@ -89,6 +111,9 @@ export function StartModal({
   onOpenTutorial,
   onOpenTask,
   onOpenDemoScene,
+  onCreateTaskInBuilder,
+  onEditTaskInBuilder,
+  onNotice,
 }: StartModalProps) {
   const digitalPresets = useMemo(
     () => DOCUMENT_PRESETS.filter((p) => p.category !== 'print'),
@@ -99,7 +124,7 @@ export function StartModal({
     []
   );
 
-  const [activeTab, setActiveTab] = useState<StartTabId>('digital');
+  const [activeTab, setActiveTab] = useState<StartTabId>(initialTab);
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     digitalPresets[0]?.id ?? DOCUMENT_PRESETS[0].id
   );
@@ -129,6 +154,44 @@ export function StartModal({
 
   const [draft, setDraft] = useState<{ savedAt: number; scene: Scene } | null>(null);
 
+  const libraryState = useEducationLibraryStore();
+  const managedTasks = useMemo(() => getManagedTasks(libraryState), [libraryState]);
+  const managedDemos = useMemo(() => getManagedDemos(libraryState), [libraryState]);
+  const hasModifiedBuiltinTasks =
+    libraryState.hiddenBuiltinTaskIds.length > 0 ||
+    Object.keys(libraryState.taskOverrides).length > 0;
+  const hasModifiedBuiltinDemos =
+    libraryState.hiddenBuiltinDemoIds.length > 0 ||
+    Object.keys(libraryState.demoOverrides).length > 0;
+
+  const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
+  const [taskDraftTitle, setTaskDraftTitle] = useState('');
+  const [taskDraftCourse, setTaskDraftCourse] = useState('');
+  const [taskDraftBrief, setTaskDraftBrief] = useState('');
+  const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState<string | null>(null);
+
+  const [editingDemoId, setEditingDemoId] = useState<string | null>(null);
+  const [demoDraftTitle, setDemoDraftTitle] = useState('');
+  const [demoDraftSubtitle, setDemoDraftSubtitle] = useState('');
+  const [demoDraftBadges, setDemoDraftBadges] = useState('');
+  const [confirmDeleteDemoId, setConfirmDeleteDemoId] = useState<string | null>(null);
+
+  const [creatingDemoFromScene, setCreatingDemoFromScene] = useState(false);
+  const [newDemoTitle, setNewDemoTitle] = useState('');
+  const [newDemoSubtitle, setNewDemoSubtitle] = useState('');
+  const [newDemoBadges, setNewDemoBadges] = useState('Демо, Макет');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    setRenamingTaskId(null);
+    setConfirmDeleteTaskId(null);
+    setEditingDemoId(null);
+    setConfirmDeleteDemoId(null);
+    setCreatingDemoFromScene(false);
+    void useEducationLibraryStore.getState().loadLibrary();
+  }, [isOpen, initialTab]);
+
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -144,12 +207,36 @@ export function StartModal({
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (
+          renamingTaskId ||
+          editingDemoId ||
+          creatingDemoFromScene ||
+          confirmDeleteTaskId ||
+          confirmDeleteDemoId
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          setRenamingTaskId(null);
+          setEditingDemoId(null);
+          setCreatingDemoFromScene(false);
+          setConfirmDeleteTaskId(null);
+          setConfirmDeleteDemoId(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [
+    isOpen,
+    onClose,
+    renamingTaskId,
+    editingDemoId,
+    creatingDemoFromScene,
+    confirmDeleteTaskId,
+    confirmDeleteDemoId,
+  ]);
 
   if (!isOpen) return null;
 
@@ -213,14 +300,14 @@ export function StartModal({
           onClose();
         }
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
-      <div className="animate-rise flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel shadow-2xl">
+      <div className="animate-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
             <img src="/icon.svg" alt="Locus" className="h-5 w-5 rounded" />
             <h2 className="text-[14px] font-semibold text-paper-ink">
-              Новый документ Locus
+              Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
             </h2>
           </div>
           <button
@@ -317,17 +404,17 @@ export function StartModal({
                         key={preset.id}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        className={`flex items-center justify-between gap-2.5 rounded border px-3 py-2 text-left transition-colors ${
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ${
                           active
-                            ? 'border-paper-accent bg-paper-bg'
-                            : 'border-paper-border bg-paper-panel hover:bg-paper-hover'
+                            ? 'border-paper-accent bg-paper-accent/10'
+                            : 'border-ui-border-soft bg-ui-control/50 hover:bg-paper-hover'
                         }`}
                       >
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate text-[12px] font-medium text-paper-ink">
                             {preset.label}
                           </span>
-                          <span className="font-display text-[11px] text-paper-muted">
+                          <span className="font-display text-[11px] tabular-nums text-paper-muted">
                             {preset.width} × {preset.height} px • {preset.dpi} DPI
                           </span>
                         </div>
@@ -478,17 +565,17 @@ export function StartModal({
                         key={preset.id}
                         type="button"
                         onClick={() => applyPrintPreset(preset)}
-                        className={`flex items-center justify-between gap-2.5 rounded border px-3 py-2 text-left transition-colors ${
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ${
                           active
-                            ? 'border-paper-accent bg-paper-bg'
-                            : 'border-paper-border bg-paper-panel hover:bg-paper-hover'
+                            ? 'border-paper-accent bg-paper-accent/10'
+                            : 'border-ui-border-soft bg-ui-control/50 hover:bg-paper-hover'
                         }`}
                       >
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate text-[12px] font-medium text-paper-ink">
                             {preset.label}
                           </span>
-                          <span className="font-display text-[11px] text-paper-muted">
+                          <span className="font-display text-[11px] tabular-nums text-paper-muted">
                             {wMm} × {hMm} мм • {pDpi} DPI • вылеты {preset.print?.bleedMm ?? 0} мм
                           </span>
                         </div>
@@ -627,50 +714,266 @@ export function StartModal({
 
         {activeTab === 'practicum' && (
           <div key="practicum" className="animate-fade-in flex min-h-0 flex-1 flex-col">
-            <div className="space-y-2 overflow-y-auto p-4">
-              <p className="text-[12px] text-paper-muted">
-                Встроенные учебные задания с автоматическим чек-листом слева и сборкой работы в один `.zip`-архив для преподавателя.
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {BUILTIN_TASKS.map((task) => (
-                  <div
-                    key={task.id}
-                    className="flex flex-col justify-between gap-2.5 rounded border border-paper-border bg-paper-bg p-3"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-paper-accent">
-                        <span className="truncate">{task.course || 'Практикум'}</span>
-                        <span className="shrink-0 rounded bg-paper-panel px-1.5 py-0.5 text-paper-muted">
-                          {task.criteria.length} крит.
-                        </span>
-                      </div>
-                      <h3 className="mt-1 text-[13px] font-semibold leading-snug text-paper-ink">
-                        {task.title}
-                      </h3>
-                      <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-paper-muted">
-                        {task.brief}
-                      </p>
-                    </div>
+            <div className="space-y-3 overflow-y-auto p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] text-paper-muted">
+                  Учебные задания с автопроверкой и сборкой `.zip`-архива для преподавателя.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onCreateTaskInBuilder && (
                     <button
                       type="button"
-                      onClick={() => onOpenTask?.(task)}
-                      className="h-7 w-full rounded bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                      onClick={onCreateTaskInBuilder}
+                      className="flex h-7 items-center gap-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
                     >
-                      Начать задание
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Создать</span>
                     </button>
-                  </div>
-                ))}
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const picked = await pickOpenFile({
+                            title: 'Импорт задания (.locus-task)',
+                            filters: [{ name: 'Locus Task', extensions: ['locus-task'] }],
+                          });
+                          if (!picked) return;
+                          const task = await parseLocusTaskBytes(picked.bytes);
+                          libraryState.saveTask(task);
+                          onNotice?.(`Задание «${task.title}» добавлено в практикум`);
+                        } catch (err) {
+                          onNotice?.(
+                            err instanceof Error ? err.message : 'Не удалось импортировать задание'
+                          );
+                        }
+                      })();
+                    }}
+                    className="flex h-7 items-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                    <span>Импорт .locus-task</span>
+                  </button>
+                  {hasModifiedBuiltinTasks && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        libraryState.restoreBuiltinTasks();
+                        onNotice?.('Встроенные задания восстановлены');
+                      }}
+                      className="flex h-7 items-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control px-2.5 text-[11px] text-paper-muted hover:text-paper-ink"
+                    >
+                      <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Восстановить</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {managedTasks.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-ui-border-soft bg-ui-control/40 p-6 text-center text-[12px] text-paper-muted">
+                  Список заданий пуст. Создайте новое задание или восстановите встроенные.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {managedTasks.map((task) => {
+                    const isRenaming = renamingTaskId === task.id;
+                    const isDeleting = confirmDeleteTaskId === task.id;
+                    return (
+                      <div
+                        key={task.id}
+                        className="flex flex-col justify-between gap-2.5 rounded-xl border border-ui-border-soft bg-ui-control/50 p-3"
+                      >
+                        {isRenaming ? (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              value={taskDraftTitle}
+                              onChange={(e) => setTaskDraftTitle(e.target.value)}
+                              placeholder="Название задания"
+                              className="h-7 w-full rounded-lg border border-paper-accent bg-paper-bg px-2 text-[12px] text-paper-ink outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={taskDraftCourse}
+                              onChange={(e) => setTaskDraftCourse(e.target.value)}
+                              placeholder="Предмет / курс"
+                              className="h-7 w-full rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                            />
+                            <textarea
+                              rows={2}
+                              value={taskDraftBrief}
+                              onChange={(e) => setTaskDraftBrief(e.target.value)}
+                              placeholder="Краткое описание"
+                              className="w-full rounded-lg border border-ui-border-soft bg-paper-bg px-2 py-1 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                            />
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setRenamingTaskId(null)}
+                                className="h-6 rounded-md border border-ui-border-soft bg-paper-panel px-2 text-[10px] text-paper-muted hover:text-paper-ink"
+                              >
+                                Отмена
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!taskDraftTitle.trim()) return;
+                                  libraryState.renameTask(task.id, {
+                                    title: taskDraftTitle,
+                                    course: taskDraftCourse,
+                                    brief: taskDraftBrief,
+                                  });
+                                  setRenamingTaskId(null);
+                                  onNotice?.('Задание обновлено');
+                                }}
+                                className="flex h-6 items-center gap-1 rounded-md bg-paper-accent px-2 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                              >
+                                <Check className="h-3 w-3" strokeWidth={2} />
+                                <span>Сохранить</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-paper-accent">
+                              <span className="truncate">{task.course || 'Практикум'}</span>
+                              <span className="shrink-0 rounded-md bg-paper-panel px-1.5 py-0.5 tabular-nums text-paper-muted">
+                                {task.criteria.length} крит.
+                              </span>
+                            </div>
+                            <h3 className="mt-1 text-[13px] font-semibold leading-snug text-paper-ink">
+                              {task.title}
+                            </h3>
+                            <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-paper-muted">
+                              {task.brief}
+                            </p>
+                          </div>
+                        )}
+
+                        {!isRenaming && (
+                          <div className="space-y-1.5">
+                            {isDeleting ? (
+                              <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-danger/40 bg-paper-danger/10 px-2 py-1 text-[11px]">
+                                <span className="text-paper-ink">Удалить?</span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      libraryState.deleteTask(task.id);
+                                      setConfirmDeleteTaskId(null);
+                                      onNotice?.(`Задание «${task.title}» удалено`);
+                                    }}
+                                    className="rounded-md bg-paper-danger px-2 py-0.5 text-[10px] font-medium text-white"
+                                  >
+                                    Да
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteTaskId(null)}
+                                    className="rounded-md border border-ui-border-soft bg-paper-panel px-2 py-0.5 text-[10px] text-paper-muted hover:text-paper-ink"
+                                  >
+                                    Отмена
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenTask?.(task)}
+                                  className="h-7 flex-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                                >
+                                  Начать задание
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Переименовать"
+                                  onClick={() => {
+                                    setConfirmDeleteTaskId(null);
+                                    setRenamingTaskId(task.id);
+                                    setTaskDraftTitle(task.title);
+                                    setTaskDraftCourse(task.course ?? '');
+                                    setTaskDraftBrief(task.brief);
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </button>
+                                {onEditTaskInBuilder && (
+                                  <button
+                                    type="button"
+                                    title="Редактировать критерии"
+                                    onClick={() => onEditTaskInBuilder(task)}
+                                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                                  >
+                                    <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title="Дублировать"
+                                  onClick={() => {
+                                    const copy = libraryState.duplicateTask(task.id);
+                                    if (copy) onNotice?.(`Создана копия «${copy.title}»`);
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                                >
+                                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Экспортировать .locus-task"
+                                  onClick={() => {
+                                    void (async () => {
+                                      try {
+                                        const bytes = await serializeLocusTask(task);
+                                        const target = await saveFileBytes(bytes, {
+                                          defaultName: `${documentFileBaseName(task.title)}.locus-task`,
+                                          filters: [{ name: 'Задание Locus', extensions: ['locus-task'] }],
+                                        });
+                                        if (target !== null) {
+                                          onNotice?.(`Экспортировано: ${target}`);
+                                        }
+                                      } catch (err) {
+                                        onNotice?.(
+                                          err instanceof Error ? err.message : 'Ошибка экспорта'
+                                        );
+                                      }
+                                    })();
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                                >
+                                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Удалить"
+                                  onClick={() => setConfirmDeleteTaskId(task.id)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-danger"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-paper-border px-4 py-3">
+            <div className="flex items-center justify-between gap-3 border-t border-ui-border-soft px-4 py-3">
               <span className="text-[11px] text-paper-muted">
                 Есть файл задания от преподавателя?
               </span>
               <button
                 type="button"
                 onClick={onOpenProject}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                 <span>Открыть .locus-task…</span>
@@ -681,59 +984,301 @@ export function StartModal({
 
         {activeTab === 'demo' && (
           <div key="demo" className="animate-fade-in flex min-h-0 flex-1 flex-col">
-            <div className="space-y-2.5 overflow-y-auto p-4">
-              <p className="text-[12px] text-paper-muted">
-                Готовые демонстрационные макеты: откройте за один клик, чтобы сразу показать сетку, проверку к печати, экспорт CMYK PDF или студенческий практикум.
-              </p>
-              {DEMO_ITEMS.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-3 rounded border border-paper-border bg-paper-bg p-3.5 sm:flex-row sm:items-center"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <h3 className="text-[13px] font-semibold text-paper-ink">
-                      {item.title}
-                    </h3>
-                    <p className="text-[12px] leading-relaxed text-paper-muted">
-                      {item.subtitle}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {item.badges.map((badge) => (
-                        <span
-                          key={badge}
-                          className="rounded border border-paper-border bg-paper-panel px-2 py-0.5 text-[10px] font-medium text-paper-ink"
-                        >
-                          {badge}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+            <div className="space-y-3 overflow-y-auto p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] text-paper-muted">
+                  Готовые демонстрационные макеты и ваши сохранённые сцены.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {currentScene && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingDemoFromScene((v) => !v);
+                        setNewDemoTitle(currentScene.name || 'Демо-макет');
+                        setNewDemoSubtitle('Демонстрация макета из редактора');
+                        setNewDemoBadges('Демо, Макет');
+                      }}
+                      className="flex h-7 items-center gap-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Из текущего макета</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      if (item.kind === 'task') {
-                        onOpenTask?.(item.task);
-                      } else {
-                        onOpenDemoScene?.(item.scene);
-                      }
+                      void (async () => {
+                        try {
+                          const picked = await pickOpenFile({
+                            title: 'Добавить .locus в демо',
+                            filters: [{ name: 'Locus Project', extensions: ['locus'] }],
+                          });
+                          if (!picked) return;
+                          const scene = await openLocusFromBytes(picked.bytes);
+                          const created = libraryState.addDemoFromScene(scene, {
+                            title: scene.name || picked.name.replace(/\.locus$/i, ''),
+                            subtitle: `Импортировано из ${picked.name}`,
+                            badges: ['Демо', scene.unit === 'mm' ? 'Печать' : 'Вектор'],
+                          });
+                          onNotice?.(`Демо «${created.title}» добавлено`);
+                        } catch (err) {
+                          onNotice?.(
+                            err instanceof Error ? err.message : 'Не удалось импортировать .locus'
+                          );
+                        }
+                      })();
                     }}
-                    className="flex h-8 shrink-0 items-center gap-1.5 rounded bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+                    className="flex h-7 items-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
                   >
-                    <Play className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>Открыть демо</span>
+                    <Upload className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                    <span>Импорт .locus</span>
                   </button>
+                  {hasModifiedBuiltinDemos && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        libraryState.restoreBuiltinDemos();
+                        onNotice?.('Встроенные демо восстановлены');
+                      }}
+                      className="flex h-7 items-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control px-2.5 text-[11px] text-paper-muted hover:text-paper-ink"
+                    >
+                      <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Восстановить</span>
+                    </button>
+                  )}
                 </div>
-              ))}
+              </div>
+
+              {creatingDemoFromScene && currentScene && (
+                <div className="space-y-2 rounded-xl border border-paper-accent/50 bg-paper-accent/8 p-3">
+                  <div className="text-[11px] font-semibold text-paper-ink">
+                    Сохранить текущий макет как демо
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={newDemoTitle}
+                      onChange={(e) => setNewDemoTitle(e.target.value)}
+                      placeholder="Название демо"
+                      className="h-7 rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                    />
+                    <input
+                      type="text"
+                      value={newDemoBadges}
+                      onChange={(e) => setNewDemoBadges(e.target.value)}
+                      placeholder="Бейджи через запятую"
+                      className="h-7 rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={newDemoSubtitle}
+                    onChange={(e) => setNewDemoSubtitle(e.target.value)}
+                    placeholder="Краткое описание"
+                    className="h-7 w-full rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCreatingDemoFromScene(false)}
+                      className="h-7 rounded-lg border border-ui-border-soft bg-paper-panel px-2.5 text-[11px] text-paper-muted hover:text-paper-ink"
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const created = libraryState.addDemoFromScene(currentScene, {
+                          title: newDemoTitle,
+                          subtitle: newDemoSubtitle,
+                          badges: newDemoBadges.split(','),
+                        });
+                        setCreatingDemoFromScene(false);
+                        onNotice?.(`Демо «${created.title}» сохранено`);
+                      }}
+                      className="h-7 rounded-lg bg-paper-accent px-3 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                    >
+                      Добавить в демо
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {managedDemos.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-ui-border-soft bg-ui-control/40 p-6 text-center text-[12px] text-paper-muted">
+                  Список демо пуст. Сохраните текущий макет или восстановите встроенные.
+                </div>
+              ) : (
+                managedDemos.map((item) => {
+                  const isEditing = editingDemoId === item.id;
+                  const isDeleting = confirmDeleteDemoId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-ui-border-soft bg-ui-control/50 p-3.5"
+                    >
+                      {isEditing ? (
+                        <div className="space-y-1.5">
+                          <input
+                            type="text"
+                            value={demoDraftTitle}
+                            onChange={(e) => setDemoDraftTitle(e.target.value)}
+                            placeholder="Название демо"
+                            className="h-7 w-full rounded-lg border border-paper-accent bg-paper-bg px-2 text-[12px] text-paper-ink outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={demoDraftSubtitle}
+                            onChange={(e) => setDemoDraftSubtitle(e.target.value)}
+                            placeholder="Описание"
+                            className="h-7 w-full rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                          />
+                          <input
+                            type="text"
+                            value={demoDraftBadges}
+                            onChange={(e) => setDemoDraftBadges(e.target.value)}
+                            placeholder="Бейджи через запятую"
+                            className="h-7 w-full rounded-lg border border-ui-border-soft bg-paper-bg px-2 text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+                          />
+                          <div className="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingDemoId(null)}
+                              className="h-6 rounded-md border border-ui-border-soft bg-paper-panel px-2 text-[10px] text-paper-muted hover:text-paper-ink"
+                            >
+                              Отмена
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!demoDraftTitle.trim()) return;
+                                libraryState.updateDemoMeta(item.id, {
+                                  title: demoDraftTitle,
+                                  subtitle: demoDraftSubtitle,
+                                  badges: demoDraftBadges.split(','),
+                                });
+                                setEditingDemoId(null);
+                                onNotice?.('Демо обновлено');
+                              }}
+                              className="flex h-6 items-center gap-1 rounded-md bg-paper-accent px-2 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                            >
+                              <Check className="h-3 w-3" strokeWidth={2} />
+                              <span>Сохранить</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                          <div className="min-w-0 space-y-1">
+                            <h3 className="text-[13px] font-semibold text-paper-ink">
+                              {item.title}
+                            </h3>
+                            <p className="text-[12px] leading-relaxed text-paper-muted">
+                              {item.subtitle}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {item.badges.map((badge) => (
+                                <span
+                                  key={badge}
+                                  className="rounded-md border border-ui-border-soft bg-paper-panel px-2 py-0.5 text-[10px] font-medium text-paper-ink"
+                                >
+                                  {badge}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (item.kind === 'task') {
+                                  onOpenTask?.(item.task);
+                                } else {
+                                  onOpenDemoScene?.(item.scene);
+                                }
+                              }}
+                              className="flex h-8 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+                            >
+                              <Play className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              <span>Открыть</span>
+                            </button>
+                            <button
+                              type="button"
+                              title="Переименовать"
+                              onClick={() => {
+                                setConfirmDeleteDemoId(null);
+                                setEditingDemoId(item.id);
+                                setDemoDraftTitle(item.title);
+                                setDemoDraftSubtitle(item.subtitle);
+                                setDemoDraftBadges(item.badges.join(', '));
+                              }}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                            >
+                              <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Дублировать"
+                              onClick={() => {
+                                const copy = libraryState.duplicateDemo(item.id);
+                                if (copy) onNotice?.(`Создана копия «${copy.title}»`);
+                              }}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                            >
+                              <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Удалить"
+                              onClick={() => setConfirmDeleteDemoId(item.id)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-ui-border-soft bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isDeleting && !isEditing && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-danger/40 bg-paper-danger/10 px-2.5 py-1.5 text-[11px]">
+                          <span className="text-paper-ink">Удалить демо «{item.title}»?</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                libraryState.deleteDemo(item.id);
+                                setConfirmDeleteDemoId(null);
+                                onNotice?.(`Демо «${item.title}» удалено`);
+                              }}
+                              className="rounded-md bg-paper-danger px-2.5 py-0.5 text-[10px] font-medium text-white"
+                            >
+                              Да
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDemoId(null)}
+                              className="rounded-md border border-ui-border-soft bg-paper-panel px-2.5 py-0.5 text-[10px] text-paper-muted hover:text-paper-ink"
+                            >
+                              Отмена
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-paper-border px-4 py-3">
+            <div className="flex items-center justify-between gap-3 border-t border-ui-border-soft px-4 py-3">
               <span className="text-[11px] text-paper-muted">
                 Подходит для показа руководству колледжа за 3–5 минут
               </span>
               <button
                 type="button"
                 onClick={onOpenProject}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                 <span>Открыть свой файл…</span>

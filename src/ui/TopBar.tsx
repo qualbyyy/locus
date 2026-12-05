@@ -16,9 +16,11 @@ import {
   MinusSquare,
   PanelLeft,
   Redo2,
+  RotateCcw,
   Scissors,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Spline,
   SquaresIntersect,
@@ -28,7 +30,11 @@ import {
   Ungroup,
 } from 'lucide-react';
 import type { AlignMode } from '../core/commands';
-import type { WorkspaceLayout } from '../core/settings';
+import type {
+  PanelArrangement,
+  ToolbarPosition,
+  WorkspaceLayout,
+} from '../core/settings';
 import type { BooleanOp } from '../engine/booleans';
 import { MenuBar, type MenuBarActions, type MenuBarState } from './MenuBar';
 
@@ -60,7 +66,19 @@ interface TopBarProps {
   onFitArtboard: () => void;
   onOpenSettings: () => void;
   workspaceLayout?: WorkspaceLayout;
+  onChangeWorkspaceLayout?: (layout: WorkspaceLayout) => void;
   onToggleWorkspaceLayout?: () => void;
+  panelArrangement?: PanelArrangement;
+  onChangePanelArrangement?: (arrangement: PanelArrangement) => void;
+  toolbarPosition?: ToolbarPosition;
+  onChangeToolbarPosition?: (pos: ToolbarPosition) => void;
+  showToolbar?: boolean;
+  onToggleToolbar?: () => void;
+  showLayers?: boolean;
+  onToggleLayers?: () => void;
+  showInspector?: boolean;
+  onToggleInspector?: () => void;
+  onResetLayout?: () => void;
   selectedCount?: number;
   hasGroupSelected?: boolean;
   hasTextSelected?: boolean;
@@ -105,7 +123,19 @@ export function TopBar({
   onFitArtboard,
   onOpenSettings,
   workspaceLayout = 'dock',
+  onChangeWorkspaceLayout,
   onToggleWorkspaceLayout,
+  panelArrangement = 'standard',
+  onChangePanelArrangement,
+  toolbarPosition = 'left',
+  onChangeToolbarPosition,
+  showToolbar = true,
+  onToggleToolbar,
+  showLayers = true,
+  onToggleLayers,
+  showInspector = true,
+  onToggleInspector,
+  onResetLayout,
   selectedCount = 0,
   hasGroupSelected = false,
   hasTextSelected = false,
@@ -124,7 +154,31 @@ export function TopBar({
 }: TopBarProps) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(documentName);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!layoutMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setLayoutMenuOpen(false);
+      }
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      if (layoutMenuRef.current && !layoutMenuRef.current.contains(e.target as Node)) {
+        setLayoutMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [layoutMenuOpen]);
 
   useEffect(() => {
     setDraftName(documentName);
@@ -465,23 +519,185 @@ export function TopBar({
           {zoomPercent}%
         </button>
 
-        {onToggleWorkspaceLayout && (
-          <button
-            type="button"
-            onClick={onToggleWorkspaceLayout}
-            title={
-              isIsland
-                ? 'Переключить на цельную оболочку (Dock)'
-                : 'Переключить на плавающие панели (Island)'
-            }
-            className={`${ICON_BTN_CLS} ${isIsland ? 'text-paper-accent' : ''}`}
-          >
-            {isIsland ? (
-              <LayoutPanelLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+        {(onChangeWorkspaceLayout || onToggleWorkspaceLayout || onChangePanelArrangement) && (
+          <div ref={layoutMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setLayoutMenuOpen((v) => !v)}
+              title="Расстановка интерфейса и панелей"
+              aria-haspopup="true"
+              aria-expanded={layoutMenuOpen}
+              className={`${ICON_BTN_CLS} ${layoutMenuOpen || isIsland ? 'text-paper-accent' : ''}`}
+            >
+              {isIsland ? (
+                <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              ) : (
+                <LayoutPanelLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+            </button>
+
+            {layoutMenuOpen && (
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+                    <span>Расстановка интерфейса</span>
+                  </span>
+                  {onResetLayout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResetLayout();
+                        setLayoutMenuOpen(false);
+                      }}
+                      title="Сбросить расстановку по умолчанию"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+                    >
+                      <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Сброс</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                      Режим
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-ui-control p-0.5">
+                      {([
+                        { id: 'dock' as const, label: 'Dock' },
+                        { id: 'island' as const, label: 'Island' },
+                      ]).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeWorkspaceLayout
+                              ? onChangeWorkspaceLayout(opt.id)
+                              : opt.id !== workspaceLayout && onToggleWorkspaceLayout?.()
+                          }
+                          className={`rounded-md py-1 font-medium transition-colors ${
+                            workspaceLayout === opt.id
+                              ? 'bg-paper-panel text-paper-ink shadow-xs'
+                              : 'text-paper-muted hover:text-paper-ink'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {onChangePanelArrangement && (
+                    <div>
+                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                        Панели
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {([
+                          { id: 'standard' as const, label: 'Классика' },
+                          { id: 'swapped' as const, label: 'Зеркало' },
+                          { id: 'right-stack' as const, label: 'Обе справа' },
+                          { id: 'left-stack' as const, label: 'Обе слева' },
+                        ]).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangePanelArrangement(opt.id)}
+                            className={`rounded-lg border px-2 py-1 text-left transition-colors ${
+                              panelArrangement === opt.id
+                                ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
+                                : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {onChangeToolbarPosition && (
+                    <div>
+                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                        Инструменты
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
+                        {([
+                          { id: 'left' as const, label: 'Слева' },
+                          { id: 'bottom' as const, label: 'Снизу' },
+                          { id: 'right' as const, label: 'Справа' },
+                        ]).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangeToolbarPosition(opt.id)}
+                            className={`rounded-md py-1 font-medium transition-colors ${
+                              toolbarPosition === opt.id
+                                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                                : 'text-paper-muted hover:text-paper-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(onToggleToolbar || onToggleLayers || onToggleInspector) && (
+                    <div>
+                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                        Видимость
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {onToggleToolbar && (
+                          <button
+                            type="button"
+                            onClick={onToggleToolbar}
+                            className={`rounded-lg border py-1 text-center transition-colors ${
+                              showToolbar
+                                ? 'border-paper-accent/60 bg-paper-accent/12 text-paper-ink'
+                                : 'border-ui-border-soft bg-ui-control/50 text-paper-muted'
+                            }`}
+                          >
+                            Тулбар
+                          </button>
+                        )}
+                        {onToggleLayers && (
+                          <button
+                            type="button"
+                            onClick={onToggleLayers}
+                            className={`rounded-lg border py-1 text-center transition-colors ${
+                              showLayers
+                                ? 'border-paper-accent/60 bg-paper-accent/12 text-paper-ink'
+                                : 'border-ui-border-soft bg-ui-control/50 text-paper-muted'
+                            }`}
+                          >
+                            Слои
+                          </button>
+                        )}
+                        {onToggleInspector && (
+                          <button
+                            type="button"
+                            onClick={onToggleInspector}
+                            className={`rounded-lg border py-1 text-center transition-colors ${
+                              showInspector
+                                ? 'border-paper-accent/60 bg-paper-accent/12 text-paper-ink'
+                                : 'border-ui-border-soft bg-ui-control/50 text-paper-muted'
+                            }`}
+                          >
+                            Инспектор
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
-          </button>
+          </div>
         )}
 
         {onTogglePanelsCollapse && (

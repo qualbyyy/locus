@@ -301,11 +301,11 @@ export function applyThemeToDom(opts: {
   root.style.setProperty('--color-paper-muted', preset.tokens.muted);
   root.style.setProperty('--color-paper-danger', preset.tokens.danger);
 
-  const fonts = getFontStacks(opts.fontPreset ?? 'paper', opts.customFontFamily);
+  const fonts = getFontStacks(opts.fontPreset ?? 'lytkin', opts.customFontFamily);
   root.style.setProperty('--font-ui', fonts.ui);
   root.style.setProperty('--font-display', fonts.display);
 
   root.dataset.theme = preset.id;
   root.dataset.uiScale = opts.uiScale ?? 'normal';
-  root.dataset.fontPreset = opts.fontPreset ?? 'paper';
+  root.dataset.fontPreset = opts.fontPreset ?? 'lytkin';
 }

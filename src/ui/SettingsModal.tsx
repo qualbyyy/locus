@@ -157,12 +157,12 @@ export function SettingsModal({
         e.preventDefault();
         handleApplyAndClose();
       }}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-paper-ink/30 p-4 sm:items-center"
+      className="animate-fade-in fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:items-center"
     >
-      <div className="animate-rise my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel shadow-2xl">
+      <div className="animate-modal-in my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
           <span className="text-[14px] font-semibold text-paper-ink">
-            Настройки Locus
+            Настройки <span className="font-brand font-bold tracking-tight">Locus</span>
           </span>
           <button
             type="button"
@@ -187,7 +187,7 @@ export function SettingsModal({
                     setRecordingAction(null);
                     setShortcutConflict(null);
                   }}
-                  className={`flex h-8 items-center gap-2 rounded px-2.5 text-left text-[12px] transition-colors ${
+                  className={`flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] transition-colors ${
                     active
                       ? 'bg-paper-accent/15 font-medium text-paper-ink'
                       : 'text-paper-ink hover:bg-paper-hover'

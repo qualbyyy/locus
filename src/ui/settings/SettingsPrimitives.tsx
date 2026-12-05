@@ -27,7 +27,7 @@ export function ToggleRow({
         onClick={() => {
           if (!disabled) onChange(!checked);
         }}
-        className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-all disabled:cursor-not-allowed disabled:opacity-50 hover:disabled:opacity-50 ${
+        className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 hover:disabled:opacity-50 ${
           checked ? 'bg-paper-accent hover:bg-paper-accent/90' : 'bg-paper-muted/30 hover:bg-paper-muted/50'
         }`}
       >

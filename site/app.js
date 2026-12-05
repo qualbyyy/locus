@@ -11,8 +11,8 @@
       w: 180,
       h: 180,
       rx: 28,
-      fill: "#1c1b1a",
-      stroke: "#da7756",
+      fill: "#272728",
+      stroke: "#0070e7",
       strokeWidth: 0,
     },
     {
@@ -24,8 +24,8 @@
       w: 192,
       h: 72,
       rx: 36,
-      fill: "#da7756",
-      stroke: "#1c1b1a",
+      fill: "#0070e7",
+      stroke: "#f5f5f7",
       strokeWidth: 0,
     },
     {
@@ -37,8 +37,8 @@
       w: 84,
       h: 84,
       rx: 0,
-      fill: "#ebe6dc",
-      stroke: "#1c1b1a",
+      fill: "#f5f5f7",
+      stroke: "#0070e7",
       strokeWidth: 2,
     },
   ];
@@ -158,7 +158,7 @@
       box.setAttribute("width", String(selected.w + 6));
       box.setAttribute("height", String(selected.h + 6));
       box.setAttribute("fill", "none");
-      box.setAttribute("stroke", "#da7756");
+      box.setAttribute("stroke", "#0070e7");
       box.setAttribute("stroke-width", "1.5");
       box.setAttribute("stroke-dasharray", "4 3");
       overlayLayer.appendChild(box);
@@ -244,9 +244,9 @@
     state.nextCounter += 1;
     const offset = ((n * 18) % 90) + 40;
     const templates = {
-      rect: { name: `Блок ${n}`, w: 120, h: 120, rx: 20, fill: "#da7756", stroke: "#1c1b1a", strokeWidth: 0 },
-      capsule: { name: `Капсула ${n}`, w: 160, h: 56, rx: 28, fill: "#3d6b5e", stroke: "#1c1b1a", strokeWidth: 0 },
-      star: { name: `Звезда ${n}`, w: 80, h: 80, rx: 0, fill: "#1c1b1a", stroke: "#da7756", strokeWidth: 0 },
+      rect: { name: `Блок ${n}`, w: 120, h: 120, rx: 20, fill: "#0070e7", stroke: "#f5f5f7", strokeWidth: 0 },
+      capsule: { name: `Капсула ${n}`, w: 160, h: 56, rx: 28, fill: "#22c55e", stroke: "#f5f5f7", strokeWidth: 0 },
+      star: { name: `Звезда ${n}`, w: 80, h: 80, rx: 0, fill: "#f5f5f7", stroke: "#0070e7", strokeWidth: 0 },
     };
     const tpl = templates[type];
     const shape = {
@@ -336,7 +336,7 @@
       pushUndo();
       const preset = btn.dataset.preset;
       if (preset === "terracotta") {
-        const palette = ["#da7756", "#1c1b1a", "#ebe6dc"];
+        const palette = ["#0070e7", "#f5f5f7", "#272728"];
         state.shapes.forEach((s, i) => {
           s.fill = palette[i % palette.length];
         });
@@ -349,8 +349,8 @@
         showFeedback("Слои выровнены по центру");
       } else if (preset === "outline-style") {
         state.shapes.forEach((s) => {
-          s.fill = "#faf8f4";
-          s.stroke = "#1c1b1a";
+          s.fill = "#141416";
+          s.stroke = "#0070e7";
           s.strokeWidth = 2;
         });
         showFeedback("Применён стиль «Чертёж»");
@@ -371,7 +371,7 @@
       })
       .join("\n");
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">\n  <rect width="480" height="320" fill="#faf8f4" />\n${items}\n</svg>\n`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">\n  <rect width="480" height="320" fill="#141416" />\n${items}\n</svg>\n`;
   }
 
   function showFeedback(text) {

@@ -1,9 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Фон: тёплая бумага -->
-  <rect x="32" y="32" width="960" height="960" rx="220" fill="#f5f2eb" stroke="#dfd9ce" stroke-width="12"/>
+  <defs>
+    <linearGradient id="locus-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e82ed"/>
+      <stop offset="100%" stop-color="#0055ba"/>
+    </linearGradient>
+  </defs>
 
-  <!-- Оптически отцентрированная L: терракота + графит -->
-  <rect x="302" y="216" width="156" height="584" rx="78" fill="#da7756"/>
-  <rect x="302" y="644" width="444" height="156" rx="78" fill="#1c1b1a"/>
-  <circle cx="380" cy="722" r="38" fill="#f5f2eb"/>
+  <!-- Акцентный фон Locus 2.1 -->
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#locus-bg)" stroke="#ffffff" stroke-opacity="0.18" stroke-width="12"/>
+
+  <!-- Оптически отцентрированная L с опорной точкой в углу -->
+  <rect x="302" y="216" width="156" height="584" rx="78" fill="#ffffff"/>
+  <rect x="302" y="644" width="444" height="156" rx="78" fill="#ffffff" fill-opacity="0.78"/>
+  <circle cx="380" cy="722" r="40" fill="#0064d6"/>
 </svg>

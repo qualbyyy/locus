@@ -125,7 +125,7 @@ export function TutorialSpotlight({
             width: rect.width + 8,
             height: rect.height + 8,
           }}
-          className="pointer-events-none fixed rounded border-2 border-paper-accent bg-paper-accent/10 shadow-[0_0_0_9999px_rgba(28,27,26,0.18)] transition-all duration-150"
+          className="pointer-events-none fixed rounded border-2 border-paper-accent bg-paper-accent/10 shadow-[0_0_0_9999px_rgba(28,27,26,0.18)] transition-[transform,width,height,opacity] duration-150"
         />
       )}
 

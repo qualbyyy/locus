@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { readAppConfigText, writeAppConfigText } from '../platform/io';
 
-export type FontPresetId = 'paper' | 'editorial' | 'geometric' | 'soft' | 'custom';
+export type FontPresetId = 'lytkin' | 'paper' | 'editorial' | 'geometric' | 'soft' | 'custom';
 
 export interface FontPreset {
   id: Exclude<FontPresetId, 'custom'>;
@@ -12,6 +12,13 @@ export interface FontPreset {
 }
 
 export const FONT_PRESETS: FontPreset[] = [
+  {
+    id: 'lytkin',
+    label: 'Lytkin',
+    hint: 'Lytkin · Unbounded (бренд)',
+    ui: 'Lytkin',
+    display: 'Lytkin',
+  },
   {
     id: 'paper',
     label: 'Бумага',
@@ -67,8 +74,8 @@ export function getFontStacks(
   customFamily?: string | null
 ): { ui: string; display: string } {
   const custom = (customFamily ?? '').trim();
-  const fallbackUi = '"Golos Text", "Manrope", system-ui, sans-serif';
-  const fallbackDisplay = '"Manrope", "Golos Text", system-ui, sans-serif';
+  const fallbackUi = '"Lytkin", "Golos Text", "Manrope", system-ui, sans-serif';
+  const fallbackDisplay = '"Lytkin", "Manrope", "Golos Text", system-ui, sans-serif';
 
   if (presetId === 'custom') {
     const family = custom || CUSTOM_FONT_FAMILY;

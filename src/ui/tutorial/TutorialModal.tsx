@@ -330,19 +330,19 @@ export function TutorialModal() {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeAcademy();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-paper-ink/30 p-4"
+      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="tutorial-title"
-        className="animate-rise flex h-[min(640px,82vh)] w-full max-w-4xl flex-col overflow-hidden rounded border border-paper-border bg-paper-panel"
+        className="animate-modal-in flex h-[min(640px,82vh)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
           <div className="flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
             <span id="tutorial-title" className="text-[14px] font-semibold text-paper-ink">
-              Обучение Locus
+              Обучение <span className="font-brand font-bold tracking-tight">Locus</span>
             </span>
           </div>
           <div className="flex items-center gap-3">

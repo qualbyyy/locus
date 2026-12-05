@@ -23,6 +23,14 @@ export const PROJECT_FONT_MAX_BYTES = 10 * 1024 * 1024;
 
 export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
   {
+    family: 'Lytkin',
+    label: 'Lytkin',
+    files: {
+      400: '/fonts/Lytkin-Regular.ttf',
+      700: '/fonts/Lytkin-Bold.ttf',
+    },
+  },
+  {
     family: 'Inter',
     label: 'Inter',
     files: {

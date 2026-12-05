@@ -214,13 +214,19 @@ export function useCanvasViewport({
     if (!container || !rig) return;
 
     let hasFitted = false;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      if (width <= 0 || height <= 0) return;
+    let rafId: number | null = null;
+    let lastW = -1;
+    let lastH = -1;
 
-      rig.scope.view.viewSize = new rig.scope.Size(width, height);
+    const applyResize = (width: number, height: number) => {
+      const w = Math.round(width);
+      const h = Math.round(height);
+      if (w <= 0 || h <= 0) return;
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+
+      rig.scope.view.viewSize = new rig.scope.Size(w, h);
       if (!hasFitted) {
         hasFitted = true;
         fitArtboard();
@@ -229,10 +235,31 @@ export function useCanvasViewport({
         rig.scope.view.update();
         setViewTick((t) => t + 1);
       }
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width <= 0 || height <= 0) return;
+      if (!hasFitted) {
+        applyResize(width, height);
+        return;
+      }
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        applyResize(width, height);
+      });
     });
     observer.observe(container);
 
     return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
       observer.disconnect();
     };
   }, [containerRef, fitArtboard, redrawOverlayFromRefs, rigRef]);

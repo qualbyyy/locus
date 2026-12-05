@@ -143,7 +143,7 @@ export function TaskPanel({
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-border">
             <div
-              className={`h-full transition-all ${
+              className={`h-full transition-[width] duration-200 ${
                 summary.allPassed ? 'bg-emerald-500' : 'bg-paper-accent'
               }`}
               style={{ width: `${progressPct}%` }}

@@ -168,6 +168,61 @@ export function AppearanceTab({
             );
           })}
         </div>
+
+        <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+              Расстановка панелей
+            </span>
+            <div className="grid grid-cols-2 gap-1">
+              {([
+                { id: 'standard' as const, label: 'Классика' },
+                { id: 'swapped' as const, label: 'Зеркало' },
+                { id: 'right-stack' as const, label: 'Обе справа' },
+                { id: 'left-stack' as const, label: 'Обе слева' },
+              ]).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateSettings({ panelArrangement: opt.id })}
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] transition-colors ${
+                    settings.panelArrangement === opt.id
+                      ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
+                      : 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+              Панель инструментов
+            </span>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                { id: 'left' as const, label: 'Слева' },
+                { id: 'bottom' as const, label: 'Снизу' },
+                { id: 'right' as const, label: 'Справа' },
+              ]).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateSettings({ toolbarPosition: opt.id })}
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] transition-colors ${
+                    settings.toolbarPosition === opt.id
+                      ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
+                      : 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">
