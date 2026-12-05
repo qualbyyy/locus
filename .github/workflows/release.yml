@@ -88,7 +88,45 @@ jobs:
           npx tsc --noEmit
 
       - name: Build Windows packages (exe, msi)
-        run: npm run tauri build -- --bundles nsis,msi
+        shell: pwsh
+        run: |
+          $conf = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
+          $ver = [string]$conf.version
+          $isMsiIncompatible = $false
+          $base = $ver
+          $pre = ""
+          if ($ver -match '^(\d+\.\d+\.\d+)-(.+)$') {
+            $base = $Matches[1]
+            $pre = $Matches[2]
+            if ($pre -notmatch '^\d+$') {
+              $isMsiIncompatible = $true
+            } elseif ([int]$pre -gt 65535) {
+              $isMsiIncompatible = $true
+            }
+          }
+          if ($isMsiIncompatible) {
+            $msiVer = $base
+            if ($pre -match '(\d+)') {
+              $num = [int]$Matches[1]
+              if ($num -ge 0 -and $num -le 65535) {
+                $msiVer = "$base-$num"
+              }
+            }
+            Write-Host "Pre-release '$ver' is not MSI-compatible; building NSIS with '$ver' and MSI with '$msiVer'"
+            npm run tauri build -- --bundles nsis
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $msiConfPath = Join-Path (Get-Location) "src-tauri/tauri.msi.conf.json"
+            [System.IO.File]::WriteAllText($msiConfPath, "{`"version`": `"$msiVer`"}")
+            try {
+              npm run tauri build -- --bundles msi --config $msiConfPath
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Remove-Item -Force -ErrorAction SilentlyContinue $msiConfPath
+            }
+          } else {
+            npm run tauri build -- --bundles nsis,msi
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Package Windows Portable ZIP
         shell: pwsh
