@@ -69,6 +69,24 @@ describe('Customizable interface layout settings', () => {
       panelArrangement: 'standard',
       toolbarPosition: 'left',
     });
+
+    expect(
+      sanitizeSettings({
+        uiScale: 'large',
+        toolbarPosition: 'floating',
+        toolbarFloatingPos: { x: 120, y: 84 },
+        toolbarFloatingOrientation: 'horizontal',
+        layersWidth: 999,
+        inspectorWidth: 10,
+      })
+    ).toMatchObject({
+      uiScale: 'large',
+      toolbarPosition: 'floating',
+      toolbarFloatingPos: { x: 120, y: 84 },
+      toolbarFloatingOrientation: 'horizontal',
+      layersWidth: 380,
+      inspectorWidth: 240,
+    });
   });
 });
 

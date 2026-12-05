@@ -201,11 +201,12 @@ export function AppearanceTab({
             <span className="text-[10px] font-medium uppercase tracking-wider text-paper-muted">
               Панель инструментов
             </span>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 gap-1">
               {([
                 { id: 'left' as const, label: 'Слева' },
-                { id: 'bottom' as const, label: 'Снизу' },
                 { id: 'right' as const, label: 'Справа' },
+                { id: 'bottom' as const, label: 'Снизу' },
+                { id: 'floating' as const, label: 'Плавающая' },
               ]).map((opt) => (
                 <button
                   key={opt.id}
@@ -383,19 +384,35 @@ export function AppearanceTab({
       </div>
 
       <div className="flex flex-col gap-1.5 border-t border-paper-border pt-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
-          Плотность интерфейса
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+            Размер интерфейса
+          </span>
+          {(settings.layersWidth !== null || settings.inspectorWidth !== null) && (
+            <button
+              type="button"
+              onClick={() => updateSettings({ layersWidth: null, inspectorWidth: null })}
+              className="text-[11px] text-paper-accent hover:underline"
+            >
+              Сбросить ширину панелей
+            </button>
+          )}
+        </div>
         <div className="flex gap-1.5">
+          <SegmentedButton
+            active={settings.uiScale === 'compact'}
+            label="Компактный"
+            onClick={() => updateSettings({ uiScale: 'compact' })}
+          />
           <SegmentedButton
             active={settings.uiScale === 'normal'}
             label="Обычный"
             onClick={() => updateSettings({ uiScale: 'normal' })}
           />
           <SegmentedButton
-            active={settings.uiScale === 'compact'}
-            label="Компактный"
-            onClick={() => updateSettings({ uiScale: 'compact' })}
+            active={settings.uiScale === 'large'}
+            label="Крупный"
+            onClick={() => updateSettings({ uiScale: 'large' })}
           />
         </div>
       </div>

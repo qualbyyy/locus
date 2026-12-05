@@ -268,7 +268,7 @@ export function applyThemeToDom(opts: {
   themeId: ThemeId;
   accentColor?: string;
   customCanvasBg?: string | null;
-  uiScale?: 'compact' | 'normal';
+  uiScale?: 'compact' | 'normal' | 'large';
   fontPreset?: FontPresetId;
   customFontFamily?: string | null;
 }): void {

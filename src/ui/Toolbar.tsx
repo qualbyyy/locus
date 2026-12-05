@@ -45,7 +45,11 @@ export interface ToolbarProps {
   textToolMode?: 'point' | 'path';
   knifeToolMode?: 'knife' | 'scissors';
   orientation?: 'vertical' | 'horizontal';
-  popoverSide?: 'right' | 'left' | 'top';
+  popoverSide?: 'right' | 'left' | 'top' | 'bottom';
+  size?: 'compact' | 'normal' | 'large';
+  floating?: boolean;
+  onGripPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onGripDoubleClick?: () => void;
   onSelectTool: (tool: ToolType) => void;
   onSelectShapePreset?: (preset: SmartShapePreset) => void;
   onSelectTextMode?: (mode: 'point' | 'path') => void;
@@ -110,7 +114,7 @@ function clampPopoverPosition(
   anchorRect: DOMRect,
   panelWidth: number,
   panelHeight: number,
-  side: 'right' | 'left' | 'top' = 'right'
+  side: 'right' | 'left' | 'top' | 'bottom' = 'right'
 ) {
   if (side === 'left') {
     const left = Math.max(VIEWPORT_PADDING, anchorRect.left - panelWidth - 6);
@@ -129,6 +133,20 @@ function clampPopoverPosition(
       )
     );
     const top = Math.max(VIEWPORT_PADDING, anchorRect.top - panelHeight - 6);
+    return { left, top };
+  }
+  if (side === 'bottom') {
+    const left = Math.max(
+      VIEWPORT_PADDING,
+      Math.min(
+        window.innerWidth - panelWidth - VIEWPORT_PADDING,
+        anchorRect.left + anchorRect.width / 2 - panelWidth / 2
+      )
+    );
+    const top = Math.min(
+      window.innerHeight - panelHeight - VIEWPORT_PADDING,
+      anchorRect.bottom + 6
+    );
     return { left, top };
   }
   const left = Math.min(
@@ -151,6 +169,10 @@ export function Toolbar({
   knifeToolMode = 'knife',
   orientation = 'vertical',
   popoverSide = 'right',
+  size = 'normal',
+  floating = false,
+  onGripPointerDown,
+  onGripDoubleClick,
   onSelectTool,
   onSelectShapePreset,
   onSelectTextMode,
@@ -434,15 +456,32 @@ export function Toolbar({
   );
 
   const isHorizontal = orientation === 'horizontal';
+  const btnDim =
+    size === 'compact' ? 'h-7 w-7' : size === 'large' ? 'h-9 w-9' : 'h-8 w-8';
+  const iconDim =
+    size === 'compact'
+      ? 'h-3.5 w-3.5'
+      : size === 'large'
+        ? 'h-[18px] w-[18px]'
+        : 'h-4 w-4';
+  const barDim = isHorizontal
+    ? size === 'compact'
+      ? 'h-9 px-1.5'
+      : size === 'large'
+        ? 'h-[50px] px-2.5'
+        : 'h-11 px-2'
+    : size === 'compact'
+      ? 'w-[38px] py-1.5'
+      : size === 'large'
+        ? 'w-[50px] py-2.5'
+        : 'w-11 py-2';
 
   return (
     <aside
       data-tour="toolbar.root"
-      className={
-        isHorizontal
-          ? 'flex h-11 shrink-0 flex-row items-center gap-1 rounded-xl border border-ui-border-soft bg-paper-panel px-2 shadow-sm'
-          : 'flex h-full w-11 shrink-0 flex-col items-center justify-between rounded-xl border border-ui-border-soft bg-paper-panel py-2 shadow-sm'
-      }
+      className={`flex shrink-0 items-center justify-between border border-ui-border-soft bg-paper-panel ${
+        floating ? 'rounded-2xl ui-surface-shadow' : 'rounded-xl shadow-sm'
+      } ${isHorizontal ? `flex-row gap-1 ${barDim}` : `${floating ? '' : 'h-full'} flex-col ${barDim}`}`}
     >
       <div
         className={
@@ -451,6 +490,23 @@ export function Toolbar({
             : 'flex flex-col items-center gap-1'
         }
       >
+        <div
+          role="button"
+          tabIndex={-1}
+          aria-label="Переместить панель инструментов"
+          title="Потяните за капсулу, чтобы переместить панель (двойной клик — открепить/повернуть)"
+          onPointerDown={onGripPointerDown}
+          onDoubleClick={onGripDoubleClick}
+          className={`group flex shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing ${
+            isHorizontal ? 'h-6 w-3.5 pr-0.5' : 'h-3.5 w-7 pb-0.5'
+          }`}
+        >
+          <span
+            className={`rounded-full bg-paper-muted/40 transition-colors group-hover:bg-paper-accent ${
+              isHorizontal ? 'h-5 w-1' : 'h-1 w-5'
+            }`}
+          />
+        </div>
         {TOOLS.map((def) => {
           const { id } = def;
           const active = activeTool === id;
@@ -491,13 +547,13 @@ export function Toolbar({
               title={title}
               aria-haspopup={hasFlyout ? 'menu' : undefined}
               aria-expanded={hasFlyout ? flyoutTool === id : undefined}
-              className={`relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+              className={`relative flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
                 active
                   ? 'bg-paper-accent text-white shadow-sm'
                   : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
               }`}
             >
-              <Icon className="h-4 w-4" strokeWidth={1.75} />
+              <Icon className={iconDim} strokeWidth={1.75} />
               {hasFlyout && (
                 <svg
                   aria-hidden="true"
@@ -533,9 +589,9 @@ export function Toolbar({
             onPlaceImage();
           }}
           title="Вставить изображение [I]"
-          className="relative flex h-8 w-8 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+          className={`relative flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
         >
-          <ImagePlus className="h-4 w-4" strokeWidth={1.75} />
+          <ImagePlus className={iconDim} strokeWidth={1.75} />
           <span className="pointer-events-none absolute bottom-0.5 right-0.5 font-display text-[8px] leading-none text-paper-muted">
             I
           </span>
@@ -561,13 +617,13 @@ export function Toolbar({
             setDrawerOpen((prev) => !prev);
           }}
           title="Все инструменты и режимы (…)"
-          className={`flex h-7 w-8 items-center justify-center rounded-lg transition-colors ${
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             drawerOpen
               ? 'bg-paper-accent/18 text-paper-accent'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
-          <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
+          <MoreHorizontal className={iconDim} strokeWidth={1.75} />
         </button>
       </div>
 
@@ -588,35 +644,35 @@ export function Toolbar({
           data-tour="toolbar.grid"
           onClick={onToggleGrid}
           title="Сетка артборда (Ctrl+')"
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             showGrid
               ? 'bg-paper-accent/18 text-paper-accent'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
-          <Grid3x3 className="h-4 w-4" strokeWidth={1.75} />
+          <Grid3x3 className={iconDim} strokeWidth={1.75} />
         </button>
         <button
           type="button"
           data-tour="toolbar.snap"
           onClick={onToggleSnap}
           title="Привязка и направляющие (Ctrl+Shift+')"
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             snapEnabled
               ? 'bg-paper-accent/18 text-paper-accent'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
-          <Magnet className="h-4 w-4" strokeWidth={1.75} />
+          <Magnet className={iconDim} strokeWidth={1.75} />
         </button>
         <button
           type="button"
           data-tour="toolbar.fit"
           onClick={onFitArtboard}
           title="Вписать артборд (Ctrl+0)"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+          className={`flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
         >
-          <Maximize2 className="h-4 w-4" strokeWidth={1.75} />
+          <Maximize2 className={iconDim} strokeWidth={1.75} />
         </button>
       </div>
 

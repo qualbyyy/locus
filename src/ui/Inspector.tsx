@@ -26,6 +26,7 @@ import type {
 } from '../core/types';
 import type { BooleanOp } from '../engine/booleans';
 import type { ImageTraceOptions } from '../engine/imageTrace';
+import { CollapsibleSection } from './InspectorControls';
 import { collectDocumentColors, InspectorAppearance } from './inspector/InspectorAppearance';
 import { InspectorArtboard } from './inspector/InspectorArtboard';
 import {
@@ -271,13 +272,11 @@ export function Inspector({
           />
 
           {singleLayer.type === 'group' && (
-            <div className="flex flex-col gap-1.5 border-t border-ui-border-soft pt-2.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-paper-muted">Группа</span>
-                <span className="font-display text-paper-ink">
-                  {singleLayer.children.length} сл.
-                </span>
-              </div>
+            <CollapsibleSection
+              title="Группа"
+              badge={`${singleLayer.children.length} сл.`}
+              defaultOpen
+            >
               <button
                 type="button"
                 onClick={() => onEnterGroup(singleLayer.id)}
@@ -294,7 +293,7 @@ export function Inspector({
                 <Ungroup className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                 <span>Разгруппировать (Ctrl+Shift+G)</span>
               </button>
-            </div>
+            </CollapsibleSection>
           )}
 
           {singleLayer.type === 'path' && (
@@ -375,16 +374,18 @@ export function Inspector({
           )}
 
           {(singleLayer.type === 'path' || singleLayer.clipMaskId) && (
-            <div className="flex flex-col gap-1.5 border-t border-paper-border pt-2.5">
-              <span className="text-[11px] font-medium text-paper-muted">
-                Обтравочная маска
-              </span>
+            <CollapsibleSection
+              title="Обтравочная маска"
+              defaultOpen={
+                isLayerActiveMask(singleLayer) || Boolean(singleLayer.clipMaskId)
+              }
+            >
               {singleLayer.type === 'path' &&
                 (isLayerActiveMask(singleLayer) ? (
                   <button
                     type="button"
                     onClick={() => onReleaseClipMask(singleLayer.id)}
-                    className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+                    className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover"
                   >
                     <Unlink className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
                     <span>Снять обтравочную маску</span>
@@ -394,7 +395,7 @@ export function Inspector({
                     type="button"
                     disabled={singleIndex <= 0}
                     onClick={() => onCreateClipMask([singleLayer.id])}
-                    className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+                    className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
                   >
                     <Crop className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                     <span>Сделать маской слоя ниже</span>
@@ -404,13 +405,13 @@ export function Inspector({
                 <button
                   type="button"
                   onClick={() => onDetachFromMask(singleLayer.id)}
-                  className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
+                  className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover"
                 >
                   <Unlink className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
                   <span>Открепить от маски</span>
                 </button>
               )}
-            </div>
+            </CollapsibleSection>
           )}
 
           <InspectorEffects
@@ -421,43 +422,50 @@ export function Inspector({
             onExpandAppearance={onExpandAppearance}
           />
 
-          <div data-tour="inspector.export" className="flex gap-2 border-t border-paper-border pt-2.5">
-            <button
-              type="button"
-              onClick={onCopySvg}
-              className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
-            >
-              <FileCode2 className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-              <span>Копировать SVG</span>
-            </button>
-            <button
-              type="button"
-              onClick={onExportSelectionRaster}
-              className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
-            >
-              <Download className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-              <span>Экспорт PNG</span>
-            </button>
-          </div>
+          <CollapsibleSection
+            title="Экспорт выделения"
+            defaultOpen={false}
+          >
+            <div data-tour="inspector.export" className="flex gap-2">
+              <button
+                type="button"
+                onClick={onCopySvg}
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control text-[11px] text-paper-ink hover:bg-paper-hover"
+              >
+                <FileCode2 className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+                <span>Копировать SVG</span>
+              </button>
+              <button
+                type="button"
+                onClick={onExportSelectionRaster}
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control text-[11px] text-paper-ink hover:bg-paper-hover"
+              >
+                <Download className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                <span>Экспорт PNG</span>
+              </button>
+            </div>
+          </CollapsibleSection>
 
-          <div className="flex gap-2 border-t border-paper-border pt-2.5">
-            <button
-              type="button"
-              onClick={() => onDuplicateLayers([singleLayer.id])}
-              className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
-            >
-              <Copy className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-              <span>Дубль</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onDeleteLayers([singleLayer.id])}
-              className="flex h-7 flex-1 items-center justify-center gap-1 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-danger hover:bg-paper-hover"
-            >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Удалить</span>
-            </button>
-          </div>
+          <CollapsibleSection title="Действия со слоем" defaultOpen>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onDuplicateLayers([singleLayer.id])}
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover"
+              >
+                <Copy className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                <span>Дубль</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteLayers([singleLayer.id])}
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-danger hover:bg-paper-hover"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Удалить</span>
+              </button>
+            </div>
+          </CollapsibleSection>
         </div>
       ) : (
         <InspectorMultiSelect

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { BookOpen, X } from 'lucide-react';
 import { useAutosaveGuard } from './app/useAutosaveGuard';
@@ -73,7 +74,11 @@ import {
   isClassroomModeActive,
   useRuntimePolicyStore,
 } from './core/runtimePolicy';
-import { useSettingsStore } from './core/settings';
+import {
+  useSettingsStore,
+  type PanelArrangement,
+  type ToolbarPosition,
+} from './core/settings';
 import { useCanRedo, useCanUndo, useEditorStore } from './core/store';
 import type { Artboard, DocumentUnit, PrintSettings, Scene } from './core/types';
 import type { BooleanOp } from './engine/booleans';
@@ -200,6 +205,26 @@ export function App() {
     layerIds: string[];
     editableElement: HTMLElement | null;
   } | null>(null);
+
+  const [toolbarDrag, setToolbarDrag] = useState<{
+    dx: number;
+    dy: number;
+    snapTarget: ToolbarPosition;
+  } | null>(null);
+
+  const [panelDrag, setPanelDrag] = useState<{
+    panel: 'layers' | 'inspector';
+    dx: number;
+    dy: number;
+    targetArrangement: PanelArrangement;
+  } | null>(null);
+
+  const [panelResizePreview, setPanelResizePreview] = useState<{
+    panel: 'layers' | 'inspector';
+    width: number;
+  } | null>(null);
+
+  const toolbarWrapRef = useRef<HTMLDivElement | null>(null);
 
   const canvasRef = useRef<PaperCanvasHandle | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -1323,6 +1348,215 @@ export function App() {
     />
   );
 
+  const isFloatingToolbar = settings.toolbarPosition === 'floating';
+  const toolbarOrientation =
+    settings.toolbarPosition === 'bottom'
+      ? 'horizontal'
+      : isFloatingToolbar
+        ? settings.toolbarFloatingOrientation
+        : 'vertical';
+
+  const floatingToolbarX = useMemo(() => {
+    if (typeof window === 'undefined') return settings.toolbarFloatingPos.x;
+    return Math.max(12, Math.min(window.innerWidth - 64, settings.toolbarFloatingPos.x));
+  }, [settings.toolbarFloatingPos.x]);
+
+  const floatingToolbarY = useMemo(() => {
+    if (typeof window === 'undefined') return settings.toolbarFloatingPos.y;
+    return Math.max(56, Math.min(window.innerHeight - 64, settings.toolbarFloatingPos.y));
+  }, [settings.toolbarFloatingPos.y]);
+
+  const handleToolbarGripPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = toolbarWrapRef.current?.getBoundingClientRect();
+      const originX = rect ? rect.left : floatingToolbarX;
+      const originY = rect ? rect.top : floatingToolbarY;
+      let moved = false;
+
+      const resolveSnap = (clientX: number, clientY: number): ToolbarPosition => {
+        if (clientX <= 72) return 'left';
+        if (clientX >= window.innerWidth - 72) return 'right';
+        if (clientY >= window.innerHeight - 72) return 'bottom';
+        return 'floating';
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 4) return;
+        moved = true;
+        setToolbarDrag({
+          dx,
+          dy,
+          snapTarget: resolveSnap(ev.clientX, ev.clientY),
+        });
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        setToolbarDrag(null);
+        if (!moved) return;
+
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const snap = resolveSnap(ev.clientX, ev.clientY);
+        if (snap === 'floating') {
+          const nextX = Math.round(
+            Math.max(12, Math.min(window.innerWidth - 68, originX + dx))
+          );
+          const nextY = Math.round(
+            Math.max(56, Math.min(window.innerHeight - 68, originY + dy))
+          );
+          updateSettings({
+            toolbarPosition: 'floating',
+            toolbarFloatingPos: { x: nextX, y: nextY },
+          });
+        } else {
+          updateSettings({ toolbarPosition: snap });
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [floatingToolbarX, floatingToolbarY, updateSettings]
+  );
+
+  const handleToolbarGripDoubleClick = useCallback(() => {
+    if (settings.toolbarPosition === 'floating') {
+      updateSettings({
+        toolbarFloatingOrientation:
+          settings.toolbarFloatingOrientation === 'vertical' ? 'horizontal' : 'vertical',
+      });
+      return;
+    }
+    const rect = toolbarWrapRef.current?.getBoundingClientRect();
+    const x = Math.round(
+      Math.max(16, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1280) - 80, rect ? rect.left + 14 : 24))
+    );
+    const y = Math.round(
+      Math.max(58, Math.min((typeof window !== 'undefined' ? window.innerHeight : 800) - 80, rect ? rect.top + 14 : 68))
+    );
+    updateSettings({
+      toolbarPosition: 'floating',
+      toolbarFloatingPos: { x, y },
+    });
+  }, [settings.toolbarFloatingOrientation, settings.toolbarPosition, updateSettings]);
+
+  const handlePanelGripPointerDown = useCallback(
+    (panel: 'layers' | 'inspector', e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let moved = false;
+
+      const resolveArrangement = (clientX: number): PanelArrangement => {
+        const ratio = clientX / Math.max(1, window.innerWidth);
+        if (ratio < 0.25) return panel === 'layers' ? 'standard' : 'swapped';
+        if (ratio < 0.5) return 'left-stack';
+        if (ratio < 0.75) return 'right-stack';
+        return panel === 'layers' ? 'swapped' : 'standard';
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 5) return;
+        moved = true;
+        setPanelDrag({
+          panel,
+          dx,
+          dy,
+          targetArrangement: resolveArrangement(ev.clientX),
+        });
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        setPanelDrag(null);
+        if (!moved) return;
+        updateSettings({ panelArrangement: resolveArrangement(ev.clientX) });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [updateSettings]
+  );
+
+  const handlePanelResizePointerDown = useCallback(
+    (
+      panel: 'layers' | 'inspector',
+      side: 'left' | 'right',
+      currentWidth: number,
+      e: ReactPointerEvent<HTMLDivElement>
+    ) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const minW = panel === 'layers' ? 200 : 240;
+      const maxW = panel === 'layers' ? 380 : 440;
+      let latestWidth = currentWidth;
+
+      const onMove = (ev: PointerEvent) => {
+        const delta = ev.clientX - startX;
+        const next = Math.round(
+          Math.min(maxW, Math.max(minW, side === 'left' ? currentWidth + delta : currentWidth - delta))
+        );
+        latestWidth = next;
+        setPanelResizePreview({ panel, width: next });
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        setPanelResizePreview(null);
+        updateSettings(
+          panel === 'layers' ? { layersWidth: latestWidth } : { inspectorWidth: latestWidth }
+        );
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [updateSettings]
+  );
+
+  const toolbarPopoverSide =
+    settings.toolbarPosition === 'right'
+      ? 'left'
+      : settings.toolbarPosition === 'bottom'
+        ? 'top'
+        : isFloatingToolbar
+          ? toolbarOrientation === 'horizontal'
+            ? floatingToolbarY > 240
+              ? 'top'
+              : 'bottom'
+            : floatingToolbarX >
+                (typeof window !== 'undefined' ? window.innerWidth / 2 : 640)
+              ? 'left'
+              : 'right'
+          : 'right';
+
   const toolbarNode = (
     <Toolbar
       activeTool={activeTool}
@@ -1331,14 +1565,12 @@ export function App() {
       smartShapePreset={smartShapeOptions.preset}
       textToolMode={textToolMode}
       knifeToolMode={knifeToolMode}
-      orientation={settings.toolbarPosition === 'bottom' ? 'horizontal' : 'vertical'}
-      popoverSide={
-        settings.toolbarPosition === 'right'
-          ? 'left'
-          : settings.toolbarPosition === 'bottom'
-            ? 'top'
-            : 'right'
-      }
+      orientation={toolbarOrientation}
+      popoverSide={toolbarPopoverSide}
+      size={settings.uiScale}
+      floating={isFloatingToolbar}
+      onGripPointerDown={handleToolbarGripPointerDown}
+      onGripDoubleClick={handleToolbarGripDoubleClick}
       onSelectTool={setActiveTool}
       onSelectShapePreset={(preset) => setSmartShapeOptions({ preset })}
       onSelectTextMode={setTextToolMode}
@@ -1360,9 +1592,22 @@ export function App() {
   const inspectorSlotSide: 'left' | 'right' =
     arrangement === 'swapped' || arrangement === 'left-stack' ? 'left' : 'right';
 
-  const TOOLBAR_W = 44;
-  const LAYERS_W = 248;
-  const INSPECTOR_W = 276;
+  const TOOLBAR_W =
+    settings.uiScale === 'compact' ? 38 : settings.uiScale === 'large' ? 50 : 44;
+  const BASE_LAYERS_W =
+    settings.uiScale === 'compact' ? 220 : settings.uiScale === 'large' ? 284 : 248;
+  const BASE_INSPECTOR_W =
+    settings.uiScale === 'compact' ? 248 : settings.uiScale === 'large' ? 312 : 276;
+
+  const LAYERS_W =
+    panelResizePreview?.panel === 'layers'
+      ? panelResizePreview.width
+      : (settings.layersWidth ?? BASE_LAYERS_W);
+  const INSPECTOR_W =
+    panelResizePreview?.panel === 'inspector'
+      ? panelResizePreview.width
+      : (settings.inspectorWidth ?? BASE_INSPECTOR_W);
+
   const PANEL_GAP = 6;
   const EDGE_PAD = isIsland ? 12 : 6;
   const TOP_PAD = isIsland ? 56 : 6;
@@ -1401,7 +1646,7 @@ export function App() {
   if (!isIsland) {
     if (toolbarVisible && toolbarPos === 'left') dockLeftInset += TOOLBAR_W + PANEL_GAP;
     if (toolbarVisible && toolbarPos === 'right') dockRightInset += TOOLBAR_W + PANEL_GAP;
-    if (toolbarVisible && toolbarPos === 'bottom') dockBottomInset += 44 + PANEL_GAP;
+    if (toolbarVisible && toolbarPos === 'bottom') dockBottomInset += TOOLBAR_W + PANEL_GAP;
     if (showLeftCard) {
       if (layersSlotSide === 'left') dockLeftInset += LAYERS_W + PANEL_GAP;
       else dockRightInset += LAYERS_W + PANEL_GAP;
@@ -1453,6 +1698,8 @@ export function App() {
         onChangePanelArrangement={(panelArrangement) => updateSettings({ panelArrangement })}
         toolbarPosition={settings.toolbarPosition}
         onChangeToolbarPosition={(toolbarPosition) => updateSettings({ toolbarPosition })}
+        uiScale={settings.uiScale}
+        onChangeUiScale={(uiScale) => updateSettings({ uiScale })}
         showToolbar={showToolbar}
         onToggleToolbar={() => setShowToolbar((v) => !v)}
         showLayers={showLayers}
@@ -1464,6 +1711,10 @@ export function App() {
             workspaceLayout: 'dock',
             panelArrangement: 'standard',
             toolbarPosition: 'left',
+            toolbarFloatingOrientation: 'vertical',
+            uiScale: 'normal',
+            layersWidth: null,
+            inspectorWidth: null,
           });
           setShowToolbar(true);
           setShowLayers(true);
@@ -1538,32 +1789,104 @@ export function App() {
           />
         </div>
 
-        {/* Animated Toolbar */}
+        {/* Snap-zone preview while dragging Toolbar */}
+        {toolbarDrag && toolbarDrag.snapTarget !== 'floating' && (
+          <div
+            className={`pointer-events-none fixed z-30 rounded-2xl border-2 border-dashed border-paper-accent bg-paper-accent/12 ${
+              toolbarDrag.snapTarget === 'left'
+                ? 'bottom-3 left-3 top-14 w-11'
+                : toolbarDrag.snapTarget === 'right'
+                  ? 'bottom-3 right-3 top-14 w-11'
+                  : 'bottom-3 left-1/2 h-11 w-96 -translate-x-1/2'
+            }`}
+          />
+        )}
+
+        {/* Drop-zone preview while dragging Side Panel */}
+        {panelDrag && (
+          <div
+            className={`pointer-events-none fixed top-14 bottom-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-paper-accent bg-paper-accent/10 text-[12px] font-medium text-paper-ink ${
+              panelDrag.targetArrangement === 'standard'
+                ? panelDrag.panel === 'layers'
+                  ? 'left-3 w-56'
+                  : 'right-3 w-64'
+                : panelDrag.targetArrangement === 'swapped'
+                  ? panelDrag.panel === 'layers'
+                    ? 'right-3 w-56'
+                    : 'left-3 w-64'
+                  : panelDrag.targetArrangement === 'left-stack'
+                    ? 'left-3 w-80'
+                    : 'right-3 w-80'
+            }`}
+          >
+            <span className="rounded-lg bg-paper-panel px-3 py-1.5 ui-surface-shadow">
+              {panelDrag.targetArrangement === 'standard'
+                ? 'Классика'
+                : panelDrag.targetArrangement === 'swapped'
+                  ? 'Зеркало'
+                  : panelDrag.targetArrangement === 'left-stack'
+                    ? 'Обе панели слева'
+                    : 'Обе панели справа'}
+            </span>
+          </div>
+        )}
+
+        {/* Animated / Floating Toolbar */}
         <div
+          ref={toolbarWrapRef}
           aria-hidden={!toolbarVisible}
           style={
-            toolbarPos === 'bottom'
+            toolbarDrag
               ? {
-                  bottom: BOTTOM_PAD,
-                  left: '50%',
-                  transform: toolbarVisible
-                    ? 'translate3d(-50%, 0, 0)'
-                    : 'translate3d(-50%, 18px, 0)',
+                  ...(isFloatingToolbar
+                    ? { left: floatingToolbarX, top: floatingToolbarY }
+                    : toolbarPos === 'bottom'
+                      ? { bottom: BOTTOM_PAD, left: '50%' }
+                      : {
+                          top: TOP_PAD,
+                          bottom: BOTTOM_PAD,
+                          ...(toolbarLeftPx !== null
+                            ? { left: toolbarLeftPx }
+                            : { right: toolbarRightPx ?? EDGE_PAD }),
+                        }),
+                  transform:
+                    toolbarPos === 'bottom'
+                      ? `translate3d(calc(-50% + ${toolbarDrag.dx}px), ${toolbarDrag.dy}px, 0)`
+                      : `translate3d(${toolbarDrag.dx}px, ${toolbarDrag.dy}px, 0)`,
+                  transition: 'none',
                 }
-              : {
-                  top: TOP_PAD,
-                  bottom: BOTTOM_PAD,
-                  ...(toolbarLeftPx !== null
-                    ? { left: toolbarLeftPx }
-                    : { right: toolbarRightPx ?? EDGE_PAD }),
-                  transform: toolbarVisible
-                    ? 'translate3d(0, 0, 0)'
-                    : toolbarPos === 'right'
-                      ? 'translate3d(24px, 0, 0)'
-                      : 'translate3d(-24px, 0, 0)',
-                }
+              : isFloatingToolbar
+                ? {
+                    left: floatingToolbarX,
+                    top: floatingToolbarY,
+                    transform: toolbarVisible
+                      ? 'translate3d(0, 0, 0)'
+                      : 'translate3d(0, -12px, 0)',
+                  }
+                : toolbarPos === 'bottom'
+                  ? {
+                      bottom: BOTTOM_PAD,
+                      left: '50%',
+                      transform: toolbarVisible
+                        ? 'translate3d(-50%, 0, 0)'
+                        : 'translate3d(-50%, 18px, 0)',
+                    }
+                  : {
+                      top: TOP_PAD,
+                      bottom: BOTTOM_PAD,
+                      ...(toolbarLeftPx !== null
+                        ? { left: toolbarLeftPx }
+                        : { right: toolbarRightPx ?? EDGE_PAD }),
+                      transform: toolbarVisible
+                        ? 'translate3d(0, 0, 0)'
+                        : toolbarPos === 'right'
+                          ? 'translate3d(24px, 0, 0)'
+                          : 'translate3d(-24px, 0, 0)',
+                    }
           }
-          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} ${
+          className={`panel-motion ${
+            isIsland || isFloatingToolbar || toolbarDrag ? 'fixed z-30' : 'absolute z-20'
+          } ${
             toolbarVisible
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0'
@@ -1582,19 +1905,45 @@ export function App() {
             ...(layersLeftPx !== null
               ? { left: layersLeftPx }
               : { right: layersRightPx ?? EDGE_PAD }),
-            transform: showLeftCard
-              ? 'translate3d(0, 0, 0)'
-              : layersSlotSide === 'right'
-                ? 'translate3d(28px, 0, 0)'
-                : 'translate3d(-28px, 0, 0)',
+            transform:
+              panelDrag?.panel === 'layers'
+                ? `translate3d(${panelDrag.dx}px, ${panelDrag.dy}px, 0)`
+                : showLeftCard
+                  ? 'translate3d(0, 0, 0)'
+                  : layersSlotSide === 'right'
+                    ? 'translate3d(28px, 0, 0)'
+                    : 'translate3d(-28px, 0, 0)',
+            ...(panelDrag?.panel === 'layers' ? { transition: 'none' } : {}),
           }}
-          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
+          className={`panel-motion ${
+            isIsland || panelDrag?.panel === 'layers' ? 'fixed z-20' : 'absolute z-20'
+          } flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
             showLeftCard
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0'
           }`}
         >
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="Переместить панель слоёв"
+            title="Потяните за капсулу, чтобы переместить панель"
+            onPointerDown={(e) => handlePanelGripPointerDown('layers', e)}
+            className="group flex h-3.5 w-full shrink-0 cursor-grab touch-none items-center justify-center border-b border-ui-border-soft/50 active:cursor-grabbing"
+          >
+            <span className="h-1 w-9 rounded-full bg-paper-muted/35 transition-colors group-hover:bg-paper-accent" />
+          </div>
           {leftCardContent}
+          <div
+            onPointerDown={(e) =>
+              handlePanelResizePointerDown('layers', layersSlotSide, LAYERS_W, e)
+            }
+            onDoubleClick={() => updateSettings({ layersWidth: null })}
+            title="Потяните, чтобы изменить ширину (двойной клик — сбросить)"
+            className={`absolute top-0 bottom-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-paper-accent/50 ${
+              layersSlotSide === 'left' ? 'right-0' : 'left-0'
+            }`}
+          />
         </aside>
 
         {/* Animated Inspector Card */}
@@ -1607,19 +1956,50 @@ export function App() {
             ...(inspectorLeftPx !== null
               ? { left: inspectorLeftPx }
               : { right: inspectorRightPx ?? EDGE_PAD }),
-            transform: showRightCard
-              ? 'translate3d(0, 0, 0)'
-              : inspectorSlotSide === 'right'
-                ? 'translate3d(28px, 0, 0)'
-                : 'translate3d(-28px, 0, 0)',
+            transform:
+              panelDrag?.panel === 'inspector'
+                ? `translate3d(${panelDrag.dx}px, ${panelDrag.dy}px, 0)`
+                : showRightCard
+                  ? 'translate3d(0, 0, 0)'
+                  : inspectorSlotSide === 'right'
+                    ? 'translate3d(28px, 0, 0)'
+                    : 'translate3d(-28px, 0, 0)',
+            ...(panelDrag?.panel === 'inspector' ? { transition: 'none' } : {}),
           }}
-          className={`panel-motion ${isIsland ? 'fixed z-20' : 'absolute z-20'} flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
+          className={`panel-motion ${
+            isIsland || panelDrag?.panel === 'inspector' ? 'fixed z-20' : 'absolute z-20'
+          } flex flex-col overflow-hidden ${sidePanelSurfaceCls} ${
             showRightCard
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0'
           }`}
         >
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="Переместить инспектор"
+            title="Потяните за капсулу, чтобы переместить панель"
+            onPointerDown={(e) => handlePanelGripPointerDown('inspector', e)}
+            className="group flex h-3.5 w-full shrink-0 cursor-grab touch-none items-center justify-center border-b border-ui-border-soft/50 active:cursor-grabbing"
+          >
+            <span className="h-1 w-9 rounded-full bg-paper-muted/35 transition-colors group-hover:bg-paper-accent" />
+          </div>
           {inspectorNode}
+          <div
+            onPointerDown={(e) =>
+              handlePanelResizePointerDown(
+                'inspector',
+                inspectorSlotSide,
+                INSPECTOR_W,
+                e
+              )
+            }
+            onDoubleClick={() => updateSettings({ inspectorWidth: null })}
+            title="Потяните, чтобы изменить ширину (двойной клик — сбросить)"
+            className={`absolute top-0 bottom-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-paper-accent/50 ${
+              inspectorSlotSide === 'left' ? 'right-0' : 'left-0'
+            }`}
+          />
         </aside>
       </div>
 

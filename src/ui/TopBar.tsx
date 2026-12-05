@@ -33,6 +33,7 @@ import type { AlignMode } from '../core/commands';
 import type {
   PanelArrangement,
   ToolbarPosition,
+  UiScale,
   WorkspaceLayout,
 } from '../core/settings';
 import type { BooleanOp } from '../engine/booleans';
@@ -72,6 +73,8 @@ interface TopBarProps {
   onChangePanelArrangement?: (arrangement: PanelArrangement) => void;
   toolbarPosition?: ToolbarPosition;
   onChangeToolbarPosition?: (pos: ToolbarPosition) => void;
+  uiScale?: UiScale;
+  onChangeUiScale?: (scale: UiScale) => void;
   showToolbar?: boolean;
   onToggleToolbar?: () => void;
   showLayers?: boolean;
@@ -129,6 +132,8 @@ export function TopBar({
   onChangePanelArrangement,
   toolbarPosition = 'left',
   onChangeToolbarPosition,
+  uiScale = 'normal',
+  onChangeUiScale,
   showToolbar = true,
   onToggleToolbar,
   showLayers = true,
@@ -623,18 +628,47 @@ export function TopBar({
                       <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
                         Инструменты
                       </div>
-                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
+                      <div className="grid grid-cols-2 gap-1">
                         {([
                           { id: 'left' as const, label: 'Слева' },
-                          { id: 'bottom' as const, label: 'Снизу' },
                           { id: 'right' as const, label: 'Справа' },
+                          { id: 'bottom' as const, label: 'Снизу' },
+                          { id: 'floating' as const, label: 'Плавающая' },
                         ]).map((opt) => (
                           <button
                             key={opt.id}
                             type="button"
                             onClick={() => onChangeToolbarPosition(opt.id)}
-                            className={`rounded-md py-1 font-medium transition-colors ${
+                            className={`rounded-lg border px-2 py-1 text-left transition-colors ${
                               toolbarPosition === opt.id
+                                ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
+                                : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {onChangeUiScale && (
+                    <div>
+                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                        Размер интерфейса
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
+                        {([
+                          { id: 'compact' as const, label: 'Комп.' },
+                          { id: 'normal' as const, label: 'Обычн.' },
+                          { id: 'large' as const, label: 'Крупн.' },
+                        ]).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChangeUiScale(opt.id)}
+                            className={`rounded-md py-1 font-medium transition-colors ${
+                              uiScale === opt.id
                                 ? 'bg-paper-panel text-paper-ink shadow-xs'
                                 : 'text-paper-muted hover:text-paper-ink'
                             }`}

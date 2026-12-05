@@ -394,4 +394,9 @@ html[data-motion="off"] *::after {
   html[data-ui-scale="compact"] body {
     font-size: 12px;
   }
+
+  html[data-ui-scale="large"],
+  html[data-ui-scale="large"] body {
+    font-size: 14px;
+  }
 }

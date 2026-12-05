@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -10,6 +10,7 @@ import {
   AlignVerticalSpaceBetween,
   Check,
   ChevronDown,
+  ChevronRight,
   FlipHorizontal2,
   FlipVertical2,
   Trash2,
@@ -550,6 +551,58 @@ export function AlignSection({
           <FlipVertical2 className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
       </div>
+    </div>
+  );
+}
+
+export function CollapsibleSection({
+  title,
+  badge,
+  defaultOpen = true,
+  dataTour,
+  className = '',
+  children,
+}: {
+  title: string;
+  badge?: ReactNode;
+  defaultOpen?: boolean;
+  dataTour?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  return (
+    <div
+      data-tour={dataTour}
+      className={`border-t border-ui-border-soft pt-2 ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-md py-0.5 text-left text-[11px] font-medium text-paper-muted transition-colors hover:text-paper-ink"
+      >
+        <span className="flex min-w-0 items-center gap-1">
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+              open ? 'rotate-90 text-paper-ink' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+          <span className="truncate">{title}</span>
+        </span>
+        {badge !== undefined && badge !== null && (
+          <span className="shrink-0 font-display text-[10px] tabular-nums text-paper-muted">
+            {badge}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="animate-fade-in flex flex-col gap-1.5 pt-2">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

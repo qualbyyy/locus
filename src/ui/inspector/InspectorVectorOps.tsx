@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { PathLayer } from '../../core/types';
 import type { BooleanOp } from '../../engine/booleans';
-import { NumberField } from '../InspectorControls';
+import { CollapsibleSection, NumberField } from '../InspectorControls';
 import { Slider } from '../controls';
 
 interface InspectorVectorOpsProps {
@@ -49,18 +49,12 @@ export function InspectorVectorOps({
   );
 
   return (
-    <div
-      data-tour="inspector.vectorOps"
-      className="flex flex-col gap-2 border-t border-paper-border pt-2.5"
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium text-paper-muted">
-          Операции с контуром
-        </span>
-        <span className="font-display text-[10px] text-paper-muted">
-          Узлов: {anchorCount}
-        </span>
-      </div>
+    <div data-tour="inspector.vectorOps">
+      <CollapsibleSection
+        title="Операции с контуром"
+        badge={`Узлов: ${anchorCount}`}
+        defaultOpen={false}
+      >
 
       <div className="grid grid-cols-2 gap-1.5">
         <button
@@ -175,6 +169,7 @@ export function InspectorVectorOps({
           <span>Текст по контуру (вокруг)</span>
         </button>
       )}
+      </CollapsibleSection>
     </div>
   );
 }
@@ -203,13 +198,11 @@ export function InspectorMultiVectorOps({
   onCombineCompound: (layerIds: string[]) => void;
 }) {
   return (
-    <div
-      data-tour="inspector.vectorOps"
-      className="flex flex-col gap-1.5 border-t border-paper-border pt-2.5"
-    >
-      <span className="text-[11px] font-medium text-paper-muted">
-        Булевы операции и контуры
-      </span>
+    <div data-tour="inspector.vectorOps">
+      <CollapsibleSection
+        title="Булевы операции и контуры"
+        defaultOpen
+      >
       <div className="grid grid-cols-5 gap-1">
         {BOOLEAN_OPS.map(({ op, title, Icon }) => (
           <button
@@ -218,7 +211,7 @@ export function InspectorMultiVectorOps({
             disabled={!allSelectedArePaths}
             title={title}
             onClick={() => onBooleanOp(selectedIds, op)}
-            className="flex h-7 items-center justify-center rounded border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+            className="flex h-7 items-center justify-center rounded-lg border border-ui-border-soft bg-ui-control text-paper-ink hover:bg-paper-hover disabled:opacity-40"
           >
             <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -229,11 +222,12 @@ export function InspectorMultiVectorOps({
         disabled={!allSelectedArePaths}
         onClick={() => onCombineCompound(selectedIds)}
         title="Объединить в составной контур (Ctrl+8)"
-        className="flex h-7 items-center justify-center gap-1.5 rounded border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+        className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
       >
         <Combine className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
         <span>Составной контур (Ctrl+8)</span>
       </button>
+      </CollapsibleSection>
     </div>
   );
 }

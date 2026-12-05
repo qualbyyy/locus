@@ -31,10 +31,11 @@ import {
 export const SETTINGS_FILE_PATH = 'settings.json';
 export const AUTOSAVE_DRAFT_PATH = 'autosave-draft.json';
 
-export type UiScale = 'compact' | 'normal';
+export type UiScale = 'compact' | 'normal' | 'large';
 export type WorkspaceLayout = 'dock' | 'island';
 export type PanelArrangement = 'standard' | 'swapped' | 'right-stack' | 'left-stack';
-export type ToolbarPosition = 'left' | 'right' | 'bottom';
+export type ToolbarPosition = 'left' | 'right' | 'bottom' | 'floating';
+export type ToolbarOrientation = 'vertical' | 'horizontal';
 
 export interface AppSettings {
   version: 1;
@@ -47,6 +48,10 @@ export interface AppSettings {
   workspaceLayout: WorkspaceLayout;
   panelArrangement: PanelArrangement;
   toolbarPosition: ToolbarPosition;
+  toolbarFloatingPos: { x: number; y: number };
+  toolbarFloatingOrientation: ToolbarOrientation;
+  layersWidth: number | null;
+  inspectorWidth: number | null;
   animationsEnabled: boolean;
   showGrid: boolean;
   gridSize: number;
@@ -96,6 +101,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workspaceLayout: 'dock',
   panelArrangement: 'standard',
   toolbarPosition: 'left',
+  toolbarFloatingPos: { x: 16, y: 64 },
+  toolbarFloatingOrientation: 'vertical',
+  layersWidth: null,
+  inspectorWidth: null,
   animationsEnabled: true,
   showGrid: false,
   gridSize: 16,
@@ -168,7 +177,12 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       ? src.customFontFamily.trim().slice(0, 80)
       : DEFAULT_SETTINGS.customFontFamily;
 
-  const uiScale: UiScale = src.uiScale === 'compact' ? 'compact' : 'normal';
+  const uiScale: UiScale =
+    src.uiScale === 'compact'
+      ? 'compact'
+      : src.uiScale === 'large'
+        ? 'large'
+        : 'normal';
   const workspaceLayout: WorkspaceLayout =
     src.workspaceLayout === 'island' ? 'island' : 'dock';
   const validArrangements: PanelArrangement[] = [
@@ -182,12 +196,40 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     validArrangements.includes(src.panelArrangement as PanelArrangement)
       ? (src.panelArrangement as PanelArrangement)
       : 'standard';
-  const validToolbarPositions: ToolbarPosition[] = ['left', 'right', 'bottom'];
+  const validToolbarPositions: ToolbarPosition[] = [
+    'left',
+    'right',
+    'bottom',
+    'floating',
+  ];
   const toolbarPosition: ToolbarPosition =
     typeof src.toolbarPosition === 'string' &&
     validToolbarPositions.includes(src.toolbarPosition as ToolbarPosition)
       ? (src.toolbarPosition as ToolbarPosition)
       : 'left';
+
+  const rawFloatingPos =
+    src.toolbarFloatingPos && typeof src.toolbarFloatingPos === 'object'
+      ? (src.toolbarFloatingPos as Record<string, unknown>)
+      : {};
+  const toolbarFloatingPos = {
+    x: Math.round(
+      readFinite(rawFloatingPos.x, DEFAULT_SETTINGS.toolbarFloatingPos.x, 0, 4000)
+    ),
+    y: Math.round(
+      readFinite(rawFloatingPos.y, DEFAULT_SETTINGS.toolbarFloatingPos.y, 0, 4000)
+    ),
+  };
+  const toolbarFloatingOrientation: ToolbarOrientation =
+    src.toolbarFloatingOrientation === 'horizontal' ? 'horizontal' : 'vertical';
+  const layersWidth =
+    typeof src.layersWidth === 'number' && Number.isFinite(src.layersWidth)
+      ? Math.round(clamp(src.layersWidth, 200, 380))
+      : null;
+  const inspectorWidth =
+    typeof src.inspectorWidth === 'number' && Number.isFinite(src.inspectorWidth)
+      ? Math.round(clamp(src.inspectorWidth, 240, 440))
+      : null;
 
   const customShortcuts: Record<string, string> = {};
   if (src.customShortcuts && typeof src.customShortcuts === 'object') {
@@ -229,6 +271,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     workspaceLayout,
     panelArrangement,
     toolbarPosition,
+    toolbarFloatingPos,
+    toolbarFloatingOrientation,
+    layersWidth,
+    inspectorWidth,
     animationsEnabled: readBool(
       src.animationsEnabled,
       DEFAULT_SETTINGS.animationsEnabled
