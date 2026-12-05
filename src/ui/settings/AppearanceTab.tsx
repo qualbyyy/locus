@@ -190,7 +190,7 @@ export function AppearanceTab({
                 className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
                   active
                     ? 'border-paper-accent bg-paper-accent/10'
-                    : 'border-paper-border bg-paper-panel hover:bg-paper-hover'
+                    : 'border-paper-border bg-paper-panel hover:bg-paper-hover hover:border-paper-border/60'
                 }`}
               >
                 <span className="text-[12px] font-medium text-paper-ink">
@@ -236,7 +236,7 @@ export function AppearanceTab({
                 className={`flex h-7 items-center gap-1.5 rounded border px-2 text-[11px] transition-colors ${
                   active
                     ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
-                    : 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                    : 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover hover:text-paper-ink hover:border-paper-border/60'
                 }`}
               >
                 <span
@@ -361,7 +361,7 @@ export function AppearanceTab({
                 className={`flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left transition-colors ${
                   active
                     ? 'border-paper-accent bg-paper-accent/10'
-                    : 'border-paper-border bg-paper-bg/60 hover:bg-paper-hover'
+                    : 'border-paper-border bg-paper-bg/60 hover:bg-paper-hover hover:border-paper-border/60'
                 }`}
               >
                 <span className="min-w-0">

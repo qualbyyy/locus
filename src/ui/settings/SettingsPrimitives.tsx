@@ -14,7 +14,7 @@ export function ToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded border border-paper-border bg-paper-bg/60 px-3 py-2">
+    <div className="flex items-center justify-between gap-3 rounded border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
       <div className="min-w-0">
         <div className="text-[12px] font-medium text-paper-ink">{label}</div>
         {hint && <div className="text-[11px] text-paper-muted">{hint}</div>}
@@ -27,12 +27,12 @@ export function ToggleRow({
         onClick={() => {
           if (!disabled) onChange(!checked);
         }}
-        className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-          checked ? 'bg-paper-accent' : 'bg-paper-muted/30'
+        className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-all disabled:cursor-not-allowed disabled:opacity-50 hover:disabled:opacity-50 ${
+          checked ? 'bg-paper-accent hover:bg-paper-accent/90' : 'bg-paper-muted/30 hover:bg-paper-muted/50'
         }`}
       >
         <span
-          className={`h-3.5 w-3.5 shrink-0 rounded-full bg-white transition-transform duration-200 ease-out ${
+          className={`h-3.5 w-3.5 shrink-0 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
             checked ? 'translate-x-[1.125rem]' : 'translate-x-0'
           }`}
         />

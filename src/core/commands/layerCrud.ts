@@ -338,6 +338,16 @@ export function deleteLayers(layerIds: string[]): Scene {
       ) {
         nextLayer = clearTextPathProps(nextLayer);
       }
+      if (nextLayer.type === 'instance' && deletedAllIds.has(nextLayer.masterId)) {
+        const copy = { ...nextLayer };
+        delete (copy as any).masterId;
+        nextLayer = copy;
+      }
+      if (nextLayer.type === 'text' && nextLayer.textStyleId && deletedAllIds.has(nextLayer.textStyleId)) {
+        const copy = { ...nextLayer };
+        delete copy.textStyleId;
+        nextLayer = copy;
+      }
       return nextLayer;
     });
 
