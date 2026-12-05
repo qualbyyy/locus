@@ -11,3 +11,6 @@ src-tauri/gen/
 test-results/
 playwright-report/
 *.fig
+docs/
+handoff.md
+agents.md
