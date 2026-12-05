@@ -78,7 +78,7 @@ export function InspectorAutoLayoutSection({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <div className="flex flex-1 gap-1 rounded-lg bg-ui-control p-0.5">
+        <div className="flex min-w-0 flex-1 gap-1 rounded-lg bg-ui-control p-0.5">
           <button
             type="button"
             title="Горизонтально"
@@ -118,7 +118,7 @@ export function InspectorAutoLayoutSection({
         </div>
 
         {/* 3x3 alignment grid */}
-        <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-ui-control p-1">
+        <div className="grid shrink-0 grid-cols-3 gap-0.5 rounded-lg bg-ui-control p-1">
           {ALIGN_CELLS.map((cell) => {
             const mappedJustify =
               cfg.direction === 'horizontal' ? cell.justify : cell.align;

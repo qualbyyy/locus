@@ -219,7 +219,7 @@ export function Inspector({
   return (
     <section
       data-tour="inspector.root"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper-panel"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper-panel"
     >
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-ui-border-soft px-3">
         <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
@@ -234,15 +234,16 @@ export function Inspector({
         </span>
       </div>
 
-      <InspectorToolOptions
-        activeTool={activeTool}
-        smartShapeOptions={smartShapeOptions}
-        pencilSmoothness={pencilSmoothness}
-        onChangeSmartShapeOptions={onChangeSmartShapeOptions}
-        onChangePencilSmoothness={onChangePencilSmoothness}
-      />
+      <div className="panel-scroll min-h-0 flex-1 pr-2">
+        <InspectorToolOptions
+          activeTool={activeTool}
+          smartShapeOptions={smartShapeOptions}
+          pencilSmoothness={pencilSmoothness}
+          onChangeSmartShapeOptions={onChangeSmartShapeOptions}
+          onChangePencilSmoothness={onChangePencilSmoothness}
+        />
 
-      {selectedLayers.length === 0 ? (
+        {selectedLayers.length === 0 ? (
         <InspectorArtboard
           artboards={artboards}
           activeArtboard={activeArtboard}
@@ -496,6 +497,7 @@ export function Inspector({
           onDeleteLayers={onDeleteLayers}
         />
       )}
+      </div>
     </section>
   );
 }

@@ -506,7 +506,7 @@ export function LayersPanel({
           </div>
 
           {artboards.length > 1 && (
-            <div className="mt-1.5 flex max-h-28 flex-col gap-0.5 overflow-y-auto">
+            <div className="panel-scroll mt-1.5 flex max-h-28 flex-col gap-0.5 pr-1">
               {artboards.map((ab) => {
                 const isActive = ab.id === activeArtboardId;
                 return (
@@ -593,7 +593,7 @@ export function LayersPanel({
           </p>
         </div>
       ) : (
-        <ul data-tour="layers.list" className="flex-1 overflow-y-auto py-1">
+        <ul data-tour="layers.list" className="panel-scroll flex-1 py-1 pr-1.5">
           {renderRows(layers, 0)}
         </ul>
       )}

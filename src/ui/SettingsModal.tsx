@@ -203,12 +203,9 @@ export function SettingsModal({
                 </button>
               );
             })}
-            <span className="mt-auto px-2.5 py-1 text-[10px] text-paper-muted/80">
-              Сохраняется автоматически
-            </span>
           </nav>
 
-          <div ref={contentScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div ref={contentScrollRef} className="panel-scroll min-h-0 flex-1 p-4 pr-5">
             {activeTab === 'appearance' && (
               <AppearanceTab
                 settings={settings}

@@ -2289,7 +2289,7 @@ export function App() {
             onPointerDown={(e) =>
               handlePanelResizePointerDown(
                 'inspector',
-                isFreeLayout ? 'left' : inspectorSlotSide,
+                isFreeLayout ? 'right' : inspectorSlotSide,
                 INSPECTOR_W,
                 e
               )
@@ -2297,7 +2297,7 @@ export function App() {
             onDoubleClick={() => updateSettings({ inspectorWidth: null })}
             title="Потяните, чтобы изменить ширину (двойной клик — сбросить)"
             className={`absolute top-0 bottom-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-paper-accent/50 ${
-              isFreeLayout || inspectorSlotSide === 'left' ? 'right-0' : 'left-0'
+              !isFreeLayout && inspectorSlotSide === 'left' ? 'right-0' : 'left-0'
             }`}
           />
           {isFreeLayout && (

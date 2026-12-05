@@ -300,6 +300,12 @@
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
   }
 
+  .panel-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+  }
+
   .ai-caret {
     display: inline-block;
     width: 2px;
@@ -372,8 +378,8 @@ html[data-motion="off"] *::after {
   }
 
   ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {
@@ -382,11 +388,13 @@ html[data-motion="off"] *::after {
 
   ::-webkit-scrollbar-thumb {
     border-radius: 9999px;
-    background: var(--color-paper-border);
+    border: 1.5px solid transparent;
+    background-clip: content-box;
+    background-color: var(--color-paper-border);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--color-paper-muted);
+    background-color: var(--color-paper-muted);
   }
 
   .smoothing-corners,
