@@ -295,7 +295,7 @@ export function TaskBuilderModal({
         role="dialog"
         aria-modal="true"
         aria-label="Конструктор задания (.locus-task)"
-        className="animate-modal-in flex max-h-[88vh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow"
+        className="animate-modal-in flex h-[min(600px,88vh)] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow"
       >
         <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">

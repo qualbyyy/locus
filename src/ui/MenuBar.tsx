@@ -508,8 +508,13 @@ export function MenuBar({
             ? [
                 { type: 'sep' as const },
                 {
-                  label: 'Плавающие панели (Island)',
-                  checked: state.workspaceLayout === 'island',
+                  label: `Режим панелей: ${
+                    state.workspaceLayout === 'island'
+                      ? 'Island'
+                      : state.workspaceLayout === 'free'
+                        ? 'Свободный'
+                        : 'Dock'
+                  }`,
                   onClick: actions.onToggleWorkspaceLayout,
                 },
               ]

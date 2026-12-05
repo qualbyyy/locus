@@ -12,7 +12,6 @@ import {
   Group,
   LayoutGrid,
   LayoutList,
-  MinusSquare,
   PanelLeft,
   Redo2,
   RotateCcw,
@@ -205,8 +204,6 @@ export function TopBar({
   hasGroupSelected = false,
   hasTextSelected = false,
   canBoolean = false,
-  artboardSummary,
-  onFocusArtboard,
   onGroup,
   onUngroup,
   onToggleAutoLayout,
@@ -345,9 +342,9 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Center Contextual Capsule: Figma-style Object Actions or Artboard Format */}
-      <div className={`${CAPSULE_CLS} hidden md:flex`}>
-        {selectedCount > 0 ? (
+      {/* Center Contextual Capsule: shown only when layers are selected */}
+      {selectedCount > 0 && (
+        <div className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}>
           <div className="flex items-center gap-0.5">
             {selectedCount >= 2 && onGroup && (
               <button
@@ -504,26 +501,9 @@ export function TopBar({
                 <span className="hidden xl:inline">Сеткой</span>
               </button>
             )}
-            {selectedCount === 1 && !hasTextSelected && !hasGroupSelected && (
-              <span className="px-2 text-[11px] text-paper-muted">
-                Выделен 1 объект
-              </span>
-            )}
           </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onFocusArtboard}
-            title="Настроить формат и размеры артборда"
-            className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
-          >
-            <MinusSquare className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span className="font-medium text-paper-ink">
-              {artboardSummary || 'Артборд'}
-            </span>
-          </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Right Capsule: Classroom, Task, Preflight, AI, Zoom, Dock/Island, Settings */}
       <div className={CAPSULE_CLS}>
@@ -611,7 +591,7 @@ export function TopBar({
             </button>
 
             {layoutMenuOpen && (
-              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[296px] rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
@@ -638,7 +618,7 @@ export function TopBar({
                     <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
                       Режим
                     </div>
-                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
+                    <div className="grid grid-cols-[0.82fr_0.9fr_1.28fr] gap-1 rounded-lg bg-ui-control p-0.5">
                       {([
                         { id: 'dock' as const, label: 'Dock' },
                         { id: 'island' as const, label: 'Island' },
@@ -652,14 +632,14 @@ export function TopBar({
                               ? onChangeWorkspaceLayout(opt.id)
                               : opt.id !== workspaceLayout && onToggleWorkspaceLayout?.()
                           }
-                          className={`flex items-center justify-center gap-1 rounded-lg py-1 font-medium transition-colors ${
+                          className={`flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium transition-colors ${
                             workspaceLayout === opt.id
                               ? 'bg-paper-panel text-paper-ink shadow-xs'
                               : 'text-paper-muted hover:text-paper-ink'
                           }`}
                         >
                           <WorkspaceLayoutIcon layout={opt.id} className="h-3 w-3 shrink-0" />
-                          <span>{opt.label}</span>
+                          <span className="truncate">{opt.label}</span>
                         </button>
                       ))}
                     </div>

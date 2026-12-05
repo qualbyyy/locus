@@ -134,9 +134,9 @@ export const THEME_PRESETS: ThemePreset[] = [
 ];
 
 export const ACCENT_PRESETS: AccentPreset[] = [
-  { color: '#0070e7', label: 'Krita Синий' },
+  { color: '#0070e7', label: 'Кобальт' },
+  { color: '#6366f1', label: 'Индиго' },
   { color: '#da7756', label: 'Терракота' },
-  { color: '#4f6ef7', label: 'Кобальт' },
   { color: '#1f9d74', label: 'Изумруд' },
   { color: '#d9822b', label: 'Охра' },
   { color: '#d4497a', label: 'Кармин' },

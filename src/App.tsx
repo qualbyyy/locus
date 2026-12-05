@@ -70,7 +70,6 @@ import {
 import { getActiveArtboard, getSceneArtboards } from './core/artboards';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
 import { tidyUpLayers } from './core/smartSelection';
-import { getUnitLabel, pxToUnit } from './core/units';
 import {
   isAiDisabled,
   isClassroomModeActive,
@@ -232,6 +231,28 @@ export function App() {
 
   const [activeFreePanel, setActiveFreePanel] = useState<'toolbar' | 'layers' | 'inspector'>('layers');
 
+  const [viewportSize, setViewportSize] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let rafId = 0;
+    const onResize = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+      });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   const toolbarWrapRef = useRef<HTMLDivElement | null>(null);
   const layersWrapRef = useRef<HTMLElement | null>(null);
   const inspectorWrapRef = useRef<HTMLElement | null>(null);
@@ -270,21 +291,6 @@ export function App() {
       setLeftPanelTab('layers');
     }
   }, [activeTask, isTaskPanelOpen]);
-
-  const activeArtboardSummary = useMemo(() => {
-    const ab =
-      scene.artboards?.find((item) => item.id === activeArtboardId) ??
-      scene.artboards?.[0];
-    const wPx = ab ? ab.width : scene.width;
-    const hPx = ab ? ab.height : scene.height;
-    const name = ab ? ab.name : 'Артборд';
-    const unit = scene.unit ?? 'px';
-    const fmt = (px: number) => {
-      const val = pxToUnit(px, unit, scene.dpi);
-      return unit === 'px' ? String(Math.round(val)) : String(Number(val.toFixed(1)));
-    };
-    return `${name} · ${fmt(wPx)} × ${fmt(hPx)} ${getUnitLabel(unit)}`;
-  }, [activeArtboardId, scene.artboards, scene.dpi, scene.height, scene.unit, scene.width]);
 
   const handleToggleTaskPanel = useCallback(() => {
     if (!activeTask) return;
@@ -1393,15 +1399,15 @@ export function App() {
         ? settings.toolbarFloatingOrientation
         : 'vertical';
 
-  const floatingToolbarX = useMemo(() => {
-    if (typeof window === 'undefined') return settings.toolbarFloatingPos.x;
-    return Math.max(12, Math.min(window.innerWidth - 64, settings.toolbarFloatingPos.x));
-  }, [settings.toolbarFloatingPos.x]);
+  const floatingToolbarX = useMemo(
+    () => Math.max(12, Math.min(viewportSize.w - 64, settings.toolbarFloatingPos.x)),
+    [settings.toolbarFloatingPos.x, viewportSize.w]
+  );
 
-  const floatingToolbarY = useMemo(() => {
-    if (typeof window === 'undefined') return settings.toolbarFloatingPos.y;
-    return Math.max(56, Math.min(window.innerHeight - 64, settings.toolbarFloatingPos.y));
-  }, [settings.toolbarFloatingPos.y]);
+  const floatingToolbarY = useMemo(
+    () => Math.max(56, Math.min(viewportSize.h - 64, settings.toolbarFloatingPos.y)),
+    [settings.toolbarFloatingPos.y, viewportSize.h]
+  );
 
   const handleToolbarGripPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1729,8 +1735,8 @@ export function App() {
   const TOP_PAD = isFloatingChrome ? 56 : 6;
   const BOTTOM_PAD = isFloatingChrome ? 12 : 6;
 
-  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const viewportW = viewportSize.w;
+  const viewportH = viewportSize.h;
 
   const layersFloatX = Math.max(
     8,
@@ -1740,10 +1746,12 @@ export function App() {
     54,
     Math.min(viewportH - 120, settings.layersFloatingPos.y)
   );
-  const layersFloatH =
+  const layersFloatH = Math.min(
+    Math.max(220, viewportH - layersFloatY - 12),
     panelHeightPreview?.panel === 'layers'
       ? panelHeightPreview.height
-      : (settings.layersFloatingHeight ?? Math.max(260, Math.min(560, viewportH - 80)));
+      : (settings.layersFloatingHeight ?? Math.max(260, Math.min(560, viewportH - 80)))
+  );
 
   const rawInspectorFloatX =
     settings.inspectorFloatingPos.x < 0
@@ -1757,10 +1765,12 @@ export function App() {
     54,
     Math.min(viewportH - 120, settings.inspectorFloatingPos.y)
   );
-  const inspectorFloatH =
+  const inspectorFloatH = Math.min(
+    Math.max(240, viewportH - inspectorFloatY - 12),
     panelHeightPreview?.panel === 'inspector'
       ? panelHeightPreview.height
-      : (settings.inspectorFloatingHeight ?? Math.max(280, Math.min(600, viewportH - 80)));
+      : (settings.inspectorFloatingHeight ?? Math.max(280, Math.min(600, viewportH - 80)))
+  );
 
   const toolbarLeftPx = !isFreeLayout && toolbarPos === 'left' ? EDGE_PAD : null;
   const toolbarRightPx = !isFreeLayout && toolbarPos === 'right' ? EDGE_PAD : null;
@@ -1931,12 +1941,6 @@ export function App() {
         hasGroupSelected={hasGroupSel}
         hasTextSelected={hasTextSel}
         canBoolean={pathCountSel >= 2}
-        artboardSummary={activeArtboardSummary}
-        onFocusArtboard={() => {
-          deselectAllLayers();
-          setPanelsCollapsed(false);
-          setShowInspector(true);
-        }}
         onGroup={() => handleGroupLayers(selectedIds)}
         onUngroup={() => handleUngroupLayers(selectedIds)}
         onToggleAutoLayout={() => {

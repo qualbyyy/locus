@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "locus"
-version = "2.1.0-beta2"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",

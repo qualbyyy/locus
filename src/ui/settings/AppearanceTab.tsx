@@ -171,9 +171,9 @@ export function AppearanceTab({
                     </div>
                   )}
                 </div>
-                <div>
-                  <div className="text-[12px] font-medium text-paper-ink">{opt.title}</div>
-                  <div className="text-[10px] text-paper-muted">{opt.desc}</div>
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] font-medium text-paper-ink">{opt.title}</div>
+                  <div className="text-[10px] leading-snug text-paper-muted">{opt.desc}</div>
                 </div>
               </button>
             );

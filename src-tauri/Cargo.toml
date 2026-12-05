@@ -1,6 +1,6 @@
 [package]
 name = "locus"
-version = "2.1.0-beta2"
+version = "2.1.0"
 description = "Locus — automated vector editor"
 authors = ["qualbyy"]
 edition = "2021"

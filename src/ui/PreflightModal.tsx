@@ -99,7 +99,7 @@ export function PreflightModal({
       }}
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
-      <div className="animate-modal-in flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
+      <div className="animate-modal-in flex h-[min(520px,84vh)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
         <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
