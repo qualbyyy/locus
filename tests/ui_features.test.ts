@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import packageJson from '../package.json';
 import {
   APP_INFO,
+  LEGAL_DOCUMENTS,
   formatDiagnostics,
   getRuntimeDiagnostics,
 } from '../src/core/appInfo';
@@ -154,13 +155,11 @@ describe('UI features: context menu and canvas zoom', () => {
     expect(diagnostics).not.toContain('fake-api-key');
   });
 
-  it('provides Telegram and GitHub contact links', () => {
-    const labels = APP_INFO.contactsLinks.map((link) => link.label);
-    expect(labels).toEqual(expect.arrayContaining(['Telegram', 'GitHub']));
-    for (const link of APP_INFO.contactsLinks) {
-      expect(link.url).toMatch(/^https:\/\//);
-    }
-    expect(APP_INFO.repository).toMatch(/^https:\/\//);
+  it('provides Russian email contact link without blocked platforms', () => {
+    expect(APP_INFO.contacts).toBe('qualbyyyy@yandex.ru');
+    expect(APP_INFO.contactsLinks).toEqual([
+      { label: 'qualbyyyy@yandex.ru', url: 'mailto:qualbyyyy@yandex.ru' },
+    ]);
   });
 
   it('rejects non-http external links', async () => {
@@ -171,6 +170,16 @@ describe('UI features: context menu and canvas zoom', () => {
     expect(APP_INFO.license.trim().length).toBeGreaterThan(0);
     expect(APP_INFO.creator.trim().length).toBeGreaterThan(0);
     expect(APP_INFO.contacts.trim().length).toBeGreaterThan(0);
+  });
+
+  it('bundles all required legal documents for offline viewing', () => {
+    const ids = LEGAL_DOCUMENTS.map((doc) => doc.id);
+    expect(ids).toEqual(['eula', 'license', 'privacy', 'third-party']);
+    for (const doc of LEGAL_DOCUMENTS) {
+      expect(doc.content.trim().length).toBeGreaterThan(100);
+    }
+    expect(LEGAL_DOCUMENTS[0].content).toContain('1286');
+    expect(LEGAL_DOCUMENTS[2].content).toContain('152-ФЗ');
   });
 
   it('runs text actions against the active selection', async () => {

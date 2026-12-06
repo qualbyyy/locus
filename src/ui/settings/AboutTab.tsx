@@ -1,12 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Copy, FileText, Package, Scale, ShieldCheck, X } from 'lucide-react';
 import {
   APP_INFO,
+  LEGAL_DOCUMENTS,
   formatDiagnostics,
   getRuntimeDiagnostics,
   type AppContactLink,
+  type LegalDocument,
 } from '../../core/appInfo';
 import { openExternalUrl } from '../../platform/io';
 import { LocusMark } from '../LocusMark';
+
+const LEGAL_DOC_ICONS: Record<LegalDocument['id'], typeof FileText> = {
+  eula: FileText,
+  license: Scale,
+  privacy: ShieldCheck,
+  'third-party': Package,
+};
 
 function AboutRow({
   label,
@@ -45,6 +55,21 @@ function AboutRow({
 
 export function AboutTab() {
   const [aboutStatus, setAboutStatus] = useState<string | null>(null);
+  const [activeDoc, setActiveDoc] = useState<LegalDocument | null>(null);
+  const [docCopyStatus, setDocCopyStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeDoc) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setActiveDoc(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeDoc]);
 
   const handleOpenLink = async (url: string) => {
     try {
@@ -63,6 +88,15 @@ export function AboutTab() {
       setAboutStatus('Сведения скопированы');
     } catch {
       setAboutStatus('Не удалось скопировать сведения');
+    }
+  };
+
+  const handleCopyDoc = async (doc: LegalDocument) => {
+    try {
+      await navigator.clipboard.writeText(doc.content);
+      setDocCopyStatus('Текст скопирован');
+    } catch {
+      setDocCopyStatus('Не удалось скопировать');
     }
   };
 
@@ -87,35 +121,46 @@ export function AboutTab() {
           <AboutRow label="Версия" value={`${APP_INFO.version} ${APP_INFO.codename}`} />
           <AboutRow label="Сборка" value={APP_INFO.build} />
           <AboutRow label="Лицензия" value={APP_INFO.license} />
-          <AboutRow label="Создатель" value={APP_INFO.creator} />
+          <AboutRow label="Правообладатель" value={APP_INFO.copyright} />
           <AboutRow
             label="Контакты"
             links={APP_INFO.contactsLinks}
             onOpenLink={(url) => void handleOpenLink(url)}
           />
-          <AboutRow
-            label="Документация"
-            links={[{ label: 'README', url: APP_INFO.documentation }]}
-            onOpenLink={(url) => void handleOpenLink(url)}
-          />
-          <AboutRow
-            label="Репозиторий"
-            links={[{ label: 'GitHub', url: APP_INFO.repository }]}
-            onOpenLink={(url) => void handleOpenLink(url)}
-          />
-          <AboutRow
-            label="Сообщить о проблеме"
-            links={[{ label: 'Issues', url: APP_INFO.issues }]}
-            onOpenLink={(url) => void handleOpenLink(url)}
-          />
         </dl>
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
-          Сторонние компоненты
+          Правовая информация
         </span>
-        <p className="text-[12px] text-paper-ink">{APP_INFO.thirdParty}</p>
+        <p className="text-[12px] text-paper-muted">{APP_INFO.licenseSummary}</p>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {LEGAL_DOCUMENTS.map((doc) => {
+            const Icon = LEGAL_DOC_ICONS[doc.id];
+            return (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => {
+                  setDocCopyStatus(null);
+                  setActiveDoc(doc);
+                }}
+                className="flex items-start gap-2.5 rounded-lg border border-ui-border-soft bg-paper-bg/50 px-2.5 py-2 text-left transition-colors hover:border-paper-border hover:bg-paper-hover"
+              >
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-paper-muted" />
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-medium text-paper-ink">
+                    {doc.title}
+                  </span>
+                  <span className="block text-[11px] text-paper-muted">
+                    {doc.subtitle}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -140,6 +185,69 @@ export function AboutTab() {
           )}
         </div>
       </div>
+
+      {activeDoc && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeDoc.title}
+          onClick={() => setActiveDoc(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="flex max-h-[82vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-paper-border bg-paper-panel shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-ui-border-soft px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-paper-ink">
+                  {activeDoc.title}
+                </div>
+                <div className="text-[11px] text-paper-muted">
+                  {activeDoc.subtitle}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDoc(null)}
+                aria-label="Закрыть документ"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto px-4 py-3">
+              <pre className="whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-paper-ink">
+                {activeDoc.content}
+              </pre>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-ui-border-soft px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDoc(activeDoc)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Скопировать текст
+                </button>
+                {docCopyStatus && (
+                  <span className="text-[11px] text-paper-muted">
+                    {docCopyStatus}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDoc(null)}
+                className="h-7 rounded-lg border border-paper-border bg-paper-panel px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
+              >
+                Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -33,8 +33,8 @@ export async function httpFetch(
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
-  if (!/^https?:\/\//i.test(url)) {
-    throw new Error('Поддерживаются только ссылки http и https');
+  if (!/^(https?:\/\/|mailto:)/i.test(url)) {
+    throw new Error('Поддерживаются только ссылки http, https и mailto');
   }
   if (isTauri()) {
     const { openUrl } = await import('@tauri-apps/plugin-opener');
