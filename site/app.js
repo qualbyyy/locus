@@ -12,7 +12,7 @@
       h: 180,
       rx: 28,
       fill: "#272728",
-      stroke: "#0070e7",
+      stroke: "#ffffff",
       strokeWidth: 0,
     },
     {
@@ -24,7 +24,7 @@
       w: 192,
       h: 72,
       rx: 36,
-      fill: "#0070e7",
+      fill: "#ffffff",
       stroke: "#f5f5f7",
       strokeWidth: 0,
     },
@@ -37,8 +37,8 @@
       w: 84,
       h: 84,
       rx: 0,
-      fill: "#f5f5f7",
-      stroke: "#0070e7",
+      fill: "#a1a1aa",
+      stroke: "#ffffff",
       strokeWidth: 2,
     },
   ];
@@ -158,7 +158,7 @@
       box.setAttribute("width", String(selected.w + 6));
       box.setAttribute("height", String(selected.h + 6));
       box.setAttribute("fill", "none");
-      box.setAttribute("stroke", "#0070e7");
+      box.setAttribute("stroke", "#ffffff");
       box.setAttribute("stroke-width", "1.5");
       box.setAttribute("stroke-dasharray", "4 3");
       overlayLayer.appendChild(box);
@@ -244,9 +244,9 @@
     state.nextCounter += 1;
     const offset = ((n * 18) % 90) + 40;
     const templates = {
-      rect: { name: `Блок ${n}`, w: 120, h: 120, rx: 20, fill: "#0070e7", stroke: "#f5f5f7", strokeWidth: 0 },
+      rect: { name: `Блок ${n}`, w: 120, h: 120, rx: 20, fill: "#ffffff", stroke: "#f5f5f7", strokeWidth: 0 },
       capsule: { name: `Капсула ${n}`, w: 160, h: 56, rx: 28, fill: "#22c55e", stroke: "#f5f5f7", strokeWidth: 0 },
-      star: { name: `Звезда ${n}`, w: 80, h: 80, rx: 0, fill: "#f5f5f7", stroke: "#0070e7", strokeWidth: 0 },
+      star: { name: `Звезда ${n}`, w: 80, h: 80, rx: 0, fill: "#a1a1aa", stroke: "#ffffff", strokeWidth: 0 },
     };
     const tpl = templates[type];
     const shape = {
@@ -336,7 +336,7 @@
       pushUndo();
       const preset = btn.dataset.preset;
       if (preset === "terracotta") {
-        const palette = ["#0070e7", "#f5f5f7", "#272728"];
+        const palette = ["#ffffff", "#a1a1aa", "#272728"];
         state.shapes.forEach((s, i) => {
           s.fill = palette[i % palette.length];
         });
@@ -350,7 +350,7 @@
       } else if (preset === "outline-style") {
         state.shapes.forEach((s) => {
           s.fill = "#141416";
-          s.stroke = "#0070e7";
+          s.stroke = "#ffffff";
           s.strokeWidth = 2;
         });
         showFeedback("Применён стиль «Чертёж»");
