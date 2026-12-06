@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Locus: локальный векторный редактор для десктопа</title>
+    <title>Locus: векторный редактор для студентов и колледжей</title>
     <meta
       name="description"
-      content="Locus: лёгкий векторный редактор для Linux и Windows. Кривые Безье, фреймы и Auto Layout, компоненты, полиграфия (CMYK, вылеты, печатный PDF), автономный Preflight и учебный практикум."
+      content="Locus: локальный векторный редактор для студентов и колледжей дизайна и рекламы. Кривые Безье, CMYK, вылеты, линии сгиба, печатный PDF, Preflight, практикум .locus-task и проверка работ преподавателем."
     />
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
     <link rel="preload" href="assets/fonts/Lytkin-Regular.ttf" as="font" type="font/ttf" crossorigin />
@@ -26,9 +26,9 @@
         </a>
 
         <nav class="nav" aria-label="Основная навигация">
-          <a href="#demo">Демо</a>
+          <a href="#college">Студентам и колледжам</a>
           <a href="#features">Возможности</a>
-          <a href="#stack">Архитектура</a>
+          <a href="#stack">Для классов</a>
           <a href="#download">Скачать</a>
           <a
             href="https://github.com/qualbyyy/locus"
@@ -47,29 +47,29 @@
       <section class="hero">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <h1>Векторная графика без облака, аккаунтов и подписок</h1>
+            <h1>Векторный редактор для учёбы, полиграфии и компьютерных классов</h1>
             <p class="lead">
-              Лёгкий десктопный редактор для иллюстраций, интерфейсов и печати.
-              Кривые Безье, фреймы с <code>Auto Layout</code>, компоненты, вылеты и
-              <code>CMYK</code>, печатный PDF с метками реза, автономный Preflight,
-              практикум <code>.locus-task</code> и ИИ-помощник с откатом одним
-              <code>Ctrl+Z</code>.
+              Работает локально без облака, аккаунтов и подписок. Спроектирован для студентов
+              и преподавателей дизайна и рекламы: кривые Безье, подготовка к печати
+              (<code>CMYK</code>, вылеты, линии сгиба, печатный PDF), автономный Preflight,
+              учебные задания <code>.locus-task</code> с режимом «Калька / Эталон», проверка
+              работ стопкой и выгрузка ведомости в CSV.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#download">Скачать v26.12.0</a>
-              <a class="btn btn-secondary" href="#demo">Попробовать на холсте</a>
+              <a class="btn btn-primary" href="#download">Скачать v26.12.1</a>
+              <a class="btn btn-secondary" href="#college">Как это работает на парах</a>
             </div>
             <ul class="hero-meta">
-              <li>PolyForm Noncommercial 1.0.0</li>
-              <li>Tauri v2 + Rust + Paper.js</li>
-              <li>Офлайн · без телеметрии и аккаунтов</li>
+              <li>Бесплатно для студентов (PolyForm Noncommercial 1.0.0)</li>
+              <li>Linux и Windows (есть Portable без прав админа)</li>
+              <li>Полностью офлайн · без аккаунтов</li>
             </ul>
           </div>
 
           <div class="hero-card" aria-hidden="true">
             <div class="hero-card-bar">
-              <span>artboard-01.locus</span>
-              <span class="mono">100% · Obsidian</span>
+              <span>buklet-a4.locus</span>
+              <span class="mono">300 DPI · CMYK</span>
             </div>
             <svg class="hero-preview" viewBox="0 0 420 290" xmlns="http://www.w3.org/2000/svg">
               <defs>
@@ -79,6 +79,8 @@
               </defs>
               <rect width="420" height="290" fill="#111112" />
               <rect width="420" height="290" fill="url(#hero-grid)" opacity="0.85" />
+              <line x1="150" y1="22" x2="150" y2="268" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.7" />
+              <line x1="270" y1="22" x2="270" y2="268" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.7" />
               <rect x="44" y="42" width="196" height="196" rx="34" fill="#ffffff" opacity="0.1" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="5 4" />
               <circle cx="242" cy="145" r="76" fill="#f5f5f7" />
               <rect x="96" y="76" width="124" height="124" rx="26" fill="#1e1e20" stroke="#2d2d30" stroke-width="1.5" />
@@ -86,151 +88,66 @@
               <circle cx="134" cy="114" r="4" fill="#111112" stroke="#ffffff" stroke-width="1.5" />
               <circle cx="134" cy="166" r="4" fill="#111112" stroke="#ffffff" stroke-width="1.5" />
               <circle cx="182" cy="166" r="4" fill="#111112" stroke="#ffffff" stroke-width="1.5" />
-              <rect x="278" y="48" width="98" height="32" rx="16" fill="#272728" stroke="#343436" stroke-width="1.5" />
-              <text x="327" y="68" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#f5f5f7">Ctrl+K · AI</text>
+              <rect x="278" y="48" width="106" height="32" rx="16" fill="#272728" stroke="#343436" stroke-width="1.5" />
+              <text x="331" y="68" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#f5f5f7">F1 · Академия</text>
             </svg>
           </div>
         </div>
       </section>
 
-      <section id="demo" class="section">
+      <section id="college" class="section">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Интерактивный холст</h2>
-              <p>
-                Перетаскивай фигуры, добавляй примитивы, включай каркасный режим
-                (<code>Ctrl+Y</code>) и выгружай чистый SVG.
-              </p>
-            </div>
-            <div class="demo-top-actions">
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-undo" disabled>
-                Отменить
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-reset">
-                Сбросить сцену
-              </button>
+              <h2>Спроектирован под реальные пары по дизайну и рекламе</h2>
+              <p>От первого знакомства с кривыми Безье до сдачи готового макета и проверки всей группы.</p>
             </div>
           </div>
 
-          <div class="workspace" role="application" aria-label="Интерактивное демо Locus">
-            <aside class="toolbar" aria-label="Инструменты">
-              <button type="button" class="tool-btn is-active" data-action="select" title="Выделение (V)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M5 3l14 8-6 2-2 6-6-16z" />
-                </svg>
-                <span>Выбор</span>
-              </button>
-              <button type="button" class="tool-btn" data-action="add-rect" title="Добавить прямоугольник">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <rect x="4" y="4" width="16" height="16" rx="4" />
-                </svg>
-                <span>Блок</span>
-              </button>
-              <button type="button" class="tool-btn" data-action="add-capsule" title="Добавить капсулу">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <rect x="3" y="7" width="18" height="10" rx="5" />
-                </svg>
-                <span>Капсула</span>
-              </button>
-              <button type="button" class="tool-btn" data-action="add-star" title="Добавить звезду">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.8-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3z" />
-                </svg>
-                <span>Звезда</span>
-              </button>
-              <div class="tool-divider" aria-hidden="true"></div>
-              <button type="button" class="tool-btn is-active" id="btn-grid" title="Сетка">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
-                </svg>
-                <span>Сетка</span>
-              </button>
-              <button type="button" class="tool-btn" id="btn-wireframe" title="Каркас (Ctrl+Y)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" />
-                  <path d="M12 3v18M4 7l8 4 8-4" />
-                </svg>
-                <span>Каркас</span>
-              </button>
-            </aside>
+          <div class="audience-grid">
+            <article class="audience-card">
+              <span class="audience-badge mono">Практикум · Академия</span>
+              <h3>Студенту</h3>
+              <ul class="audience-list">
+                <li>
+                  Учебные задания <code>.locus-task</code> со встроенным брифом, 10 автокритериями и подсказками «Как сделать?».
+                </li>
+                <li>
+                  «Калька / Эталон» в панели задания с тумблером наложения прямо на артборд (под макетом или поверх).
+                </li>
+                <li>
+                  Встроенная «Академия» (<code>F1</code>, 13 глав с подсветкой кнопок) помогает освоить редактор с нуля за 5 минут.
+                </li>
+                <li>
+                  Системные шрифты Windows и Linux подхватываются сами, рядом с 7 встроенными кириллическими гарнитурами.
+                </li>
+                <li>
+                  Сдача в один файл <code>.locus</code> с ФИО, группой и техданными, без архивов и потерянных картинок.
+                </li>
+              </ul>
+            </article>
 
-            <div class="canvas-stage">
-              <div class="canvas-status">
-                <span id="status-mode">Артборд 480 × 320</span>
-                <span id="status-selection" class="mono">Выбрано: —</span>
-              </div>
-              <svg
-                id="demo-canvas"
-                class="demo-canvas"
-                viewBox="0 0 480 320"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <defs>
-                  <pattern id="demo-grid-pattern" width="24" height="24" patternUnits="userSpaceOnUse">
-                    <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#262629" stroke-width="0.8" />
-                  </pattern>
-                </defs>
-                <rect id="artboard-bg" width="480" height="320" fill="#141416" />
-                <rect id="artboard-grid" width="480" height="320" fill="url(#demo-grid-pattern)" />
-                <g id="scene-layer"></g>
-                <g id="selection-overlay" pointer-events="none"></g>
-              </svg>
-            </div>
-
-            <aside class="inspector" aria-label="Инспектор свойств">
-              <div class="inspector-section">
-                <div class="inspector-head">
-                  <span id="prop-title">Слой</span>
-                  <button type="button" class="link-danger" id="btn-delete">Удалить</button>
-                </div>
-                <div class="coords-row mono">
-                  <span>X <strong id="prop-x">0</strong></span>
-                  <span>Y <strong id="prop-y">0</strong></span>
-                </div>
-              </div>
-
-              <div class="inspector-section">
-                <label class="prop-label">Заливка</label>
-                <div class="swatches" id="fill-swatches">
-                  <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff" aria-label="Белый Locus"></button>
-                  <button type="button" class="swatch" data-color="#a1a1aa" style="background:#a1a1aa" aria-label="Серебро"></button>
-                  <button type="button" class="swatch" data-color="#272728" style="background:#272728" aria-label="Графит"></button>
-                  <button type="button" class="swatch" data-color="#22c55e" style="background:#22c55e" aria-label="Изумруд"></button>
-                  <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b" aria-label="Янтарь"></button>
-                  <input type="color" id="prop-fill" class="color-picker" aria-label="Свой цвет заливки" />
-                </div>
-              </div>
-
-              <div class="inspector-section">
-                <label class="prop-label" for="prop-stroke">
-                  Обводка <span class="mono" id="prop-stroke-val">0 px</span>
-                </label>
-                <input type="range" id="prop-stroke" min="0" max="8" step="1" value="0" />
-              </div>
-
-              <div class="inspector-section" id="radius-wrap">
-                <label class="prop-label" for="prop-radius">
-                  Скругление <span class="mono" id="prop-radius-val">24 px</span>
-                </label>
-                <input type="range" id="prop-radius" min="0" max="60" step="2" value="24" />
-              </div>
-
-              <div class="inspector-section">
-                <span class="prop-label">ИИ-команды <span class="mono">Ctrl+K</span></span>
-                <div class="ai-presets">
-                  <button type="button" class="preset-btn" data-preset="terracotta">Палитра Locus</button>
-                  <button type="button" class="preset-btn" data-preset="center">Выровнять по центру</button>
-                  <button type="button" class="preset-btn" data-preset="outline-style">Стиль «Чертёж»</button>
-                </div>
-              </div>
-
-              <div class="inspector-footer">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-copy-svg">Copy as SVG</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-download-svg">Скачать .svg</button>
-              </div>
-              <p class="copy-feedback" id="demo-feedback" role="status" aria-live="polite"></p>
-            </aside>
+            <article class="audience-card">
+              <span class="audience-badge mono">Проверка · Компьютерный класс</span>
+              <h3>Преподавателю и колледжу</h3>
+              <ul class="audience-list">
+                <li>
+                  Режим проверки (<code>read-only</code>) со «Стопкой работ»: открывайте десятки <code>.locus</code> подряд без лишних окон.
+                </li>
+                <li>
+                  «Рентген макета» (каркас, зоны печати и линии сгиба, значки DPI на каждом растре) и живой Preflight.
+                </li>
+                <li>
+                  «Анти-скачивание»: в файле сдачи видно реальное время работы, число действий и факт импорта чужого вектора.
+                </li>
+                <li>
+                  Пин-заметки прямо на холсте, вердикт по работе и экспорт ведомости группы в CSV для Excel.
+                </li>
+                <li>
+                  Portable-сборка для Windows без прав администратора, конфиг <code>classroom.json</code> и блокировка ИИ паролем.
+                </li>
+              </ul>
+            </article>
           </div>
         </div>
       </section>
@@ -257,107 +174,83 @@
             </article>
 
             <article class="feature-card">
-              <span class="feature-key mono">B · Trace</span>
-              <h3>Умные фигуры и векторизация</h3>
-              <p>
-                Эллипс, прямоугольник с неразрушаемым скруглением углов прямо на холсте и в
-                Инспекторе, многоугольник, классическая 5-конечная звезда по умолчанию,
-                капсула и клякса. Трассировка растра (<code>Image Trace</code>) в Ч/Б и цвете.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <span class="feature-key mono">F · UI Screens</span>
-              <h3>Несколько экранов, Auto Layout и компоненты</h3>
-              <p>
-                Вёрстка интерфейсов: создание 1–4 экранов рядом, пресеты <code>iPhone</code>,
-                <code>Android</code>, <code>iPad</code> и <code>Web Desktop</code>, полоса экранов в
-                «Слоях», <code>Auto Layout</code> (<code>Shift+A</code>), компоненты и
-                <code>Redlines</code>.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <span class="feature-key mono">UI · Frameless</span>
-              <h3>Безрамочное окно и 2 темы</h3>
-              <p>
-                Кастомное безрамочное окно (<code>frameless</code>) для Windows и Linux,
-                2 контрастные монохромные темы — <strong>Obsidian</strong> и
-                <strong>Studio</strong>, плавный масштаб <code>85%–125%</code>, перетаскиваемая
-                островная панель инструментов с переключением ориентации и живые подсказки
-                внизу холста.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <span class="feature-key mono">T · Font</span>
-              <h3>Текст, честный курсив и шрифты</h3>
-              <p>
-                7 встроенных кириллических семейств (включая <strong>Lytkin</strong> для
-                интерфейса и <strong>Unbounded</strong>), импорт <code>.ttf/.otf/.woff2</code>,
-                многострочные блоки, текст по контуру и «Перевести текст в фигуры».
-              </p>
-            </article>
-
-            <article class="feature-card">
               <span class="feature-key mono">CMYK · PDF</span>
-              <h3>Полиграфия и печатный PDF</h3>
+              <h3>Полиграфия, фальцовка и печатный PDF</h3>
               <p>
                 Единицы <code>px / mm / cm</code>, пресеты (визитка <code>90×50</code>,
-                евробуклет, <code>A5–A3</code>), вылеты, охранная зона, модульная сетка,
-                глобальные свотчи, <code>DeviceCMYK</code> и PDF с <code>TrimBox</code> и
-                метками реза.
+                евробуклет, A4 бифолд с линиями сгиба), вылеты, охранная зона, модульная сетка,
+                <code>DeviceCMYK</code> и PDF с <code>TrimBox</code> и метками реза.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">Preflight</span>
-              <h3>Автономный Preflight</h3>
+              <h3>Автономный Preflight и «Рентген»</h3>
               <p>
-                Проверка макета без ИИ и сети: контраст, мелкий кегль, выход за
-                артборд, эффективный DPI растра, вылеты, охранная зона, составной чёрный
+                Проверка макета без ИИ и сети: контраст, мелкий кегль, выход за артборд,
+                эффективный DPI растра, вылеты, охранная зона, составной чёрный
                 (<code>TIL</code>) и предупреждения об RGB-растре.
               </p>
             </article>
 
             <article class="feature-card">
-              <span class="feature-key mono">.locus-task</span>
-              <h3>Практикум и сдача в один .locus</h3>
+              <span class="feature-key mono">T · System Fonts</span>
+              <h3>Системные шрифты и типографика</h3>
               <p>
-                Учебные задания со встроенным брифом, 10 автокритериев (включая охранную зону
-                и минимальный кегль) и раскрываемые подсказки «Как сделать?» с переходом к
-                нужной панели. Студент сдаёт единый файл <code>.locus</code> с ФИО, группой и
-                техданными макета — без архивов и лишних превью.
+                Автоматический парсинг установленных шрифтов Windows и Linux, 7 встроенных
+                кириллических гарнитур (включая <strong>Lytkin</strong> и
+                <strong>Unbounded</strong>), импорт <code>.ttf/.otf/.woff2</code>, текст по
+                контуру и перевод в кривые.
               </p>
             </article>
 
             <article class="feature-card">
-              <span class="feature-key mono">Review · Read-only</span>
-              <h3>Режим проверки преподавателем</h3>
+              <span class="feature-key mono">.locus-task</span>
+              <h3>Практикум и «Калька / Эталон»</h3>
               <p>
-                При открытии файла сдачи автоматически появляется панель проверки: данные
-                студента, формат, DPI, CMYK, вылеты, шрифты, живой Preflight и критерии.
-                Холст защищён от случайных правок в режиме <code>read-only</code>.
+                Бриф задания, автокритерии, раскрываемые подсказки «Как сделать?» с переходом
+                к нужной панели, эталонное фото с наложением на артборд и сдача одним файлом
+                <code>.locus</code>.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">Review · CSV</span>
+              <h3>Проверка стопкой, пин-заметки и ведомость</h3>
+              <p>
+                Режим <code>read-only</code>, «Стопка работ» для всей группы, пронумерованные
+                пин-заметки прямо на холсте, вердикт, телеметрия самостоятельности и экспорт
+                оценок в CSV для Excel.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">F · UI Screens</span>
+              <h3>Экраны, Auto Layout и компоненты</h3>
+              <p>
+                Вёрстка интерфейсов: 1–4 экрана рядом, пресеты <code>iPhone</code>,
+                <code>Android</code>, <code>iPad</code> и <code>Web Desktop</code>, полоса
+                экранов в «Слоях», <code>Auto Layout</code> (<code>Shift+A</code>), компоненты
+                и <code>Redlines</code>.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">Ctrl+K · Lock</span>
-              <h3>Опциональный ИИ и блокировка паролем</h3>
+              <h3>Опциональный ИИ и контроль в классе</h3>
               <p>
-                Управление сценой через Tool Calling, вложения изображений и перекраска по
-                палитре референса; откат одним <code>Ctrl+Z</code>. Преподаватель может
-                закрыть включение ИИ паролем в настройках (дополнительно к
-                <code>classroom.json</code>).
+                Управление сценой командами ИИ с откатом одним <code>Ctrl+Z</code>.
+                Преподаватель может полностью отключить ИИ через <code>classroom.json</code>
+                или закрыть его паролем в настройках.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">.locus · .ai · .fig</span>
-              <h3>Единое открытие и экспорт</h3>
+              <h3>Совместимость и экспорт</h3>
               <p>
-                Открывай <code>.locus</code>, <code>.svg</code>, <code>.ai</code> и макеты Figma
-                (<code>.fig</code>) одним окном или через Drag &amp; Drop. Экспорт в
+                Открывай <code>.locus</code>, <code>.svg</code>, <code>.ai</code> и макеты
+                Figma (<code>.fig</code>) одним окном или через Drag &amp; Drop. Экспорт в
                 <code>.svg</code>, векторный <code>.ai</code>, многослойный <code>.psd</code>,
                 печатный PDF и <code>.png/.jpg</code>.
               </p>
@@ -370,11 +263,12 @@
         <div class="container">
           <div class="stack-panel">
             <div>
-              <h2>Работает полностью на твоей машине</h2>
+              <h2>Быстрый запуск на учебных ПК и студенческих ноутбуках</h2>
               <p>
-                Проекты, шрифты, изображения и настройки никуда не отправляются.
-                Встроенная «Академия» (<code>F1</code>) помогает освоиться за 5 минут с
-                подсветкой нужных кнопок интерфейса.
+                Проекты, шрифты, изображения и настройки остаются на компьютере и никуда не
+                отправляются. Небольшой вес и низкое потребление памяти позволяют спокойно
+                работать даже на бюджетных ноутбуках с 4 ГБ ОЗУ и в школьных или колледжных
+                классах, а «Академия» (<code>F1</code>) помогает освоиться за 5 минут.
               </p>
             </div>
             <dl class="stack-stats">
@@ -392,7 +286,7 @@
               </div>
               <div>
                 <dt>Лицензия</dt>
-                <dd>PolyForm Noncommercial 1.0.0 (бесплатно для личного использования; для организаций — коммерческая лицензия)</dd>
+                <dd>PolyForm Noncommercial 1.0.0: бесплатно для студентов и личной учёбы; для колледжей и организаций доступна коммерческая лицензия</dd>
               </div>
             </dl>
           </div>
@@ -403,7 +297,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Скачать Locus 26.12.0 "Baikal"</h2>
+              <h2>Скачать Locus 26.12.1 "Baikal"</h2>
               <p>Сборки для Linux и Windows лежат на GitHub Releases.</p>
             </div>
             <div class="os-tabs" role="tablist" aria-label="Выбор операционной системы">
@@ -419,7 +313,7 @@
           <div class="download-grid" id="panel-linux" data-os-panel="linux">
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -429,7 +323,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -439,7 +333,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -452,7 +346,7 @@
           <div class="download-grid is-hidden" id="panel-windows" data-os-panel="windows">
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -462,7 +356,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -472,7 +366,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.1"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -503,7 +397,7 @@
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="assets/icon.svg" alt="" width="20" height="20" />
-          <span><span class="brand-word">Locus</span> 26.12.0 "Baikal" · PolyForm Noncommercial 1.0.0 © qualbyy</span>
+          <span><span class="brand-word">Locus</span> 26.12.1 "Baikal" · PolyForm Noncommercial 1.0.0 © qualbyy</span>
         </div>
         <div class="footer-links">
           <a href="https://github.com/qualbyyy/locus" target="_blank" rel="noopener noreferrer">GitHub</a>
