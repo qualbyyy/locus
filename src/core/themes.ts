@@ -1,5 +1,7 @@
 export type ThemeId = 'obsidian' | 'studio';
 
+const THEME_CACHE_KEY = 'locus:theme-cache';
+
 export type UiScale = number;
 export const UI_SCALE_MIN = 85;
 export const UI_SCALE_MAX = 125;
@@ -337,4 +339,49 @@ export function applyThemeToDom(opts: {
   root.style.setProperty('--ui-scale', (scalePct / 100).toFixed(3));
   root.dataset.theme = preset.id;
   root.dataset.uiScale = uiScaleToTier(scalePct);
+
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(
+        THEME_CACHE_KEY,
+        JSON.stringify({
+          themeId: preset.id,
+          customCanvasBg: opts.customCanvasBg ?? null,
+          uiScale: scalePct,
+        })
+      );
+    }
+  } catch {
+    // Ignore storage errors (e.g. private mode or restricted environments).
+  }
+}
+
+export function applyCachedThemeEarly(): void {
+  if (typeof document === 'undefined') return;
+  let cached: {
+    themeId?: unknown;
+    customCanvasBg?: unknown;
+    uiScale?: unknown;
+  } = {};
+  try {
+    const raw =
+      typeof window !== 'undefined' && window.localStorage
+        ? window.localStorage.getItem(THEME_CACHE_KEY)
+        : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        cached = parsed as typeof cached;
+      }
+    }
+  } catch {
+    cached = {};
+  }
+
+  applyThemeToDom({
+    themeId: normalizeThemeId(cached.themeId),
+    customCanvasBg:
+      typeof cached.customCanvasBg === 'string' ? cached.customCanvasBg : null,
+    uiScale: normalizeUiScale(cached.uiScale),
+  });
 }

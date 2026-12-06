@@ -137,6 +137,7 @@ describe('UI features: context menu and canvas zoom', () => {
 
   it('exposes identity-only about data without a capabilities list', () => {
     expect(APP_INFO.name).toBe('Locus');
+    expect(APP_INFO.version).toBe('26.12.1');
     expect(APP_INFO.version).toBe(packageJson.version);
     expect(Object.keys(APP_INFO)).not.toContain('capabilities');
     expect(Object.keys(APP_INFO)).not.toContain('features');
@@ -332,6 +333,109 @@ describe('UI features: context menu and canvas zoom', () => {
       circlePresetBtn!.click();
     });
     expect(onCreateCircleText).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('builds scoped context menus for toolbar and topbar', () => {
+    const toolbarItems = buildContextMenuModel({
+      area: 'toolbar',
+      layerIds: [],
+      hasCopiedLayers: false,
+      toolbarPosition: 'left',
+      toolbarOrientation: 'vertical',
+    });
+    expect(toolbarItems.map((i) => i.id)).toEqual(
+      expect.arrayContaining(['toolbarLeft', 'toolbarRight', 'toolbarFloat', 'toggleToolbar', 'resetLayout'])
+    );
+    expect(toolbarItems.find((i) => i.id === 'toolbarLeft')?.disabled).toBe(true);
+
+    const topbarItems = buildContextMenuModel({
+      area: 'topbar',
+      layerIds: [],
+      hasCopiedLayers: false,
+      showToolbar: true,
+      showLayers: false,
+      showInspector: true,
+    });
+    expect(topbarItems.find((i) => i.id === 'toggleToolbar')?.label).toBe('Скрыть панель инструментов');
+    expect(topbarItems.find((i) => i.id === 'toggleLayers')?.label).toBe('Показать панель слоёв');
+    expect(topbarItems.map((i) => i.id)).toContain('openSettings');
+  });
+
+  it('moves flyout hover focus to pointer target during hold-drag and selects on release', () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    document.body.innerHTML = '';
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const onSelectTool = vi.fn();
+    const onSelectShapePreset = vi.fn();
+
+    act(() => {
+      root.render(
+        createElement(Toolbar, {
+          activeTool: 'blob',
+          showGrid: false,
+          snapEnabled: true,
+          smartShapePreset: 'star',
+          onSelectTool,
+          onSelectShapePreset,
+          onPlaceImage: vi.fn(),
+          onToggleGrid: vi.fn(),
+          onToggleSnap: vi.fn(),
+          onFitArtboard: vi.fn(),
+        })
+      );
+    });
+
+    vi.useFakeTimers();
+    const blobBtn = container.querySelector('[data-tour="tool.blob"]') as HTMLButtonElement;
+    act(() => {
+      blobBtn.dispatchEvent(
+        new MouseEvent('pointerdown', { button: 0, bubbles: true, cancelable: true })
+      );
+      vi.advanceTimersByTime(320);
+    });
+    vi.useRealTimers();
+
+    const popover = document.body.querySelector('[data-toolbar-popover="true"]') as HTMLElement;
+    expect(popover).not.toBeNull();
+    const starBtn = popover.querySelector('[data-flyout-item-id="shape:star"]') as HTMLButtonElement;
+    const rectBtn = popover.querySelector('[data-flyout-item-id="shape:rect"]') as HTMLButtonElement;
+    expect(starBtn.className).toContain('bg-paper-hover');
+    expect(rectBtn.className).not.toContain('bg-paper-hover');
+
+    const origElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => rectBtn,
+    });
+    try {
+      act(() => {
+        window.dispatchEvent(
+          new MouseEvent('pointermove', { clientX: 50, clientY: 50, bubbles: true })
+        );
+      });
+      expect(rectBtn.className).toContain('bg-paper-hover');
+      expect(starBtn.className).not.toContain('bg-paper-hover');
+
+      act(() => {
+        window.dispatchEvent(
+          new MouseEvent('pointerup', { clientX: 50, clientY: 50, bubbles: true })
+        );
+      });
+      expect(onSelectShapePreset).toHaveBeenCalledWith('rect');
+      expect(onSelectTool).toHaveBeenCalledWith('blob');
+    } finally {
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: origElementFromPoint,
+      });
+    }
 
     act(() => {
       root.unmount();

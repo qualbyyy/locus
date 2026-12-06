@@ -13,13 +13,16 @@ import {
   ChevronRight,
   FlipHorizontal2,
   FlipVertical2,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { AlignMode } from '../core/commands';
 import {
   BUILTIN_FONTS,
+  activateSystemFontFamily,
   getProjectFonts,
+  getSystemFontFamilies,
   removeProjectFontFamily,
   subscribeFonts,
 } from '../core/fonts';
@@ -255,13 +258,27 @@ export function FontFamilySelect({
   onUploadFont?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const [projectFonts, setProjectFonts] = useState(() => getProjectFonts());
+  const [systemFamilies, setSystemFamilies] = useState(() => getSystemFontFamilies());
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => subscribeFonts(() => setProjectFonts(getProjectFonts())), []);
+  useEffect(
+    () =>
+      subscribeFonts(() => {
+        setProjectFonts(getProjectFonts());
+        setSystemFamilies(getSystemFontFamilies());
+      }),
+    []
+  );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => searchInputRef.current?.focus());
     const handlePointerDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -276,6 +293,7 @@ export function FontFamilySelect({
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -285,6 +303,24 @@ export function FontFamilySelect({
   const customFamilies = Array.from(new Set(projectFonts.map((f) => f.family))).filter(
     (family) => !builtinNames.has(family)
   );
+  const customNamesLower = new Set(customFamilies.map((f) => f.toLowerCase()));
+  const filteredSystemPool = systemFamilies.filter(
+    (family) => !customNamesLower.has(family.toLowerCase())
+  );
+
+  const normQuery = query.trim().toLowerCase();
+  const matchesQuery = (label: string) =>
+    normQuery.length === 0 || label.toLowerCase().includes(normQuery);
+
+  const visibleCustom = customFamilies.filter(matchesQuery);
+  const visibleBuiltin = BUILTIN_FONTS.filter((font) => matchesQuery(font.label));
+  const matchedSystem = filteredSystemPool.filter(matchesQuery);
+  const systemLimit = normQuery.length > 0 ? 120 : 100;
+  const visibleSystem = matchedSystem.slice(0, systemLimit);
+  const nothingFound =
+    visibleCustom.length === 0 &&
+    visibleBuiltin.length === 0 &&
+    visibleSystem.length === 0;
 
   return (
     <div ref={rootRef} className="relative">
@@ -299,86 +335,153 @@ export function FontFamilySelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 shadow-xl">
-          {customFamilies.length > 0 && (
-            <>
-              <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">
-                Шрифты проекта
-              </div>
-              {customFamilies.map((family) => {
-                const active = family === value;
-                return (
-                  <div
-                    key={`custom-${family}`}
-                    className={`flex h-7 items-center justify-between gap-1 pr-1.5 ${
-                      active ? 'bg-paper-accent/12' : 'hover:bg-paper-hover'
-                    }`}
-                  >
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 flex max-h-80 flex-col overflow-hidden rounded-xl border border-paper-border bg-paper-panel ui-surface-shadow">
+          <div className="shrink-0 border-b border-paper-border/70 p-1.5">
+            <div className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control px-2">
+              <Search className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Поиск шрифта…"
+                className="min-w-0 flex-1 bg-transparent text-[11.5px] text-paper-ink placeholder:text-paper-muted focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="panel-scroll min-h-0 flex-1 overflow-y-auto py-1">
+            {visibleCustom.length > 0 && (
+              <>
+                <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">
+                  Шрифты проекта
+                </div>
+                {visibleCustom.map((family) => {
+                  const active = family === value;
+                  return (
+                    <div
+                      key={`custom-${family}`}
+                      className={`flex h-7 items-center justify-between gap-1 pr-1.5 ${
+                        active ? 'bg-paper-accent/12' : 'hover:bg-paper-hover'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange(family);
+                          setOpen(false);
+                        }}
+                        style={{ fontFamily: `"${family}", sans-serif` }}
+                        className="flex h-full min-w-0 flex-1 items-center justify-between pl-2.5 text-left text-[12px] text-paper-ink"
+                      >
+                        <span className="truncate">{family}</span>
+                        {active && (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-paper-accent"
+                            strokeWidth={2}
+                          />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeProjectFontFamily(family);
+                        }}
+                        title={`Удалить шрифт ${family}`}
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-danger"
+                      >
+                        <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  );
+                })}
+                {(visibleBuiltin.length > 0 || visibleSystem.length > 0) && (
+                  <div className="my-1 h-px bg-paper-border" />
+                )}
+              </>
+            )}
+
+            {visibleBuiltin.length > 0 && (
+              <>
+                <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">
+                  Встроенные
+                </div>
+                {visibleBuiltin.map((font) => {
+                  const active = font.family === value;
+                  return (
                     <button
+                      key={font.family}
+                      type="button"
+                      onClick={() => {
+                        onChange(font.family);
+                        setOpen(false);
+                      }}
+                      style={{ fontFamily: `"${font.family}", sans-serif` }}
+                      className={`flex h-7 w-full items-center justify-between px-2.5 text-left text-[12px] ${
+                        active
+                          ? 'bg-paper-accent/12 font-medium text-paper-ink'
+                          : 'text-paper-ink hover:bg-paper-hover'
+                      }`}
+                    >
+                      <span className="truncate">{font.label}</span>
+                      {active && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+
+            {visibleSystem.length > 0 && (
+              <>
+                {visibleBuiltin.length > 0 && <div className="my-1 h-px bg-paper-border" />}
+                <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">
+                  Системные ({matchedSystem.length})
+                </div>
+                {visibleSystem.map((family) => {
+                  const active = family === value;
+                  return (
+                    <button
+                      key={`sys-${family}`}
                       type="button"
                       onClick={() => {
                         onChange(family);
+                        void activateSystemFontFamily(family);
                         setOpen(false);
                       }}
                       style={{ fontFamily: `"${family}", sans-serif` }}
-                      className={`flex h-full min-w-0 flex-1 items-center justify-between pl-2.5 text-left text-[12px] ${
-                        active ? 'font-medium text-paper-ink' : 'text-paper-ink'
+                      className={`flex h-7 w-full items-center justify-between px-2.5 text-left text-[12px] ${
+                        active
+                          ? 'bg-paper-accent/12 font-medium text-paper-ink'
+                          : 'text-paper-ink hover:bg-paper-hover'
                       }`}
                     >
                       <span className="truncate">{family}</span>
                       {active && (
-                        <Check
-                          className="h-3.5 w-3.5 shrink-0 text-paper-accent"
-                          strokeWidth={2}
-                        />
+                        <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeProjectFontFamily(family);
-                      }}
-                      title={`Удалить шрифт ${family}`}
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-bg hover:text-paper-danger"
-                    >
-                      <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                    </button>
+                  );
+                })}
+                {matchedSystem.length > systemLimit && (
+                  <div className="px-2.5 py-1 text-[10px] text-paper-muted">
+                    Показаны первые {systemLimit} из {matchedSystem.length} — введите название для поиска
                   </div>
-                );
-              })}
-              <div className="my-1 h-px bg-paper-border" />
-            </>
-          )}
-
-          {BUILTIN_FONTS.map((font) => {
-            const active = font.family === value;
-            return (
-              <button
-                key={font.family}
-                type="button"
-                onClick={() => {
-                  onChange(font.family);
-                  setOpen(false);
-                }}
-                style={{ fontFamily: `"${font.family}", sans-serif` }}
-                className={`flex h-7 w-full items-center justify-between px-2.5 text-left text-[12px] ${
-                  active
-                    ? 'bg-paper-accent/12 text-paper-ink font-medium'
-                    : 'text-paper-ink hover:bg-paper-hover'
-                }`}
-              >
-                <span className="truncate">{font.label}</span>
-                {active && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
                 )}
-              </button>
-            );
-          })}
+              </>
+            )}
+
+            {nothingFound && (
+              <div className="px-2.5 py-3 text-center text-[11px] text-paper-muted">
+                Шрифты не найдены
+              </div>
+            )}
+          </div>
 
           {onUploadFont && (
-            <>
-              <div className="my-1 h-px bg-paper-border" />
+            <div className="shrink-0 border-t border-paper-border py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -390,7 +493,7 @@ export function FontFamilySelect({
                 <Upload className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">Загрузить шрифт (.ttf, .otf, .woff2)</span>
               </button>
-            </>
+            </div>
           )}
         </div>
       )}

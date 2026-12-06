@@ -55,7 +55,6 @@ import {
   smoothLayers,
   splitCompoundPathLayers,
   splitTextLayers,
-  toggleAutoLayout,
   traceImageLayer,
   transformTextCase,
   type TextSplitMode,
@@ -168,7 +167,15 @@ export function App() {
   const manualCheckedIds = useTaskStore((s) => s.manualCheckedIds);
   const setTaskPanelOpen = useTaskStore((s) => s.setPanelOpen);
   const activeSubmission = useReviewStore((s) => s.activeSubmission);
+  const activeBatchIndex = useReviewStore((s) => s.activeBatchIndex);
+  const reviewXrayWireframe = useReviewStore((s) =>
+    Boolean(s.activeSubmission && s.xrayWireframe)
+  );
   const isReviewPanelOpen = useReviewStore((s) => s.isPanelOpen);
+  const reviewFocusKey =
+    activeSubmission && isReviewPanelOpen
+      ? `${activeBatchIndex}:${activeSubmission.submittedAt}:${activeSubmission.studentName}`
+      : null;
 
   const activeTaskSummary = useMemo(() => {
     if (!activeTask) return null;
@@ -243,6 +250,29 @@ export function App() {
   const toolbarWrapRef = useRef<HTMLDivElement | null>(null);
   const toolbarMotionRafRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const lastWorkInteractionRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    const markInteraction = () => {
+      lastWorkInteractionRef.current = Date.now();
+    };
+    window.addEventListener('pointerdown', markInteraction, { passive: true });
+    window.addEventListener('keydown', markInteraction, { passive: true });
+    window.addEventListener('wheel', markInteraction, { passive: true });
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (useReviewStore.getState().activeSubmission) return;
+      if (Date.now() - lastWorkInteractionRef.current < 60_000) {
+        useEditorStore.getState().tickActiveWorkTime(5);
+      }
+    }, 5_000);
+    return () => {
+      window.removeEventListener('pointerdown', markInteraction);
+      window.removeEventListener('keydown', markInteraction);
+      window.removeEventListener('wheel', markInteraction);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -275,7 +305,7 @@ export function App() {
     if (activeTask && isTaskPanelOpen) {
       setLeftPanelTab('task');
     } else if (!activeTask) {
-      setLeftPanelTab('layers');
+      setLeftPanelTab((prev) => (prev === 'task' ? 'layers' : prev));
     }
   }, [activeTask, isTaskPanelOpen]);
 
@@ -312,14 +342,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (activeSubmission && isReviewPanelOpen) {
+    if (reviewFocusKey) {
       setLeftPanelTab('review');
       setPanelsCollapsed(false);
       setShowLayers(true);
-    } else if (leftPanelTab === 'review') {
-      setLeftPanelTab('layers');
+    } else {
+      setLeftPanelTab((prev) => (prev === 'review' ? 'layers' : prev));
     }
-  }, [activeSubmission, isReviewPanelOpen, leftPanelTab]);
+  }, [reviewFocusKey]);
 
   useEffect(() => {
     if (aiDisabled) {
@@ -392,42 +422,6 @@ export function App() {
     autosaveIntervalSec: settings.autosaveIntervalSec,
     showNotice,
   });
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (findEditableElement(e.target) || findEditableElement(document.activeElement)) return;
-      if (
-        isStartModalOpen ||
-        isSettingsModalOpen ||
-        isAcademyOpen ||
-        isCommandBarOpen ||
-        rasterExportOpen ||
-        printExportOpen ||
-        preflightOpen ||
-        taskBuilderOpen ||
-        isUnsavedOpen ||
-        effectModalTarget
-      ) {
-        return;
-      }
-      e.preventDefault();
-      setPanelsCollapsed((prev) => !prev);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    effectModalTarget,
-    isAcademyOpen,
-    isCommandBarOpen,
-    isSettingsModalOpen,
-    isStartModalOpen,
-    isUnsavedOpen,
-    preflightOpen,
-    printExportOpen,
-    rasterExportOpen,
-    taskBuilderOpen,
-  ]);
 
   const {
     isFileDragHover,
@@ -654,6 +648,7 @@ export function App() {
     unit?: DocumentUnit;
     print?: PrintSettings;
     screenCount?: number;
+    foldLines?: import('./core/types').FoldLine[];
   }) => {
     useTaskStore.getState().closeTask();
     useReviewStore.getState().closeReview();
@@ -735,11 +730,17 @@ export function App() {
   const handleUpdateActiveArtboard = useCallback(
     (
       patch: Partial<
-        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
+        Pick<
+          Artboard,
+          'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+        >
       > & { dpi?: number; unit?: DocumentUnit; print?: PrintSettings }
     ) => {
       const abPatch: Partial<
-        Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
+        Pick<
+          Artboard,
+          'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+        >
       > = {};
       if (patch.name !== undefined) abPatch.name = patch.name;
       if (patch.x !== undefined) abPatch.x = patch.x;
@@ -748,6 +749,7 @@ export function App() {
       if (patch.height !== undefined) abPatch.height = patch.height;
       if (patch.background !== undefined) abPatch.background = patch.background;
       if (patch.layoutGrid !== undefined) abPatch.layoutGrid = patch.layoutGrid;
+      if (patch.foldLines !== undefined) abPatch.foldLines = patch.foldLines;
       const hasAbPatch = Object.keys(abPatch).length > 0;
       const hasScenePatch =
         patch.dpi !== undefined || patch.unit !== undefined || patch.print !== undefined;
@@ -996,7 +998,8 @@ export function App() {
 
   const handleRootContextMenu = useCallback((event: ReactMouseEvent) => {
     event.preventDefault();
-    const editableElement = findEditableElement(event.target);
+    const targetEl = event.target as HTMLElement | null;
+    const editableElement = findEditableElement(targetEl);
     if (editableElement) {
       setContextMenu({
         x: event.clientX,
@@ -1007,22 +1010,42 @@ export function App() {
       });
       return;
     }
-    const row = (event.target as HTMLElement | null)?.closest('[data-layer-id]');
+    const row = targetEl?.closest('[data-layer-id]');
     const rowId =
       row instanceof HTMLElement ? row.dataset.layerId ?? null : null;
-    const current = useEditorStore.getState().selectedIds;
-    const layerIds = rowId
-      ? current.includes(rowId)
-        ? current
-        : [rowId]
-      : current;
-    setContextMenu({
-      x: event.clientX,
-      y: event.clientY,
-      area: 'app',
-      layerIds,
-      editableElement: null,
-    });
+    if (rowId) {
+      const current = useEditorStore.getState().selectedIds;
+      const layerIds = current.includes(rowId) ? current : [rowId];
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        area: 'layer',
+        layerIds,
+        editableElement: null,
+      });
+      return;
+    }
+    if (targetEl?.closest('[data-tour="toolbar.root"]')) {
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        area: 'toolbar',
+        layerIds: [],
+        editableElement: null,
+      });
+      return;
+    }
+    if (targetEl?.closest('header')) {
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        area: 'topbar',
+        layerIds: [],
+        editableElement: null,
+      });
+      return;
+    }
+    setContextMenu(null);
   }, []);
 
   const handleContextMenuAction = useCallback(
@@ -1104,6 +1127,50 @@ export function App() {
           }
           openCommandBar();
           return;
+        case 'toolbarLeft':
+          updateSettings({ toolbarPosition: 'left' });
+          return;
+        case 'toolbarRight':
+          updateSettings({ toolbarPosition: 'right' });
+          return;
+        case 'toolbarFloat':
+          updateSettings({
+            toolbarPosition: 'floating',
+            toolbarFloatingPos: settings.toolbarFloatingPos ?? { x: 16, y: 84 },
+          });
+          return;
+        case 'toolbarFlipOrientation': {
+          const cur = settings.toolbarFloatingOrientation ?? 'vertical';
+          updateSettings({
+            toolbarFloatingOrientation: cur === 'horizontal' ? 'vertical' : 'horizontal',
+          });
+          return;
+        }
+        case 'toggleToolbar':
+          setShowToolbar((v) => !v);
+          return;
+        case 'toggleLayers':
+          setShowLayers((v) => !v);
+          return;
+        case 'toggleInspector':
+          setShowInspector((v) => !v);
+          return;
+        case 'resetLayout':
+          updateSettings({
+            panelArrangement: 'standard',
+            toolbarPosition: 'left',
+            uiScale: 100,
+            layersWidth: null,
+            inspectorWidth: null,
+          });
+          setShowToolbar(true);
+          setShowLayers(true);
+          setShowInspector(true);
+          setPanelsCollapsed(false);
+          return;
+        case 'openSettings':
+          openSettingsTab(null);
+          return;
       }
     },
     [
@@ -1113,7 +1180,11 @@ export function App() {
       handleGroupLayers,
       handleUngroupLayers,
       openCommandBar,
+      openSettingsTab,
+      settings.toolbarFloatingOrientation,
+      settings.toolbarFloatingPos,
       showNotice,
+      updateSettings,
     ]
   );
 
@@ -1167,43 +1238,51 @@ export function App() {
 
   const leftCardContent = (
     <>
-      <div className="mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-lg bg-ui-control p-0.5">
+      <div className="ui-seg-track mx-2 mt-2 flex shrink-0 items-stretch gap-1 rounded-lg p-0.5">
         <button
           type="button"
           onClick={() => setLeftPanelTab('layers')}
-          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+          className={`flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight whitespace-nowrap transition-colors ${
             leftPanelTab === 'layers'
-              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              ? 'ui-seg-active'
               : 'text-paper-muted hover:text-paper-ink'
           }`}
         >
-          Слои
+          <span className="truncate">Слои</span>
         </button>
         <button
           type="button"
           onClick={() => setLeftPanelTab('assets')}
-          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+          title={
+            masterComponents.length > 0
+              ? `Ассеты (${masterComponents.length})`
+              : 'Ассеты'
+          }
+          className={`flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight whitespace-nowrap transition-colors ${
             leftPanelTab === 'assets'
-              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              ? 'ui-seg-active'
               : 'text-paper-muted hover:text-paper-ink'
           }`}
         >
-          Ассеты{masterComponents.length > 0 ? ` (${masterComponents.length})` : ''}
+          <span className="truncate">
+            Ассеты{masterComponents.length > 0 ? ` (${masterComponents.length})` : ''}
+          </span>
         </button>
         {activeTask && (
           <button
             type="button"
+            title={`Задание (${activeTaskSummary?.passed ?? 0}/${activeTaskSummary?.total ?? 0})`}
             onClick={() => {
               setTaskPanelOpen(true);
               setLeftPanelTab('task');
             }}
-            className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+            className={`flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight whitespace-nowrap transition-colors ${
               leftPanelTab === 'task'
-                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
-            Задание ({activeTaskSummary?.passed ?? 0}/{activeTaskSummary?.total ?? 0})
+            <span className="truncate">Задание</span>
           </button>
         )}
         {activeSubmission && (
@@ -1213,13 +1292,13 @@ export function App() {
               useReviewStore.getState().setPanelOpen(true);
               setLeftPanelTab('review');
             }}
-            className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+            className={`flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight whitespace-nowrap transition-colors ${
               leftPanelTab === 'review'
-                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
-            Проверка
+            <span className="truncate">Проверка</span>
           </button>
         )}
       </div>
@@ -1227,6 +1306,12 @@ export function App() {
       {activeSubmission && leftPanelTab === 'review' ? (
         <TeacherReviewPanel
           scene={scene}
+          onNotice={showNotice}
+          onAfterBatchSwitch={() => {
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitArtboard();
+            });
+          }}
           onFocusLayer={(layerId) => {
             setSelectedIds([layerId]);
             setSelectedNode(null);
@@ -1244,6 +1329,15 @@ export function App() {
             deselectAllLayers();
             setPanelsCollapsed(false);
             setShowInspector(true);
+            requestAnimationFrame(() => {
+              const scroller = document.querySelector(
+                '[data-tour="inspector.root"] .panel-scroll'
+              );
+              if (scroller instanceof HTMLElement) {
+                scroller.scrollTop = 0;
+              }
+            });
+            showNotice('Параметры листа открыты в Инспекторе справа');
           }}
           onOpenInspector={() => {
             setPanelsCollapsed(false);
@@ -1651,6 +1745,9 @@ export function App() {
       activeTool={activeTool}
       showGrid={settings.showGrid}
       snapEnabled={snapEnabled}
+      showRulers={settings.showRulers}
+      showPrintMarks={settings.showPrintMarks}
+      outlineMode={outlineMode}
       smartShapePreset={smartShapeOptions.preset}
       textToolMode={textToolMode}
       knifeToolMode={knifeToolMode}
@@ -1682,6 +1779,9 @@ export function App() {
       onPlaceImage={() => void handlePlaceImage()}
       onToggleGrid={handleToggleGrid}
       onToggleSnap={handleToggleSnap}
+      onToggleRulers={handleToggleRulers}
+      onTogglePrintMarks={handleTogglePrintMarks}
+      onToggleOutline={() => setOutlineMode((v) => !v)}
       onFitArtboard={handleFitArtboard}
     />
   );
@@ -1715,6 +1815,13 @@ export function App() {
 
   const statusArtboards = getSceneArtboards(scene);
   const statusActiveAb = getActiveArtboard(scene, activeArtboardId);
+  const singleSelectedLayer = selectedLayers.length === 1 ? selectedLayers[0] : null;
+  const topBarArtboardSummary = `${statusActiveAb.name} · ${formatDimensions(
+    statusActiveAb.width,
+    statusActiveAb.height,
+    scene.unit ?? 'px',
+    scene.dpi
+  )}`;
   const statusLayers = settings.showPerfStats ? flattenLayers(scene.layers) : [];
   const statusAnchors = settings.showPerfStats
     ? statusLayers.reduce(
@@ -1812,17 +1919,20 @@ export function App() {
         hasGroupSelected={hasGroupSel}
         hasTextSelected={hasTextSel}
         canBoolean={pathCountSel >= 2}
+        artboardSummary={topBarArtboardSummary}
+        selectedObjectName={singleSelectedLayer?.name ?? null}
+        selectedObjectType={singleSelectedLayer?.type ?? null}
         onGroup={() => handleGroupLayers(selectedIds)}
         onUngroup={() => handleUngroupLayers(selectedIds)}
-        onToggleAutoLayout={() => {
-          if (selectedIds.length === 0) return;
-          toggleAutoLayout(selectedIds);
-        }}
         onCreateClipMask={() => handleCreateClipMask(selectedIds)}
         onConvertToOutlines={() => void handleConvertToOutlines(selectedIds)}
         onBooleanOp={(op) => handleBooleanOp(selectedIds, op)}
         onAlign={(mode) => alignLayers(selectedIds, mode)}
         onTidyUp={() => tidyUpLayers(selectedIds)}
+        activeTool={activeTool}
+        smartShapePreset={smartShapeOptions.preset}
+        textToolMode={textToolMode}
+        knifeToolMode={knifeToolMode}
         panelsCollapsed={panelsCollapsed}
         onTogglePanelsCollapse={togglePanelsCollapse}
       />
@@ -1845,7 +1955,7 @@ export function App() {
             selectedNode={selectedNode}
             activeTool={activeTool}
             isSpacePanning={isSpacePanning}
-            outlineMode={outlineMode}
+            outlineMode={outlineMode || reviewXrayWireframe}
             hudOffset={{
               left: 0,
               bottom: 0,
@@ -2099,6 +2209,11 @@ export function App() {
               (id) => findLayerById(scene.layers, id)?.type === 'group'
             ),
             aiDisabled,
+            toolbarPosition: settings.toolbarPosition,
+            toolbarOrientation,
+            showToolbar,
+            showLayers,
+            showInspector,
           })}
           onAction={handleContextMenuAction}
           onClose={() => setContextMenu(null)}
@@ -2157,6 +2272,7 @@ export function App() {
         }}
         onOpenDemoScene={(demoScene: Scene) => {
           useTaskStore.getState().closeTask();
+          useReviewStore.getState().closeReview();
           loadScene(structuredClone(demoScene));
           setIsStartModalOpen(false);
           requestAnimationFrame(() => {

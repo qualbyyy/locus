@@ -1,5 +1,6 @@
 import * as fontkitModule from '@pdf-lib/fontkit';
 import type { Font } from '@pdf-lib/fontkit';
+import { isTauri } from '../platform/io';
 import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
 
 export interface BuiltinFontDescriptor {
@@ -17,6 +18,14 @@ export interface ProjectFontEntry {
   style?: FontStyle;
   mimeType: string;
   bytes: Uint8Array;
+}
+
+export interface SystemFontVariant {
+  id: string;
+  family: string;
+  fileName: string;
+  weight: 400 | 700;
+  style: FontStyle;
 }
 
 export const PROJECT_FONT_MAX_BYTES = 10 * 1024 * 1024;
@@ -96,6 +105,9 @@ const fontBytesCache = new Map<string, Uint8Array>();
 const projectFonts = new Map<string, ProjectFontEntry>();
 const loadedFontFaces = new Map<string, FontFace[]>();
 const fontListeners = new Set<() => void>();
+let systemFonts: SystemFontVariant[] = [];
+let systemFontsPromise: Promise<SystemFontVariant[]> | null = null;
+const loadedSystemFontFaces = new Set<string>();
 
 let fontIdCounter = 0;
 
@@ -327,6 +339,158 @@ export function getProjectFonts(): ProjectFontEntry[] {
   return Array.from(projectFonts.values());
 }
 
+export function getSystemFonts(): SystemFontVariant[] {
+  return systemFonts;
+}
+
+export function getSystemFontFamilies(): string[] {
+  const builtinNames = new Set(BUILTIN_FONTS.map((f) => f.family.toLowerCase()));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const variant of systemFonts) {
+    const key = variant.family.trim().toLowerCase();
+    if (!key || builtinNames.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(variant.family);
+  }
+  return out.sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+export function setSystemFontsForTest(variants: SystemFontVariant[]): void {
+  const builtinNames = new Set(BUILTIN_FONTS.map((f) => f.family.toLowerCase()));
+  systemFonts = variants.filter(
+    (v) => v.family.trim().length > 0 && !builtinNames.has(v.family.trim().toLowerCase())
+  );
+  systemFontsPromise = null;
+  loadedSystemFontFaces.clear();
+  notifyFontListeners();
+}
+
+function findSystemFontVariant(
+  family: string,
+  weight: 400 | 700,
+  style: FontStyle = 'normal'
+): SystemFontVariant | undefined {
+  const familyKey = family.trim().toLowerCase();
+  let sameStyleFallback: SystemFontVariant | undefined;
+  let sameWeightNormalFallback: SystemFontVariant | undefined;
+  let anyFallback: SystemFontVariant | undefined;
+
+  for (const variant of systemFonts) {
+    if (variant.family.trim().toLowerCase() !== familyKey) continue;
+    if (variant.weight === weight && variant.style === style) {
+      return variant;
+    }
+    if (variant.style === style && !sameStyleFallback) {
+      sameStyleFallback = variant;
+    }
+    if (variant.weight === weight && variant.style === 'normal' && !sameWeightNormalFallback) {
+      sameWeightNormalFallback = variant;
+    }
+    if (!anyFallback) {
+      anyFallback = variant;
+    }
+  }
+  return sameStyleFallback ?? sameWeightNormalFallback ?? anyFallback;
+}
+
+async function registerSystemFontFace(
+  variant: SystemFontVariant,
+  bytes: Uint8Array
+): Promise<void> {
+  if (!isBrowserFontLoadingSupported() || loadedSystemFontFaces.has(variant.id)) {
+    return;
+  }
+  loadedSystemFontFaces.add(variant.id);
+  try {
+    const familyVariants = systemFonts.filter(
+      (v) => v.family.toLowerCase() === variant.family.toLowerCase() && v.style === variant.style
+    );
+    const weightsForStyle = new Set(familyVariants.map((v) => v.weight));
+    const bufferCopy = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength
+    ) as ArrayBuffer;
+    const face = new FontFace(variant.family, bufferCopy, {
+      weight: weightsForStyle.size > 1 ? String(variant.weight) : '100 900',
+      style: variant.style,
+    });
+    await face.load();
+    document.fonts.add(face);
+  } catch {
+    loadedSystemFontFaces.delete(variant.id);
+  }
+}
+
+async function fetchSystemFontBytes(variant: SystemFontVariant): Promise<Uint8Array> {
+  const cacheKey = `system:${variant.id}`;
+  const cached = fontBytesCache.get(cacheKey);
+  if (cached) {
+    await registerSystemFontFace(variant, cached);
+    return cached;
+  }
+  if (!isTauri()) {
+    throw new Error(`Системный шрифт «${variant.family}» недоступен в браузере`);
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  const raw = await invoke<number[]>('read_system_font_bytes', { fontId: variant.id });
+  const bytes = new Uint8Array(raw);
+  fontBytesCache.set(cacheKey, bytes);
+  await registerSystemFontFace(variant, bytes);
+  return bytes;
+}
+
+export async function activateSystemFontFamily(family: string): Promise<void> {
+  const familyKey = family.trim().toLowerCase();
+  const variants = systemFonts.filter((v) => v.family.trim().toLowerCase() === familyKey);
+  if (variants.length === 0) return;
+  await Promise.allSettled(variants.map((variant) => fetchSystemFontBytes(variant)));
+  notifyFontListeners();
+}
+
+export async function loadSystemFonts(): Promise<SystemFontVariant[]> {
+  if (!isTauri()) return [];
+  if (systemFontsPromise) return systemFontsPromise;
+
+  systemFontsPromise = (async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const raw = await invoke<
+        Array<{
+          id: string;
+          family: string;
+          fileName: string;
+          weight: number;
+          style: string;
+        }>
+      >('list_system_fonts');
+
+      const builtinNames = new Set(BUILTIN_FONTS.map((f) => f.family.toLowerCase()));
+      systemFonts = (Array.isArray(raw) ? raw : [])
+        .filter(
+          (item) =>
+            typeof item?.id === 'string' &&
+            typeof item?.family === 'string' &&
+            item.family.trim().length > 0 &&
+            !builtinNames.has(item.family.trim().toLowerCase())
+        )
+        .map((item) => ({
+          id: item.id,
+          family: item.family.trim(),
+          fileName: item.fileName || 'font.ttf',
+          weight: item.weight >= 600 ? (700 as const) : (400 as const),
+          style: item.style === 'italic' ? ('italic' as const) : ('normal' as const),
+        }));
+      notifyFontListeners();
+      return systemFonts;
+    } catch {
+      return systemFonts;
+    }
+  })();
+
+  return systemFontsPromise;
+}
+
 export function hasItalicFont(family: FontFamily): boolean {
   const builtin = BUILTIN_FONTS.find((font) => font.family === family);
   if (builtin) {
@@ -338,6 +502,11 @@ export function hasItalicFont(family: FontFamily): boolean {
       entry.family.toLowerCase() === familyKey &&
       (entry.style ?? 'normal') === 'italic'
     ) {
+      return true;
+    }
+  }
+  for (const variant of systemFonts) {
+    if (variant.family.toLowerCase() === familyKey && variant.style === 'italic') {
       return true;
     }
   }
@@ -469,6 +638,13 @@ export async function loadFontBytes(
   const cached = fontBytesCache.get(key);
   if (cached) {
     return cached;
+  }
+
+  const systemVariant = findSystemFontVariant(family, weight, effectiveStyle);
+  if (systemVariant) {
+    const bytes = await fetchSystemFontBytes(systemVariant);
+    fontBytesCache.set(key, bytes);
+    return bytes;
   }
 
   const url = getFontUrl(family, weight, effectiveStyle);

@@ -144,6 +144,108 @@ async function pickOpenFileViaInput(options?: {
   });
 }
 
+export async function pickOpenFiles(options?: {
+  title?: string;
+  filters?: FileFilter[];
+}): Promise<OpenedFile[]> {
+  if (isTauri()) {
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const selected = await open({
+        title: options?.title,
+        multiple: true,
+        directory: false,
+        filters: options?.filters,
+      });
+      const paths = Array.isArray(selected)
+        ? selected.filter((p): p is string => typeof p === 'string')
+        : typeof selected === 'string'
+          ? [selected]
+          : [];
+      if (paths.length === 0) return [];
+      const out: OpenedFile[] = [];
+      for (const p of paths) {
+        const bytes = await readFileBytes(p);
+        const name = p.split(/[\\/]/).pop() || 'file';
+        out.push({ name, path: p, bytes });
+      }
+      return out;
+    } catch (err) {
+      console.warn(
+        'Locus: не удалось прочитать файлы через fs, пробуем file input',
+        err
+      );
+      return pickOpenFilesViaInput(options);
+    }
+  }
+  return pickOpenFilesViaInput(options);
+}
+
+async function pickOpenFilesViaInput(options?: {
+  title?: string;
+  filters?: FileFilter[];
+}): Promise<OpenedFile[]> {
+  if (typeof document === 'undefined') {
+    return [];
+  }
+  return new Promise<OpenedFile[]>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    if (options?.filters?.length) {
+      input.accept = options.filters
+        .flatMap((filter) => filter.extensions.map((ext) => `.${ext}`))
+        .join(',');
+    }
+
+    let settled = false;
+    let cancelTimer: number | null = null;
+    const finish = (value: OpenedFile[]) => {
+      if (settled) return;
+      settled = true;
+      if (cancelTimer !== null) {
+        window.clearTimeout(cancelTimer);
+        cancelTimer = null;
+      }
+      window.removeEventListener('focus', handleFocusBack);
+      input.removeEventListener('cancel', handleCancel);
+      resolve(value);
+    };
+
+    const handleCancel = () => finish([]);
+    const handleFocusBack = () => {
+      cancelTimer = window.setTimeout(() => {
+        if (!settled && !input.files?.length) {
+          finish([]);
+        }
+      }, 1500);
+    };
+
+    input.onchange = async () => {
+      const fileList = Array.from(input.files ?? []);
+      if (fileList.length === 0) {
+        finish([]);
+        return;
+      }
+      try {
+        const out = await Promise.all(
+          fileList.map(async (file) => ({
+            name: file.name,
+            bytes: new Uint8Array(await file.arrayBuffer()),
+          }))
+        );
+        finish(out);
+      } catch {
+        finish([]);
+      }
+    };
+
+    input.addEventListener('cancel', handleCancel, { once: true });
+    window.addEventListener('focus', handleFocusBack, { once: true });
+    input.click();
+  });
+}
+
 export async function saveFileBytes(
   data: Uint8Array,
   options: SaveFileOptions

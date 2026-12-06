@@ -17,6 +17,7 @@ import type {
   SubPath,
   ToolType,
 } from '../../core/types';
+import type { ReviewPinNote } from '../../education/taskTypes';
 import type { SmartGuideLine } from '../snapping';
 
 export type TextPathHandleId = 'offset' | 'baseline';
@@ -107,6 +108,10 @@ export interface OverlayRenderState {
   guides?: SmartGuideLine[] | null;
   showGuides?: boolean;
   showPrintMarks?: boolean;
+  forceShowPrintZones?: boolean;
+  showDpiBadges?: boolean;
+  reviewNotes?: ReviewPinNote[];
+  activeReviewPinId?: string | null;
   draggingGuide?: {
     id?: string;
     orientation: 'horizontal' | 'vertical';

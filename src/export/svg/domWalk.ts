@@ -1,6 +1,6 @@
 import paper from 'paper/dist/paper-core';
 import { createLayerId } from '../../core/commands/helpers';
-import { BUILTIN_FONTS, getProjectFonts } from '../../core/fonts';
+import { BUILTIN_FONTS, getProjectFonts, getSystemFonts } from '../../core/fonts';
 import {
   centerSubPathsAtOrigin,
   clamp,
@@ -225,11 +225,14 @@ function resolveFontFamily(raw: string | undefined): FontFamily {
     .filter(Boolean);
 
   const customFonts = getProjectFonts();
+  const systemFonts = getSystemFonts();
   for (const cand of candidates) {
     const customMatch = customFonts.find((f) => f.family.toLowerCase() === cand);
     if (customMatch) return customMatch.family;
     const match = BUILTIN_FONTS.find((f) => f.family.toLowerCase() === cand);
     if (match) return match.family;
+    const systemMatch = systemFonts.find((f) => f.family.toLowerCase() === cand);
+    if (systemMatch) return systemMatch.family;
   }
   return 'Inter';
 }

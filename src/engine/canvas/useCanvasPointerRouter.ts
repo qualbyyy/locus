@@ -3,6 +3,7 @@ import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene, SelectedNodeRef, ToolType } from '../../core/types';
 import { useReviewStore } from '../../education/reviewStore';
 import { findTopLayerAtPoint } from '../hitTest';
+import { hitTestReviewPin } from '../overlay/reviewOverlay';
 import { syncSceneToPaper } from '../sync';
 import { createBlobTool } from '../tools/blobTool';
 import { createFrameTool } from '../tools/frameTool';
@@ -200,7 +201,23 @@ export function useCanvasPointerRouter({
         return;
       }
       const worldPt = toWorldPoint(event);
-      if (useReviewStore.getState().isReviewReadOnly) {
+      const reviewState = useReviewStore.getState();
+      if (reviewState.activeSubmission) {
+        const hitPin = hitTestReviewPin(
+          worldPt,
+          reviewState.activeSubmission.reviewNotes,
+          rig.scope.view.zoom
+        );
+        if (hitPin) {
+          reviewState.setActivePinId(hitPin.id);
+          return;
+        }
+        if (reviewState.pinMode) {
+          reviewState.addReviewNote(worldPt.x, worldPt.y, '');
+          return;
+        }
+      }
+      if (reviewState.isReviewReadOnly) {
         const hit = findTopLayerAtPoint(buildToolContext(rig), worldPt);
         useEditorStore.getState().setSelectedIds(hit ? [hit.id] : []);
         return;

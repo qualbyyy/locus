@@ -23,6 +23,10 @@ function resolveTargetRect(targetId: keyof typeof TUTORIAL_TARGETS): SpotlightRe
     el = document.querySelector(TUTORIAL_TARGETS['inspector.root'].selector);
     fallbackUsed = Boolean(el);
   }
+  if (!el && targetId.startsWith('menu.')) {
+    el = document.querySelector('[data-tour="menu.root"]');
+    fallbackUsed = Boolean(el);
+  }
   if (!el) return null;
 
   if (typeof el.scrollIntoView === 'function') {

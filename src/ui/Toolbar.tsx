@@ -10,8 +10,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
   Circle,
   Combine,
+  Crop,
   Frame,
   Grid3x3,
   Hexagon,
@@ -26,6 +28,8 @@ import {
   PenTool,
   Pencil,
   Pipette,
+  Ruler,
+  Scan,
   Scissors,
   Shapes,
   Smartphone,
@@ -45,6 +49,9 @@ export interface ToolbarProps {
   activeTool: ToolType;
   showGrid: boolean;
   snapEnabled: boolean;
+  showRulers?: boolean;
+  showPrintMarks?: boolean;
+  outlineMode?: boolean;
   smartShapePreset?: SmartShapePreset;
   textToolMode?: 'point' | 'path';
   knifeToolMode?: 'knife' | 'scissors';
@@ -63,6 +70,9 @@ export interface ToolbarProps {
   onPlaceImage: () => void;
   onToggleGrid: () => void;
   onToggleSnap: () => void;
+  onToggleRulers?: () => void;
+  onTogglePrintMarks?: () => void;
+  onToggleOutline?: () => void;
   onFitArtboard: () => void;
 }
 
@@ -174,6 +184,9 @@ export function Toolbar({
   activeTool,
   showGrid,
   snapEnabled,
+  showRulers = false,
+  showPrintMarks = true,
+  outlineMode = false,
   smartShapePreset = 'ellipse',
   textToolMode = 'point',
   knifeToolMode = 'knife',
@@ -192,20 +205,27 @@ export function Toolbar({
   onPlaceImage,
   onToggleGrid,
   onToggleSnap,
+  onToggleRulers,
+  onTogglePrintMarks,
+  onToggleOutline,
   onFitArtboard,
 }: ToolbarProps) {
   const [flyoutTool, setFlyoutTool] = useState<ToolType | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [popoverCoords, setPopoverCoords] = useState<{ left: number; top: number } | null>(null);
 
   const buttonRefs = useRef<Partial<Record<ToolType | 'more', HTMLButtonElement | null>>>({});
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const openedByHoldRef = useRef(false);
+  const hoveredItemIdRef = useRef<string | null>(null);
+  hoveredItemIdRef.current = hoveredItemId;
 
   const closeMenus = useCallback(() => {
     setFlyoutTool(null);
     setDrawerOpen(false);
+    setHoveredItemId(null);
   }, []);
 
   const clearHoldTimer = useCallback(() => {
@@ -385,25 +405,40 @@ export function Toolbar({
       closeMenus();
     };
 
+    const handlePointerMove = (event: PointerEvent) => {
+      if (!openedByHoldRef.current) return;
+      const el = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
+      const itemBtn = el?.closest('[data-flyout-item-id]') as HTMLElement | null;
+      const nextId = itemBtn?.dataset.flyoutItemId ?? null;
+      setHoveredItemId((cur) => (cur === nextId ? cur : nextId));
+    };
+
     const handlePointerUp = (event: PointerEvent) => {
       if (!openedByHoldRef.current) return;
       openedByHoldRef.current = false;
       const el = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
-      const itemBtn = el?.closest('[data-flyout-select="true"]') as HTMLButtonElement | null;
-      if (itemBtn) {
-        itemBtn.click();
+      const itemBtn = el?.closest('[data-flyout-item-id]') as HTMLElement | null;
+      const targetId = itemBtn?.dataset.flyoutItemId ?? hoveredItemIdRef.current;
+      if (targetId && activeFlyoutItems) {
+        const matched = activeFlyoutItems.find((item) => item.id === targetId);
+        if (matched) {
+          matched.onSelect();
+          closeMenus();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('pointermove', handlePointerMove, true);
     window.addEventListener('pointerup', handlePointerUp, true);
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('pointermove', handlePointerMove, true);
       window.removeEventListener('pointerup', handlePointerUp, true);
     };
-  }, [anyMenuOpen, closeMenus, drawerOpen, flyoutTool]);
+  }, [activeFlyoutItems, anyMenuOpen, closeMenus, drawerOpen, flyoutTool]);
 
   useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
@@ -418,6 +453,7 @@ export function Toolbar({
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       openedByHoldRef.current = true;
+      setHoveredItemId(null);
       setDrawerOpen(false);
       setFlyoutTool(id);
     }, HOLD_DELAY_MS);
@@ -589,10 +625,10 @@ export function Toolbar({
       } ${
         isHorizontal
           ? 'h-12 w-max flex-row gap-1 px-2'
-          : `w-12 flex-col py-2 ${floating ? 'h-max gap-1' : 'h-full justify-between'}`
+          : `w-12 flex-col py-1.5 ${floating ? 'h-max gap-1' : 'h-full justify-between'}`
       }`}
     >
-      <div className={`flex items-center gap-1 ${isHorizontal ? 'flex-row' : 'flex-col'}`}>
+      <div className={`flex items-center ${isHorizontal ? 'flex-row gap-1' : 'flex-col gap-0.5'}`}>
         {onGripPointerDown && (
           <div
             role="button"
@@ -666,7 +702,7 @@ export function Toolbar({
         </button>
       </div>
 
-      <div className={`flex items-center gap-1 ${isHorizontal ? 'flex-row' : 'flex-col'}`}>
+      <div className={`flex items-center ${isHorizontal ? 'flex-row gap-1' : 'flex-col gap-0.5'}`}>
         <span className={sepCls} />
         <button
           type="button"
@@ -694,6 +730,51 @@ export function Toolbar({
         >
           <Grid3x3 className={iconDim} strokeWidth={1.65} />
         </button>
+        {onToggleRulers && (
+          <button
+            type="button"
+            onClick={onToggleRulers}
+            title="Линейки (Ctrl+R)"
+            aria-pressed={showRulers}
+            className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+              showRulers
+                ? 'bg-ui-control text-paper-ink'
+                : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+            }`}
+          >
+            <Ruler className={iconDim} strokeWidth={1.65} />
+          </button>
+        )}
+        {onTogglePrintMarks && (
+          <button
+            type="button"
+            onClick={onTogglePrintMarks}
+            title="Зоны печати и линии сгиба"
+            aria-pressed={showPrintMarks}
+            className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+              showPrintMarks
+                ? 'bg-ui-control text-paper-ink'
+                : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+            }`}
+          >
+            <Crop className={iconDim} strokeWidth={1.65} />
+          </button>
+        )}
+        {onToggleOutline && (
+          <button
+            type="button"
+            onClick={onToggleOutline}
+            title="Каркас (Ctrl+Y)"
+            aria-pressed={outlineMode}
+            className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+              outlineMode
+                ? 'bg-ui-control text-paper-ink'
+                : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+            }`}
+          >
+            <Scan className={iconDim} strokeWidth={1.65} />
+          </button>
+        )}
         <button
           type="button"
           data-tour="toolbar.fit"
@@ -730,65 +811,95 @@ export function Toolbar({
                       {section.title}
                     </div>
                     <div className="flex flex-col gap-0.5">
-                      {section.items.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            item.onSelect();
-                            closeMenus();
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                            item.active
-                              ? 'bg-paper-accent/15 font-medium text-paper-accent'
-                              : 'text-paper-ink hover:bg-paper-hover'
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <item.Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          {item.shortcut && (
-                            <span className="shrink-0 font-display text-[10px] text-paper-muted">
-                              {item.shortcut}
+                      {section.items.map((item) => {
+                        const isFocused =
+                          hoveredItemId === item.id ||
+                          (hoveredItemId === null && Boolean(item.active));
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            data-flyout-item-id={item.id}
+                            onPointerEnter={() => setHoveredItemId(item.id)}
+                            onPointerLeave={() =>
+                              setHoveredItemId((cur) => (cur === item.id ? null : cur))
+                            }
+                            onClick={() => {
+                              item.onSelect();
+                              closeMenus();
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                              isFocused
+                                ? 'bg-paper-hover font-medium text-paper-ink'
+                                : 'text-paper-ink'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <item.Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                              <span className="truncate">{item.label}</span>
                             </span>
-                          )}
-                        </button>
-                      ))}
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {item.active && (
+                                <Check className="h-3 w-3 text-paper-ink" strokeWidth={2.25} />
+                              )}
+                              {item.shortcut && (
+                                <span className="font-display text-[10px] text-paper-muted">
+                                  {item.shortcut}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="flex flex-col gap-0.5">
-                {activeFlyoutItems?.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitem"
-                    data-flyout-select="true"
-                    onClick={() => {
-                      item.onSelect();
-                      closeMenus();
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                      item.active
-                        ? 'bg-paper-accent/15 font-medium text-paper-accent'
-                        : 'text-paper-ink hover:bg-paper-hover'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <item.Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.shortcut && (
-                      <span className="shrink-0 font-display text-[10px] text-paper-muted">
-                        {item.shortcut}
+                {activeFlyoutItems?.map((item) => {
+                  const isFocused =
+                    hoveredItemId === item.id ||
+                    (hoveredItemId === null && Boolean(item.active));
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      data-flyout-select="true"
+                      data-flyout-item-id={item.id}
+                      onPointerEnter={() => setHoveredItemId(item.id)}
+                      onPointerLeave={() =>
+                        setHoveredItemId((cur) => (cur === item.id ? null : cur))
+                      }
+                      onClick={() => {
+                        item.onSelect();
+                        closeMenus();
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                        isFocused
+                          ? 'bg-paper-hover font-medium text-paper-ink'
+                          : 'text-paper-ink'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <item.Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">{item.label}</span>
                       </span>
-                    )}
-                  </button>
-                ))}
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {item.active && (
+                          <Check className="h-3 w-3 text-paper-ink" strokeWidth={2.25} />
+                        )}
+                        {item.shortcut && (
+                          <span className="font-display text-[10px] text-paper-muted">
+                            {item.shortcut}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>,

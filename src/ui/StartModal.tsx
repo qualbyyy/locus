@@ -23,6 +23,7 @@ import {
   DOCUMENT_PRESETS,
   type DocumentPreset,
   type DocumentUnit,
+  type FoldLine,
   type PrintSettings,
   type Scene,
 } from '../core/types';
@@ -46,10 +47,14 @@ function PresetRatioPreview({
   width,
   height,
   active,
+  foldLines,
+  dpi = 300,
 }: {
   width: number;
   height: number;
   active: boolean;
+  foldLines?: FoldLine[];
+  dpi?: number;
 }) {
   const maxSide = 18;
   const ratio = width / Math.max(1, height);
@@ -60,12 +65,34 @@ function PresetRatioPreview({
     <span className="flex h-6 w-6 shrink-0 items-center justify-center">
       <span
         style={{ width: boxW, height: boxH }}
-        className={`rounded-[2px] border transition-colors ${
+        className={`relative overflow-hidden rounded-[2px] border transition-colors ${
           active
             ? 'border-paper-accent bg-paper-accent/15'
             : 'border-paper-muted/50 bg-paper-bg/60'
         }`}
-      />
+      >
+        {foldLines?.map((fold, idx) => {
+          const offsetPx = mmToPx(fold.offsetMm, dpi);
+          const pct =
+            fold.axis === 'x'
+              ? (offsetPx / Math.max(1, width)) * 100
+              : (offsetPx / Math.max(1, height)) * 100;
+          if (pct <= 2 || pct >= 98) return null;
+          return fold.axis === 'x' ? (
+            <span
+              key={`fx-${idx}`}
+              style={{ left: `${pct}%` }}
+              className="absolute inset-y-0 w-px border-l border-dashed border-amber-400/90"
+            />
+          ) : (
+            <span
+              key={`fy-${idx}`}
+              style={{ top: `${pct}%` }}
+              className="absolute inset-x-0 h-px border-t border-dashed border-amber-400/90"
+            />
+          );
+        })}
+      </span>
     </span>
   );
 }
@@ -84,6 +111,7 @@ interface StartModalProps {
     unit?: DocumentUnit;
     print?: PrintSettings;
     screenCount?: number;
+    foldLines?: FoldLine[];
   }) => void;
   onOpenProject: () => void;
   onRestoreDraft?: (scene: Scene) => void;
@@ -157,6 +185,9 @@ export function StartModal({
   );
   const [colorMode, setColorMode] = useState<'cmyk' | 'rgb'>(
     firstPrint.print?.colorMode ?? 'cmyk'
+  );
+  const [printFoldLines, setPrintFoldLines] = useState<FoldLine[]>(
+    firstPrint.foldLines ? firstPrint.foldLines.map((f) => ({ ...f })) : []
   );
 
   const [draft, setDraft] = useState<{ savedAt: number; scene: Scene } | null>(null);
@@ -264,6 +295,7 @@ export function StartModal({
     setBleedMm(preset.print?.bleedMm ?? 3);
     setSafeMarginMm(preset.print?.safeMarginMm ?? 5);
     setColorMode(preset.print?.colorMode ?? 'cmyk');
+    setPrintFoldLines(preset.foldLines ? preset.foldLines.map((f) => ({ ...f })) : []);
   };
 
   const handleSubmitDigital = (event: React.FormEvent) => {
@@ -298,6 +330,7 @@ export function StartModal({
         safeMarginMm: Math.min(30, Math.max(0, Number(safeMarginMm) || 0)),
         colorMode,
       },
+      ...(printFoldLines.length > 0 ? { foldLines: printFoldLines } : {}),
     });
   };
 
@@ -328,7 +361,7 @@ export function StartModal({
           </button>
         </div>
 
-        <div className="ui-seg-track mx-4 mt-2.5 grid grid-cols-4 gap-1 rounded-xl p-1">
+        <div className="ui-seg-track mx-4 mt-2.5 grid grid-cols-4 items-stretch gap-1 rounded-xl p-1">
           {START_TABS.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -558,15 +591,15 @@ export function StartModal({
                   <span className="text-[11px] text-paper-muted">
                     Количество экранов
                   </span>
-                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-ui-control p-0.5">
+                  <div className="ui-seg-track grid grid-cols-4 items-stretch gap-1 rounded-lg p-0.5">
                     {[1, 2, 3, 4].map((count) => (
                       <button
                         key={count}
                         type="button"
                         onClick={() => setScreenCount(count)}
-                        className={`h-7 rounded-lg text-[12px] font-medium tabular-nums transition-colors ${
+                        className={`flex min-h-7 items-center justify-center rounded-md text-[12px] font-medium tabular-nums transition-colors ${
                           screenCount === count
-                            ? 'bg-paper-panel text-paper-ink shadow-xs'
+                            ? 'ui-seg-active'
                             : 'text-paper-muted hover:text-paper-ink'
                         }`}
                       >
@@ -643,12 +676,17 @@ export function StartModal({
                           </span>
                           <span className="font-display text-[11px] tabular-nums text-paper-muted">
                             {wMm} × {hMm} мм • {pDpi} DPI • вылеты {preset.print?.bleedMm ?? 0} мм
+                            {preset.foldLines?.length
+                              ? ` • ${preset.foldLines.length} ${preset.foldLines.length === 1 ? 'биг' : 'бига'}`
+                              : ''}
                           </span>
                         </div>
                         <PresetRatioPreview
                           width={preset.width}
                           height={preset.height}
                           active={active}
+                          foldLines={preset.foldLines}
+                          dpi={pDpi}
                         />
                       </button>
                     );
@@ -680,6 +718,9 @@ export function StartModal({
                     onCommit={(val) => {
                       setSelectedPrintId('custom');
                       setPrintWidthMm(val);
+                      setPrintFoldLines((prev) =>
+                        prev.filter((f) => f.axis !== 'x' || f.offsetMm < val - 0.5)
+                      );
                     }}
                     className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
@@ -689,6 +730,12 @@ export function StartModal({
                       setSelectedPrintId('custom');
                       setPrintWidthMm(printHeightMm);
                       setPrintHeightMm(printWidthMm);
+                      setPrintFoldLines((prev) =>
+                        prev.map((f) => ({
+                          axis: f.axis === 'x' ? 'y' : 'x',
+                          offsetMm: f.offsetMm,
+                        }))
+                      );
                     }}
                     title="Поменять ширину и высоту местами"
                     className="flex h-8 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
@@ -703,6 +750,9 @@ export function StartModal({
                     onCommit={(val) => {
                       setSelectedPrintId('custom');
                       setPrintHeightMm(val);
+                      setPrintFoldLines((prev) =>
+                        prev.filter((f) => f.axis !== 'y' || f.offsetMm < val - 0.5)
+                      );
                     }}
                     className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
                   />
@@ -753,6 +803,62 @@ export function StartModal({
                     />
                   </div>
                 </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] text-paper-muted">Линии сгиба (биговка)</span>
+                  <div className="ui-seg-track grid grid-cols-3 items-stretch gap-1 rounded-lg p-0.5">
+                    {[
+                      {
+                        id: 'none',
+                        label: 'Нет',
+                        active: printFoldLines.length === 0,
+                        lines: [] as FoldLine[],
+                      },
+                      {
+                        id: 'half',
+                        label: 'Пополам',
+                        active: printFoldLines.length === 1,
+                        lines: [
+                          {
+                            axis: 'x' as const,
+                            offsetMm: Number((Math.max(10, printWidthMm) / 2).toFixed(1)),
+                          },
+                        ],
+                      },
+                      {
+                        id: 'tri',
+                        label: '3 фальца',
+                        active: printFoldLines.length === 2,
+                        lines: [
+                          {
+                            axis: 'x' as const,
+                            offsetMm: Number((Math.max(10, printWidthMm) / 3).toFixed(1)),
+                          },
+                          {
+                            axis: 'x' as const,
+                            offsetMm: Number(((Math.max(10, printWidthMm) * 2) / 3).toFixed(1)),
+                          },
+                        ],
+                      },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPrintId('custom');
+                          setPrintFoldLines(opt.lines);
+                        }}
+                        className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
+                          opt.active
+                            ? 'ui-seg-active'
+                            : 'text-paper-muted hover:text-paper-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <p className="text-[11px] leading-snug text-paper-muted">
                   Красная рамка вокруг листа — вылеты под обрез (запас 2–3 мм), синяя — безопасная зона для текста и логотипов.
                 </p>

@@ -13,11 +13,12 @@ import {
   DOCUMENT_PRESETS,
   type Artboard,
   type DocumentUnit,
+  type FoldLine,
   type LayoutGrid,
   type PrintSettings,
   type Scene,
 } from '../../core/types';
-import { formatDimensions, getUnitLabel, pxToUnit, unitToPx } from '../../core/units';
+import { formatDimensions, getUnitLabel, pxToMm, pxToUnit, unitToPx } from '../../core/units';
 import { Checkbox } from '../controls';
 import { HexColorRow, NumberField } from '../InspectorControls';
 
@@ -25,12 +26,18 @@ function ArtboardPresetSelect({
   width,
   height,
   dpi,
+  foldCount,
   onSelect,
 }: {
   width: number;
   height: number;
   dpi: number;
-  onSelect: (patch: Partial<Pick<Scene, 'width' | 'height' | 'dpi' | 'unit' | 'print'>>) => void;
+  foldCount: number;
+  onSelect: (
+    patch: Partial<Pick<Scene, 'width' | 'height' | 'dpi' | 'unit' | 'print'>> & {
+      foldLines?: FoldLine[];
+    }
+  ) => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -57,9 +64,15 @@ function ArtboardPresetSelect({
     };
   }, [open]);
 
-  const activePreset = DOCUMENT_PRESETS.find(
-    (p) => p.width === width && p.height === height && p.dpi === dpi
-  );
+  const activePreset =
+    DOCUMENT_PRESETS.find(
+      (p) =>
+        p.width === width &&
+        p.height === height &&
+        p.dpi === dpi &&
+        (p.foldLines?.length ?? 0) === foldCount
+    ) ??
+    DOCUMENT_PRESETS.find((p) => p.width === width && p.height === height && p.dpi === dpi);
 
   return (
     <div ref={rootRef} className="relative flex flex-col gap-1">
@@ -93,6 +106,9 @@ function ArtboardPresetSelect({
                     dpi: preset.dpi,
                     ...(preset.unit !== undefined ? { unit: preset.unit } : {}),
                     ...(preset.print !== undefined ? { print: preset.print } : {}),
+                    foldLines: preset.foldLines
+                      ? preset.foldLines.map((f) => ({ ...f }))
+                      : [],
                   });
                   setOpen(false);
                 }}
@@ -201,7 +217,12 @@ export interface InspectorArtboardProps {
   onDuplicateArtboard: (artboardId: string) => void;
   onDeleteArtboard: (artboardId: string) => void;
   onUpdateArtboard: (
-    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>> & {
+    patch: Partial<
+      Pick<
+        Artboard,
+        'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+      >
+    > & {
       dpi?: number;
       unit?: DocumentUnit;
       print?: PrintSettings;
@@ -374,18 +395,19 @@ export function InspectorArtboard({
         width={activeArtboard.width}
         height={activeArtboard.height}
         dpi={dpi}
+        foldCount={activeArtboard.foldLines?.length ?? 0}
         onSelect={(patch) => onUpdateArtboard(patch)}
       />
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Единицы измерения</span>
-        <div className="ui-seg-track flex gap-1 rounded-lg p-0.5">
+        <div className="ui-seg-track flex items-stretch gap-1 rounded-lg p-0.5">
           {(['px', 'mm', 'cm'] as const).map((u) => (
             <button
               key={u}
               type="button"
               onClick={() => onUpdateArtboard({ unit: u })}
-              className={`h-6 flex-1 rounded-md text-[11px] font-medium transition-colors ${
+              className={`flex min-h-6 flex-1 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
                 unit === u
                   ? 'ui-seg-active'
                   : 'text-paper-muted hover:text-paper-ink'
@@ -546,11 +568,11 @@ export function InspectorArtboard({
               </div>
             </div>
 
-            <div className="ui-seg-track flex gap-1 rounded-lg p-0.5">
+            <div className="ui-seg-track flex items-stretch gap-1 rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => updatePrint({ colorMode: 'rgb' })}
-                className={`h-6 flex-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`flex min-h-6 flex-1 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
                   currentPrint.colorMode === 'rgb'
                     ? 'ui-seg-active'
                     : 'text-paper-muted hover:text-paper-ink'
@@ -561,7 +583,7 @@ export function InspectorArtboard({
               <button
                 type="button"
                 onClick={() => updatePrint({ colorMode: 'cmyk' })}
-                className={`h-6 flex-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`flex min-h-6 flex-1 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
                   currentPrint.colorMode === 'cmyk'
                     ? 'ui-seg-active'
                     : 'text-paper-muted hover:text-paper-ink'
@@ -660,7 +682,7 @@ export function InspectorArtboard({
 
         {currentGrid.enabled && (
           <div className="animate-fade-in flex flex-col gap-2 pt-1">
-            <div className="ui-seg-track grid grid-cols-3 gap-1 rounded-lg p-0.5">
+            <div className="ui-seg-track grid grid-cols-3 items-stretch gap-1 rounded-lg p-0.5">
               {[
                 { cols: 3, label: '3 кол.' },
                 { cols: 6, label: '6 кол.' },
@@ -670,7 +692,7 @@ export function InspectorArtboard({
                   key={preset.cols}
                   type="button"
                   onClick={() => applyGridPreset(preset.cols)}
-                  className={`h-6 rounded-md text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
                     currentGrid.columns === preset.cols
                       ? 'ui-seg-active'
                       : 'text-paper-muted hover:text-paper-ink'
@@ -711,6 +733,129 @@ export function InspectorArtboard({
                 onCommit={(marginY) => updateLayoutGrid({ marginY })}
               />
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Секция «Линии сгиба (биговка)» */}
+      <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[12px] font-medium text-paper-ink">
+            Линии сгиба (биговка)
+          </span>
+          {(activeArtboard.foldLines?.length ?? 0) < 16 && (
+            <button
+              type="button"
+              onClick={() => {
+                const abWidthMm = Math.max(10, pxToMm(activeArtboard.width, dpi));
+                const next = [
+                  ...(activeArtboard.foldLines ?? []),
+                  { axis: 'x' as const, offsetMm: Number((abWidthMm / 2).toFixed(1)) },
+                ];
+                onUpdateArtboard({ foldLines: next });
+              }}
+              className="flex items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+            >
+              <Plus className="h-3 w-3 text-paper-muted" strokeWidth={1.75} />
+              <span>Добавить</span>
+            </button>
+          )}
+        </div>
+
+        <div className="ui-seg-track grid grid-cols-3 items-stretch gap-1 rounded-lg p-0.5">
+          {(() => {
+            const wMm = Math.max(10, pxToMm(activeArtboard.width, dpi));
+            const count = activeArtboard.foldLines?.length ?? 0;
+            return [
+              { id: 'none', label: 'Нет', active: count === 0, lines: [] as FoldLine[] },
+              {
+                id: 'half',
+                label: 'Пополам',
+                active: count === 1,
+                lines: [{ axis: 'x' as const, offsetMm: Number((wMm / 2).toFixed(1)) }],
+              },
+              {
+                id: 'tri',
+                label: '3 фальца',
+                active: count === 2,
+                lines: [
+                  { axis: 'x' as const, offsetMm: Number((wMm / 3).toFixed(1)) },
+                  { axis: 'x' as const, offsetMm: Number(((wMm * 2) / 3).toFixed(1)) },
+                ],
+              },
+            ].map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onUpdateArtboard({ foldLines: preset.lines })}
+                className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
+                  preset.active ? 'ui-seg-active' : 'text-paper-muted hover:text-paper-ink'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ));
+          })()}
+        </div>
+
+        {(activeArtboard.foldLines?.length ?? 0) > 0 && (
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            {(activeArtboard.foldLines ?? []).map((fold, idx) => {
+              const maxMm = Math.max(
+                10,
+                Math.round(
+                  pxToMm(fold.axis === 'x' ? activeArtboard.width : activeArtboard.height, dpi)
+                ) - 1
+              );
+              return (
+                <div
+                  key={`${fold.axis}-${idx}`}
+                  className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    title={
+                      fold.axis === 'x'
+                        ? 'Вертикальный сгиб (переключить на горизонтальный)'
+                        : 'Горизонтальный сгиб (переключить на вертикальный)'
+                    }
+                    onClick={() => {
+                      const next = (activeArtboard.foldLines ?? []).map((f, i) =>
+                        i === idx ? { ...f, axis: f.axis === 'x' ? ('y' as const) : ('x' as const) } : f
+                      );
+                      onUpdateArtboard({ foldLines: next });
+                    }}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg font-display text-[11px] font-semibold uppercase text-paper-ink hover:bg-paper-hover"
+                  >
+                    {fold.axis}
+                  </button>
+                  <NumberField
+                    value={fold.offsetMm}
+                    min={1}
+                    max={maxMm}
+                    step={0.5}
+                    decimals={1}
+                    onCommit={(offsetMm) => {
+                      const next = (activeArtboard.foldLines ?? []).map((f, i) =>
+                        i === idx ? { ...f, offsetMm } : f
+                      );
+                      onUpdateArtboard({ foldLines: next });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    title="Удалить линию сгиба"
+                    onClick={() => {
+                      const next = (activeArtboard.foldLines ?? []).filter((_, i) => i !== idx);
+                      onUpdateArtboard({ foldLines: next });
+                    }}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

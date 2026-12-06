@@ -5,6 +5,7 @@ import { flattenLayers, getLayerWorldMatrix } from '../core/layerTree';
 import { decomposeMatrix } from '../core/math';
 import { isGradientPaint } from '../core/paint';
 import { runPreflightCheck, type PreflightReport } from '../core/preflight';
+import { getEffectiveWorkTelemetry } from '../core/store';
 import type { Paint, Scene } from '../core/types';
 import { pxToMm } from '../core/units';
 import { buildLocusArchive, isValidScene } from '../export/projectFile';
@@ -24,6 +25,7 @@ import type {
 export const LOCUS_TASK_ENTRY = 'task.json';
 const MAX_TASK_ZIP_ENTRIES = 100;
 const MAX_TASK_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_TASK_REF_DATA_URL_CHARS = 3 * 1024 * 1024;
 
 export const ALL_CRITERION_KINDS: TaskCriterionKind[] = [
   'artboard_size_mm',
@@ -348,6 +350,36 @@ function validateLocusTaskObject(raw: unknown): LocusTask {
     throw new Error('Стартовая сцена внутри .locus-task повреждена');
   }
 
+  if (obj.referenceImage !== undefined) {
+    const ref = obj.referenceImage as Partial<{
+      dataUrl: unknown;
+      name: unknown;
+      opacity: unknown;
+      placement: unknown;
+    }>;
+    if (
+      !ref ||
+      typeof ref !== 'object' ||
+      typeof ref.dataUrl !== 'string' ||
+      !ref.dataUrl.startsWith('data:image/') ||
+      ref.dataUrl.length > MAX_TASK_REF_DATA_URL_CHARS
+    ) {
+      throw new Error('Эталон-референс внутри .locus-task повреждён или слишком большой');
+    }
+    if (
+      ref.opacity !== undefined &&
+      (typeof ref.opacity !== 'number' ||
+        !Number.isFinite(ref.opacity) ||
+        ref.opacity <= 0 ||
+        ref.opacity > 1)
+    ) {
+      throw new Error('Некорректная прозрачность эталона внутри .locus-task');
+    }
+    if (ref.placement !== undefined && ref.placement !== 'under' && ref.placement !== 'over') {
+      throw new Error('Некорректное положение эталона внутри .locus-task');
+    }
+  }
+
   return obj as LocusTask;
 }
 
@@ -542,6 +574,7 @@ export async function buildTaskSubmissionLocus(
   student: SubmissionStudentInfo,
   manualCheckedIds: ReadonlySet<string> = new Set()
 ): Promise<Uint8Array> {
+  const telemetry = getEffectiveWorkTelemetry(scene);
   const submission: SubmissionMetadata = {
     version: 1,
     studentName: student.name.trim(),
@@ -551,8 +584,9 @@ export async function buildTaskSubmissionLocus(
     task,
     manualCheckedIds: Array.from(manualCheckedIds),
     techStats: collectSubmissionTechStats(scene),
+    telemetry,
   };
-  return buildLocusArchive(scene, submission);
+  return buildLocusArchive({ ...scene, telemetry }, submission);
 }
 
 export async function buildStandaloneSubmissionLocus(
@@ -560,6 +594,7 @@ export async function buildStandaloneSubmissionLocus(
   student: SubmissionStudentInfo,
   workTitle?: string
 ): Promise<Uint8Array> {
+  const telemetry = getEffectiveWorkTelemetry(scene);
   const submission: SubmissionMetadata = {
     version: 1,
     studentName: student.name.trim(),
@@ -567,6 +602,7 @@ export async function buildStandaloneSubmissionLocus(
     workTitle: workTitle?.trim() || scene.name || 'Работа',
     submittedAt: new Date().toISOString(),
     techStats: collectSubmissionTechStats(scene),
+    telemetry,
   };
-  return buildLocusArchive(scene, submission);
+  return buildLocusArchive({ ...scene, telemetry }, submission);
 }

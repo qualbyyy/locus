@@ -1,4 +1,10 @@
-export type ContextMenuArea = 'canvas' | 'app' | 'editable';
+export type ContextMenuArea =
+  | 'canvas'
+  | 'layer'
+  | 'toolbar'
+  | 'topbar'
+  | 'app'
+  | 'editable';
 
 export type ContextMenuActionId =
   | 'paste'
@@ -14,7 +20,16 @@ export type ContextMenuActionId =
   | 'ungroup'
   | 'bringForward'
   | 'sendBackward'
-  | 'ai';
+  | 'ai'
+  | 'toolbarLeft'
+  | 'toolbarRight'
+  | 'toolbarFloat'
+  | 'toolbarFlipOrientation'
+  | 'toggleToolbar'
+  | 'toggleLayers'
+  | 'toggleInspector'
+  | 'resetLayout'
+  | 'openSettings';
 
 export interface ContextMenuTarget {
   area: ContextMenuArea;
@@ -22,6 +37,11 @@ export interface ContextMenuTarget {
   hasCopiedLayers: boolean;
   hasGroupSelected?: boolean;
   aiDisabled?: boolean;
+  toolbarPosition?: 'left' | 'right' | 'floating';
+  toolbarOrientation?: 'vertical' | 'horizontal';
+  showToolbar?: boolean;
+  showLayers?: boolean;
+  showInspector?: boolean;
 }
 
 export interface ContextMenuItem {
@@ -34,7 +54,7 @@ export interface ContextMenuItem {
 
 export type ContextMenuModel = ContextMenuItem[];
 
-export type ContextMenuActionKind = 'clipboard' | 'scene' | 'selection' | 'ai';
+export type ContextMenuActionKind = 'clipboard' | 'scene' | 'selection' | 'ai' | 'ui';
 
 export const CONTEXT_MENU_ACTION_KINDS: Record<ContextMenuActionId, ContextMenuActionKind> = {
   cut: 'clipboard',
@@ -51,6 +71,15 @@ export const CONTEXT_MENU_ACTION_KINDS: Record<ContextMenuActionId, ContextMenuA
   sendBackward: 'scene',
   exportSelection: 'scene',
   ai: 'ai',
+  toolbarLeft: 'ui',
+  toolbarRight: 'ui',
+  toolbarFloat: 'ui',
+  toolbarFlipOrientation: 'ui',
+  toggleToolbar: 'ui',
+  toggleLayers: 'ui',
+  toggleInspector: 'ui',
+  resetLayout: 'ui',
+  openSettings: 'ui',
 };
 
 export function isObjectContextAction(action: ContextMenuActionId): boolean {
@@ -64,6 +93,72 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
       { id: 'copy', label: 'Копировать' },
       { id: 'paste', label: 'Вставить' },
       { id: 'selectAll', label: 'Выделить всё', separatorBefore: true },
+    ];
+  }
+
+  if (target.area === 'toolbar') {
+    return [
+      {
+        id: 'toolbarLeft',
+        label: 'Закрепить слева',
+        disabled: target.toolbarPosition === 'left',
+      },
+      {
+        id: 'toolbarRight',
+        label: 'Закрепить справа',
+        disabled: target.toolbarPosition === 'right',
+      },
+      {
+        id: 'toolbarFloat',
+        label: 'Плавающая панель',
+        disabled: target.toolbarPosition === 'floating',
+      },
+      ...(target.toolbarPosition === 'floating'
+        ? [
+            {
+              id: 'toolbarFlipOrientation' as const,
+              label:
+                target.toolbarOrientation === 'horizontal'
+                  ? 'Повернуть вертикально'
+                  : 'Повернуть горизонтально',
+            },
+          ]
+        : []),
+      {
+        id: 'toggleToolbar',
+        label: 'Скрыть панель инструментов',
+        separatorBefore: true,
+      },
+      { id: 'resetLayout', label: 'Сбросить расстановку панелей' },
+    ];
+  }
+
+  if (target.area === 'topbar') {
+    return [
+      {
+        id: 'toggleToolbar',
+        label: target.showToolbar
+          ? 'Скрыть панель инструментов'
+          : 'Показать панель инструментов',
+      },
+      {
+        id: 'toggleLayers',
+        label: target.showLayers ? 'Скрыть панель слоёв' : 'Показать панель слоёв',
+      },
+      {
+        id: 'toggleInspector',
+        label: target.showInspector ? 'Скрыть инспектор' : 'Показать инспектор',
+      },
+      {
+        id: 'resetLayout',
+        label: 'Сбросить расстановку панелей',
+        separatorBefore: true,
+      },
+      {
+        id: 'openSettings',
+        label: 'Настройки…',
+        separatorBefore: true,
+      },
     ];
   }
 

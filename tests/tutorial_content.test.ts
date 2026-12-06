@@ -11,10 +11,10 @@ import { TUTORIAL_TARGETS } from '../src/tutorial/targets';
 import { SHORTCUT_DEFINITIONS } from '../src/core/shortcuts';
 
 describe('tutorial/content', () => {
-  it('has 12 chapters, at least 24 lessons and 60 steps', () => {
-    expect(TUTORIAL_CHAPTERS).toHaveLength(12);
-    expect(TUTORIAL_STATS.lessons).toBeGreaterThanOrEqual(24);
-    expect(TUTORIAL_STATS.steps).toBeGreaterThanOrEqual(60);
+  it('has 13 chapters, at least 24 lessons and 60 steps', () => {
+    expect(TUTORIAL_CHAPTERS).toHaveLength(13);
+    expect(TUTORIAL_STATS.lessons).toBeGreaterThanOrEqual(28);
+    expect(TUTORIAL_STATS.steps).toBeGreaterThanOrEqual(75);
   });
 
   it('uses unique ids everywhere', () => {
@@ -67,13 +67,18 @@ describe('tutorial/content', () => {
   it('covers section 5 tools, live inspector effects, rulers, drafts, export and AI features', () => {
     const requiredLessons = [
       'start.drafts',
+      'start.printSetup',
       'shapes.trace',
       'curves.pencil',
+      'color.swatches',
       'text.path',
       'paths.shapeBuilder',
       'paths.knife',
       'ai.tools',
       'export.selection',
+      'education.practicum',
+      'education.submit',
+      'education.review',
     ];
     for (const id of requiredLessons) {
       expect(TUTORIAL_LESSON_BY_ID[id]).toBeDefined();
@@ -83,6 +88,12 @@ describe('tutorial/content', () => {
     expect(TUTORIAL_TARGETS['tool.shapeBuilder']).toBeDefined();
     expect(TUTORIAL_TARGETS['tool.knife']).toBeDefined();
     expect(TUTORIAL_TARGETS['inspector.effects']).toBeDefined();
+    expect(TUTORIAL_TARGETS['topbar.preflight']).toBeDefined();
+    expect(TUTORIAL_TARGETS['topbar.export']).toBeDefined();
+
+    expect(TUTORIAL_LESSON_BY_ID['layers.mask'].title).toContain('Маска по форме');
+    expect(TUTORIAL_LESSON_BY_ID['paths.boolean'].steps[0].body).toContain('Работа с формой');
+    expect(TUTORIAL_LESSON_BY_ID['text.style'].steps[2].body).toContain('Перевести текст в фигуры');
 
     const effectsLesson = TUTORIAL_LESSON_BY_ID['effects.warp'];
     expect(effectsLesson.steps.some((s) => s.target === 'inspector.effects')).toBe(

@@ -2,9 +2,38 @@ import { getEffectsPadding } from '../engine/effects';
 import { flattenLayers } from './layerTree';
 import { computeLayerWorldBBox } from './math';
 import type { Artboard, BBox, Layer, Point2D, Scene } from './types';
+import { mmToPx } from './units';
 
 export const PRIMARY_ARTBOARD_ID = 'artboard_1';
 export const ARTBOARD_DEFAULT_GAP = 80;
+
+export function computeArtboardFoldLinesPx(
+  ab: Artboard,
+  dpi: number
+): {
+  vertical: Array<{ pos: number; offsetMm: number }>;
+  horizontal: Array<{ pos: number; offsetMm: number }>;
+} {
+  const vertical: Array<{ pos: number; offsetMm: number }> = [];
+  const horizontal: Array<{ pos: number; offsetMm: number }> = [];
+  if (!ab.foldLines || ab.foldLines.length === 0) {
+    return { vertical, horizontal };
+  }
+  for (const fold of ab.foldLines) {
+    if (!Number.isFinite(fold.offsetMm) || fold.offsetMm <= 0) continue;
+    const offsetPx = mmToPx(fold.offsetMm, dpi);
+    if (fold.axis === 'x') {
+      if (offsetPx > 0.5 && offsetPx < ab.width - 0.5) {
+        vertical.push({ pos: ab.x + offsetPx, offsetMm: fold.offsetMm });
+      }
+    } else if (fold.axis === 'y') {
+      if (offsetPx > 0.5 && offsetPx < ab.height - 0.5) {
+        horizontal.push({ pos: ab.y + offsetPx, offsetMm: fold.offsetMm });
+      }
+    }
+  }
+  return { vertical, horizontal };
+}
 
 export function computeArtboardLayoutGrid(ab: Artboard): {
   columns: BBox[];

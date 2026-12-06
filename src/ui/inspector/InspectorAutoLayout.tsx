@@ -78,14 +78,14 @@ export function InspectorAutoLayoutSection({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <div className="flex min-w-0 flex-1 gap-1 rounded-lg bg-ui-control p-0.5">
+        <div className="ui-seg-track flex min-w-0 flex-1 items-stretch gap-1 rounded-lg p-0.5">
           <button
             type="button"
             title="Горизонтально"
             onClick={() => patchCfg({ direction: 'horizontal' })}
-            className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
+            className={`flex min-h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.direction === 'horizontal'
-                ? 'ui-cta '
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
@@ -95,9 +95,9 @@ export function InspectorAutoLayoutSection({
             type="button"
             title="Вертикально"
             onClick={() => patchCfg({ direction: 'vertical' })}
-            className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
+            className={`flex min-h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.direction === 'vertical'
-                ? 'ui-cta '
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
@@ -107,9 +107,9 @@ export function InspectorAutoLayoutSection({
             type="button"
             title="Перенос строк (Wrap)"
             onClick={() => patchCfg({ wrap: !cfg.wrap })}
-            className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
+            className={`flex min-h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.wrap
-                ? 'ui-cta '
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >

@@ -14,6 +14,7 @@ import {
 import { useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene, SelectedNodeRef, ToolType } from '../core/types';
+import { useReviewStore } from '../education/reviewStore';
 import { CanvasRulers } from '../ui/CanvasRulers';
 import { InlineTextEditor, useInlineTextEditing } from './canvas/InlineTextEditor';
 import { useCanvasPointerRouter } from './canvas/useCanvasPointerRouter';
@@ -72,6 +73,9 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
     const editingGroupId = useEditorStore((s) => s.editingGroupId);
     const activeArtboardId = useEditorStore((s) => s.activeArtboardId);
     const setEditingGroupId = useEditorStore((s) => s.setEditingGroupId);
+    const reviewPinMode = useReviewStore((s) =>
+      Boolean(s.activeSubmission && s.pinMode)
+    );
 
     const onBeforeDestroyRef = useRef<((rig: PaperRig) => void) | null>(null);
     const inlineText = useInlineTextEditing(scene);
@@ -167,7 +171,9 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       ? 'cursor-grabbing'
       : isSpacePanning
         ? 'cursor-grab'
-        : activeTool === 'text'
+        : reviewPinMode
+          ? 'cursor-crosshair'
+          : activeTool === 'text'
           ? 'cursor-text'
           : activeTool === 'pen' ||
               activeTool === 'blob' ||

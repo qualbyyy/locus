@@ -1,6 +1,8 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+mod system_fonts;
+
 #[derive(serde::Serialize)]
 struct LaunchFilePayload {
     name: String,
@@ -220,6 +222,41 @@ fn remove_portable_config(
     Ok(true)
 }
 
+#[tauri::command]
+async fn list_system_fonts(
+    state: tauri::State<'_, system_fonts::SystemFontsState>,
+) -> Result<Vec<system_fonts::SystemFontRecord>, String> {
+    let (records, allowlist) = tauri::async_runtime::spawn_blocking(system_fonts::scan_system_fonts)
+        .await
+        .map_err(|e| format!("Ошибка сканирования системных шрифтов: {e}"))?;
+
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = allowlist;
+    }
+    Ok(records)
+}
+
+#[tauri::command]
+async fn read_system_font_bytes(
+    font_id: String,
+    state: tauri::State<'_, system_fonts::SystemFontsState>,
+) -> Result<Vec<u8>, String> {
+    let path = {
+        let guard = state
+            .0
+            .lock()
+            .map_err(|_| "Системные шрифты временно недоступны".to_string())?;
+        guard
+            .get(&font_id)
+            .cloned()
+            .ok_or_else(|| "Системный шрифт не найден в списке".to_string())?
+    };
+
+    tauri::async_runtime::spawn_blocking(move || system_fonts::read_font_bytes_by_path(&path))
+        .await
+        .map_err(|e| format!("Ошибка чтения системного шрифта: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_file = find_initial_launch_file();
@@ -228,12 +265,15 @@ pub fn run() {
         .manage(LaunchFileState(Mutex::new(initial_file)))
         .manage(RuntimePolicyState(runtime_policy))
         .manage(PortableDataDirState(portable_dir))
+        .manage(system_fonts::SystemFontsState::default())
         .invoke_handler(tauri::generate_handler![
             take_launch_file,
             get_runtime_policy,
             read_portable_config,
             write_portable_config,
-            remove_portable_config
+            remove_portable_config,
+            list_system_fonts,
+            read_system_font_bytes
         ])
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())

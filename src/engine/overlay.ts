@@ -3,6 +3,11 @@ import { computeCombinedWorldBBox } from '../core/math';
 import type { Layer, PathLayer } from '../core/types';
 import { renderRedlinesOverlay } from './overlay/redlinesOverlay';
 import {
+  renderReviewDpiBadgesOverlay,
+  renderReviewPinsOverlay,
+} from './overlay/reviewOverlay';
+import {
+  renderFoldLinesOverlay,
   renderGridOverlay,
   renderLayoutGridOverlay,
   renderManualGuidesOverlay,
@@ -63,7 +68,25 @@ export function renderOverlay(
     }
     renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
     renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
-    renderPrintMarksOverlay(scope, overlayLayer, state.scene, state.showPrintMarks, zoom);
+    renderPrintMarksOverlay(
+      scope,
+      overlayLayer,
+      state.scene,
+      state.showPrintMarks,
+      zoom,
+      state.forceShowPrintZones
+    );
+    renderFoldLinesOverlay(
+      scope,
+      overlayLayer,
+      state.scene,
+      state.showPrintMarks,
+      zoom,
+      state.forceShowPrintZones
+    );
+    if (state.showDpiBadges) {
+      renderReviewDpiBadgesOverlay(scope, overlayLayer, state.scene, zoom);
+    }
 
     const allLayers = flattenLayers(state.scene.layers);
     const selectedSet = new Set(state.selectedIds);
@@ -194,6 +217,16 @@ export function renderOverlay(
         state.scene,
         selBox,
         state.redlineTarget,
+        zoom
+      );
+    }
+
+    if (state.reviewNotes && state.reviewNotes.length > 0) {
+      renderReviewPinsOverlay(
+        scope,
+        overlayLayer,
+        state.reviewNotes,
+        state.activeReviewPinId,
         zoom
       );
     }

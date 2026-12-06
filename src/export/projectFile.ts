@@ -16,8 +16,8 @@ import {
   type ProjectFontEntry,
 } from '../core/fonts';
 import { flattenLayers, mapLayerTree } from '../core/layerTree';
-import { useEditorStore } from '../core/store';
-import type { Artboard, FontStyle, Layer, Scene } from '../core/types';
+import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
+import type { Artboard, FontStyle, Layer, Scene, WorkTelemetry } from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
 import { useTaskStore } from '../education/taskStore';
 import type { SubmissionMetadata } from '../education/taskTypes';
@@ -102,8 +102,21 @@ function sanitizeScene(scene: Scene): Scene {
       ? { artboards: scene.artboards }
       : {}),
     ...(scene.guides && scene.guides.length > 0 ? { guides: scene.guides } : {}),
+    ...(scene.telemetry !== undefined ? { telemetry: scene.telemetry } : {}),
     layers: scene.layers,
   };
+}
+
+function isValidWorkTelemetry(value: unknown): value is WorkTelemetry {
+  if (!value || typeof value !== 'object') return false;
+  const t = value as Partial<WorkTelemetry>;
+  return (
+    isFiniteNum(t.activeSeconds) &&
+    t.activeSeconds >= 0 &&
+    isFiniteNum(t.commandCount) &&
+    t.commandCount >= 0 &&
+    typeof t.importedExternalVector === 'boolean'
+  );
 }
 
 function isValidLayoutGrid(grid: unknown): boolean {
@@ -121,6 +134,17 @@ function isValidLayoutGrid(grid: unknown): boolean {
     isFiniteNum(g.marginY) &&
     g.marginY >= 0 &&
     typeof g.color === 'string'
+  );
+}
+
+function isValidFoldLine(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const f = value as { axis?: unknown; offsetMm?: unknown };
+  return (
+    (f.axis === 'x' || f.axis === 'y') &&
+    isFiniteNum(f.offsetMm) &&
+    f.offsetMm > 0 &&
+    f.offsetMm <= 5000
   );
 }
 
@@ -142,7 +166,11 @@ function isValidArtboard(ab: unknown): ab is Artboard {
     Number.isFinite(a.height) &&
     a.height > 0 &&
     typeof a.background === 'string' &&
-    (a.layoutGrid === undefined || isValidLayoutGrid(a.layoutGrid))
+    (a.layoutGrid === undefined || isValidLayoutGrid(a.layoutGrid)) &&
+    (a.foldLines === undefined ||
+      (Array.isArray(a.foldLines) &&
+        a.foldLines.length <= 32 &&
+        a.foldLines.every(isValidFoldLine)))
   );
 }
 
@@ -317,7 +345,23 @@ export function isValidScene(value: unknown): value is Scene {
       return false;
     }
   }
+  if (s.telemetry !== undefined && !isValidWorkTelemetry(s.telemetry)) {
+    return false;
+  }
   return true;
+}
+
+function isValidReviewPinNote(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const n = value as Record<string, unknown>;
+  return (
+    typeof n.id === 'string' &&
+    n.id.length > 0 &&
+    isFiniteNum(n.x) &&
+    isFiniteNum(n.y) &&
+    typeof n.text === 'string' &&
+    typeof n.createdAt === 'string'
+  );
 }
 
 export function isValidSubmissionMetadata(value: unknown): value is SubmissionMetadata {
@@ -328,6 +372,23 @@ export function isValidSubmissionMetadata(value: unknown): value is SubmissionMe
   if (typeof obj.studentGroup !== 'string') return false;
   if (typeof obj.workTitle !== 'string' || !obj.workTitle.trim()) return false;
   if (typeof obj.submittedAt !== 'string' || !obj.submittedAt.trim()) return false;
+  if (obj.telemetry !== undefined && !isValidWorkTelemetry(obj.telemetry)) return false;
+  if (
+    obj.reviewStatus !== undefined &&
+    obj.reviewStatus !== 'pending' &&
+    obj.reviewStatus !== 'approved' &&
+    obj.reviewStatus !== 'rework'
+  ) {
+    return false;
+  }
+  if (
+    obj.reviewNotes !== undefined &&
+    (!Array.isArray(obj.reviewNotes) ||
+      obj.reviewNotes.length > 200 ||
+      !obj.reviewNotes.every(isValidReviewPinNote))
+  ) {
+    return false;
+  }
   if (!obj.techStats || typeof obj.techStats !== 'object') return false;
   const stats = obj.techStats as Record<string, unknown>;
   return (
@@ -345,7 +406,14 @@ export async function buildLocusArchive(
   submission?: SubmissionMetadata
 ): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(scene)));
+  const telemetry = getEffectiveWorkTelemetry(scene);
+  const hasTelemetry =
+    Boolean(scene.telemetry) ||
+    telemetry.activeSeconds > 0 ||
+    telemetry.commandCount > 0 ||
+    telemetry.importedExternalVector;
+  const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
+  zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(sceneToSave)));
   if (submission) {
     zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(submission, null, 2));
   }
@@ -569,7 +637,10 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
 /**
  * Открывает `.locus` транзакционно: валидирует и подготавливает все ресурсы до изменения стора.
  */
-export async function openLocusFromBytes(bytes: Uint8Array): Promise<Scene> {
+export async function openLocusFromBytes(
+  bytes: Uint8Array,
+  options?: { skipOpenReview?: boolean }
+): Promise<Scene> {
   const { scene, assets, fonts, submission } = await parseLocusArchive(bytes);
 
   const available = new Set(assets.map((a) => a.id));
@@ -624,8 +695,10 @@ export async function openLocusFromBytes(bytes: Uint8Array): Promise<Scene> {
   });
   if (submission) {
     useTaskStore.getState().closeTask();
-    useReviewStore.getState().openReview(submission);
-  } else {
+    if (!options?.skipOpenReview) {
+      useReviewStore.getState().openReview(submission);
+    }
+  } else if (!options?.skipOpenReview) {
     useReviewStore.getState().closeReview();
   }
   return loaded;

@@ -6,11 +6,14 @@ import {
   ClipboardCheck,
   Download,
   HelpCircle,
+  ImagePlus,
   PanelLeftClose,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   X,
 } from 'lucide-react';
+import { bytesToDataUrl, inferImageMimeType } from '../../core/assets';
 import { documentFileBaseName } from '../../core/documentFile';
 import type { Scene } from '../../core/types';
 import {
@@ -20,7 +23,7 @@ import {
 } from '../../education/taskEvaluator';
 import { useTaskStore } from '../../education/taskStore';
 import type { TaskCriterionActionTarget } from '../../education/taskTypes';
-import { saveFileBytes } from '../../platform/io';
+import { pickOpenFile, saveFileBytes } from '../../platform/io';
 
 interface TaskPanelProps {
   scene: Scene;
@@ -50,9 +53,32 @@ export function TaskPanel({
   const closeTask = useTaskStore((s) => s.closeTask);
   const toggleManualCriterion = useTaskStore((s) => s.toggleManualCriterion);
   const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
+  const tracingReference = useTaskStore((s) => s.tracingReference);
+  const setTracingReference = useTaskStore((s) => s.setTracingReference);
+  const updateTracingReference = useTaskStore((s) => s.updateTracingReference);
+  const clearTracingReference = useTaskStore((s) => s.clearTracingReference);
 
   const [isExporting, setIsExporting] = useState(false);
   const [expandedHintId, setExpandedHintId] = useState<string | null>(null);
+
+  const handlePickReference = async () => {
+    try {
+      const picked = await pickOpenFile({
+        title: 'Выберите эталон для кальки',
+        filters: [{ name: 'Изображения', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      });
+      if (!picked) return;
+      if (picked.bytes.byteLength > 2 * 1024 * 1024) {
+        onNotice('Файл эталона слишком большой (максимум 2 МБ)');
+        return;
+      }
+      const mime = inferImageMimeType(picked.name, picked.bytes);
+      const dataUrl = bytesToDataUrl(picked.bytes, mime);
+      setTracingReference({ dataUrl, name: picked.name });
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'Не удалось загрузить эталон');
+    }
+  };
 
   const handleCriterionTarget = (target: TaskCriterionActionTarget) => {
     if (target === 'doc_setup') onOpenDocSetup();
@@ -261,6 +287,127 @@ export function TaskPanel({
               );
             })}
           </ul>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-paper-border bg-paper-bg/60 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-paper-ink">
+              Калька / Эталон
+            </span>
+            <div className="flex items-center gap-1">
+              {tracingReference && (
+                <button
+                  type="button"
+                  onClick={clearTracingReference}
+                  title="Убрать эталон"
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handlePickReference()}
+                className="flex h-6 items-center gap-1 rounded-md border border-paper-border bg-paper-panel px-1.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+              >
+                <ImagePlus className="h-3 w-3 text-paper-muted" strokeWidth={1.75} />
+                <span>{tracingReference ? 'Заменить' : 'Загрузить'}</span>
+              </button>
+            </div>
+          </div>
+
+          {tracingReference ? (
+            <div className="space-y-2">
+              <div className="overflow-hidden rounded-lg border border-ui-border-soft bg-paper-canvas">
+                <img
+                  src={tracingReference.dataUrl}
+                  alt={tracingReference.name}
+                  className="max-h-40 w-full object-contain"
+                />
+              </div>
+              <div className="truncate text-[10.5px] text-paper-muted">
+                {tracingReference.name}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-paper-ink">Показать на артборде</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={tracingReference.visible}
+                  onClick={() =>
+                    updateTracingReference({ visible: !tracingReference.visible })
+                  }
+                  className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                    tracingReference.visible
+                      ? 'bg-[var(--tool-active-bg)]'
+                      : 'bg-ui-control'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
+                      tracingReference.visible
+                        ? 'left-[18px] bg-[var(--tool-active-fg)]'
+                        : 'left-0.5 bg-paper-muted'
+                    }`}
+                  />
+                </button>
+              </div>
+              {tracingReference.visible && (
+                <>
+                  <label className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[10.5px] text-paper-muted">
+                      <span>Прозрачность</span>
+                      <span className="font-display tabular-nums text-paper-ink">
+                        {Math.round(tracingReference.opacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      step={5}
+                      value={Math.round(tracingReference.opacity * 100)}
+                      onChange={(e) =>
+                        updateTracingReference({ opacity: Number(e.target.value) / 100 })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-[var(--text-primary)]"
+                    />
+                  </label>
+                  <div className="ui-seg-track grid grid-cols-2 items-stretch gap-1 rounded-lg p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => updateTracingReference({ placement: 'under' })}
+                      className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[10.5px] font-medium transition-colors ${
+                        tracingReference.placement === 'under'
+                          ? 'ui-seg-active'
+                          : 'text-paper-muted hover:text-paper-ink'
+                      }`}
+                    >
+                      Под макетом
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateTracingReference({ placement: 'over' })}
+                      className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[10.5px] font-medium transition-colors ${
+                        tracingReference.placement === 'over'
+                          ? 'ui-seg-active'
+                          : 'text-paper-muted hover:text-paper-ink'
+                      }`}
+                    >
+                      Поверх макета
+                    </button>
+                  </div>
+                  <p className="text-[10px] leading-snug text-paper-muted">
+                    Референс виден только на холсте — не попадает в экспорт и проверку печати.
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <p className="text-[10.5px] leading-snug text-paper-muted">
+              Загрузите образец (PNG/JPG/WebP) для срисовки или сверки вёрстки.
+            </p>
+          )}
         </div>
 
         <div className="flex gap-1.5">

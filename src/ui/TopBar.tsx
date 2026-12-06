@@ -10,16 +10,19 @@ import {
   Combine,
   Copy,
   Download,
+  Folder,
+  Frame,
   GraduationCap,
   Group,
+  Image as ImageIcon,
   LayoutGrid,
-  LayoutList,
   Minus,
   PanelLeft,
   Redo2,
   RotateCcw,
   Scissors,
   Settings,
+  Shapes,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -28,12 +31,14 @@ import {
   SquaresIntersect,
   SquaresSubtract,
   SquaresUnite,
+  Type,
   Undo2,
   Ungroup,
   X,
 } from 'lucide-react';
 import type { AlignMode } from '../core/commands';
 import type { PanelArrangement, UiScale } from '../core/settings';
+import type { Layer, SmartShapePreset, ToolType } from '../core/types';
 import type { BooleanOp } from '../engine/booleans';
 import { isTauri } from '../platform/io';
 import {
@@ -91,12 +96,17 @@ interface TopBarProps {
   onFocusArtboard?: () => void;
   onGroup?: () => void;
   onUngroup?: () => void;
-  onToggleAutoLayout?: () => void;
   onCreateClipMask?: () => void;
   onConvertToOutlines?: () => void;
   onBooleanOp?: (op: BooleanOp) => void;
   onAlign?: (mode: AlignMode) => void;
   onTidyUp?: () => void;
+  activeTool?: ToolType;
+  smartShapePreset?: SmartShapePreset;
+  textToolMode?: 'point' | 'path';
+  knifeToolMode?: 'knife' | 'scissors';
+  selectedObjectName?: string | null;
+  selectedObjectType?: Layer['type'] | null;
   panelsCollapsed?: boolean;
   onTogglePanelsCollapse?: () => void;
 }
@@ -106,6 +116,60 @@ const CAPSULE_CLS =
 
 const ICON_BTN_CLS =
   'flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
+
+const SHAPE_PRESET_LABELS: Record<SmartShapePreset, string> = {
+  ellipse: 'Круг / Эллипс',
+  rect: 'Прямоугольник',
+  polygon: 'Многоугольник',
+  star: 'Звезда',
+  capsule: 'Капсула',
+  blob: 'Клякса',
+};
+
+function getToolStatusLabel(
+  tool: ToolType,
+  smartShapePreset: SmartShapePreset,
+  textToolMode: 'point' | 'path',
+  knifeToolMode: 'knife' | 'scissors'
+): string {
+  switch (tool) {
+    case 'blob':
+      return `Фигура · ${SHAPE_PRESET_LABELS[smartShapePreset]}`;
+    case 'text':
+      return textToolMode === 'path' ? 'Текст · По контуру' : 'Текст · Обычный';
+    case 'knife':
+      return knifeToolMode === 'scissors' ? 'Ножницы' : 'Нож';
+    case 'pencil':
+      return 'Карандаш';
+    case 'pen':
+      return 'Перо';
+    case 'node':
+      return 'Узлы';
+    case 'frame':
+      return 'Фрейм';
+    case 'shapeBuilder':
+      return 'Конструктор фигур';
+    case 'eyedropper':
+      return 'Пипетка';
+    default:
+      return 'Выбор';
+  }
+}
+
+function SelectedTypeIcon({ type }: { type: Layer['type'] | null | undefined }) {
+  switch (type) {
+    case 'text':
+      return <Type className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
+    case 'image':
+      return <ImageIcon className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
+    case 'group':
+      return <Folder className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
+    case 'frame':
+      return <Frame className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
+    default:
+      return <Shapes className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
+  }
+}
 
 export function TopBar({
   documentName,
@@ -143,17 +207,24 @@ export function TopBar({
   hasGroupSelected = false,
   hasTextSelected = false,
   canBoolean = false,
+  artboardSummary,
   onGroup,
   onUngroup,
-  onToggleAutoLayout,
   onCreateClipMask,
   onConvertToOutlines,
   onBooleanOp,
   onAlign,
   onTidyUp,
+  activeTool = 'select',
+  smartShapePreset = 'ellipse',
+  textToolMode = 'point',
+  knifeToolMode = 'knife',
+  selectedObjectName = null,
+  selectedObjectType = null,
   panelsCollapsed = false,
   onTogglePanelsCollapse,
 }: TopBarProps) {
+  const showMultiSelectionBar = selectedCount >= 2;
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(documentName);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
@@ -247,14 +318,14 @@ export function TopBar({
                   setIsEditingName(false);
                 }
               }}
-              className="h-7 w-32 rounded-lg border border-paper-accent bg-ui-control px-2 text-[12px] font-medium text-paper-ink outline-none"
+              className="h-7 w-[220px] rounded-lg border border-paper-accent bg-ui-control px-2 text-[12px] font-medium text-paper-ink outline-none lg:w-[260px]"
             />
           ) : (
             <button
               type="button"
               onClick={() => setIsEditingName(true)}
               title="Нажмите, чтобы переименовать документ"
-              className="max-w-36 truncate rounded-lg px-2 py-1 text-[12px] font-medium text-paper-ink transition-colors hover:bg-ui-control"
+              className="max-w-[230px] truncate rounded-lg px-2 py-1 text-[12px] font-medium text-paper-ink transition-colors hover:bg-ui-control lg:max-w-[280px]"
             >
               {documentName}
             </button>
@@ -293,7 +364,7 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Center: Draggable window spacer + optional selection quick bar */}
+      {/* Center: Draggable window spacer + selection name/actions or active tool/artboard status */}
       <div
         data-tauri-drag-region={desktopWindow ? true : undefined}
         onDoubleClick={() => {
@@ -301,19 +372,173 @@ export function TopBar({
         }}
         className="flex min-w-6 flex-1 items-center justify-center self-stretch"
       >
-        {selectedCount > 0 && (
-          <div className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}>
-          <div className="flex items-center gap-0.5">
-            {selectedCount >= 2 && onGroup && (
-              <button
-                type="button"
-                onClick={onGroup}
-                title="Сгруппировать (Ctrl+G)"
-                className={ICON_BTN_CLS}
-              >
-                <Group className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-            )}
+        {showMultiSelectionBar ? (
+          <div
+            onDoubleClick={(e) => e.stopPropagation()}
+            className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}
+          >
+            <span className="mr-1 rounded-md bg-ui-control px-2 py-0.5 text-[11px] font-medium text-paper-muted tabular-nums">
+              Выделено: {selectedCount}
+            </span>
+            <div className="flex items-center gap-0.5">
+              {onGroup && (
+                <button
+                  type="button"
+                  onClick={onGroup}
+                  title="Сгруппировать (Ctrl+G)"
+                  className={ICON_BTN_CLS}
+                >
+                  <Group className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              )}
+              {hasGroupSelected && onUngroup && (
+                <button
+                  type="button"
+                  onClick={onUngroup}
+                  title="Разгруппировать (Ctrl+Shift+G)"
+                  className={ICON_BTN_CLS}
+                >
+                  <Ungroup className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              )}
+              {onCreateClipMask && (
+                <button
+                  type="button"
+                  onClick={onCreateClipMask}
+                  title="Маска по форме"
+                  className={ICON_BTN_CLS}
+                >
+                  <Scissors className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              )}
+              {hasTextSelected && onConvertToOutlines && (
+                <button
+                  type="button"
+                  onClick={onConvertToOutlines}
+                  title="Перевести текст в фигуры (Ctrl+Shift+O)"
+                  className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+                >
+                  <Spline className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span className="hidden xl:inline">В фигуры</span>
+                </button>
+              )}
+              {canBoolean && onBooleanOp && (
+                <>
+                  <span className="mx-0.5 h-4 w-px bg-ui-border-soft" />
+                  <button
+                    type="button"
+                    onClick={() => onBooleanOp('unite')}
+                    title="Объединить (Unite)"
+                    className={ICON_BTN_CLS}
+                  >
+                    <SquaresUnite className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onBooleanOp('subtract')}
+                    title="Вычесть (Subtract)"
+                    className={ICON_BTN_CLS}
+                  >
+                    <SquaresSubtract className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onBooleanOp('intersect')}
+                    title="Пересечь (Intersect)"
+                    className={ICON_BTN_CLS}
+                  >
+                    <SquaresIntersect className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onBooleanOp('exclude')}
+                    title="Исключить (Exclude)"
+                    className={ICON_BTN_CLS}
+                  >
+                    <Combine className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </>
+              )}
+              {onAlign && (
+                <>
+                  <span className="mx-0.5 hidden h-4 w-px bg-ui-border-soft lg:block" />
+                  <div className="hidden items-center gap-0.5 lg:flex">
+                    <button
+                      type="button"
+                      onClick={() => onAlign('left')}
+                      title="Выровнять по левому краю"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignStartVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAlign('center')}
+                      title="Выровнять по центру (горизонталь)"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignCenterVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAlign('right')}
+                      title="Выровнять по правому краю"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignEndVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAlign('top')}
+                      title="Выровнять по верхнему краю"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignStartHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAlign('middle')}
+                      title="Выровнять по центру (вертикаль)"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignCenterHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAlign('bottom')}
+                      title="Выровнять по нижнему краю"
+                      className={ICON_BTN_CLS}
+                    >
+                      <AlignEndHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </>
+              )}
+              {selectedCount >= 3 && onTidyUp && (
+                <button
+                  type="button"
+                  onClick={onTidyUp}
+                  title="Выровнять сеткой (Tidy Up)"
+                  className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-accent transition-colors hover:bg-ui-control"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span className="hidden xl:inline">Сеткой</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : selectedCount === 1 && selectedObjectName ? (
+          <div
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="animate-fade-in hidden items-center gap-1.5 md:flex"
+          >
+            <div
+              title={selectedObjectName}
+              className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control/75 px-2.5 text-[12px] font-medium text-paper-ink"
+            >
+              <SelectedTypeIcon type={selectedObjectType} />
+              <span className="max-w-[220px] truncate">{selectedObjectName}</span>
+            </div>
             {hasGroupSelected && onUngroup && (
               <button
                 type="button"
@@ -324,143 +549,24 @@ export function TopBar({
                 <Ungroup className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             )}
-            {onToggleAutoLayout && (
-              <button
-                type="button"
-                onClick={onToggleAutoLayout}
-                title="Автолэйаут (Shift+A)"
-                className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
-              >
-                <LayoutList className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-                <span className="hidden xl:inline">Автолэйаут</span>
-              </button>
-            )}
-            {selectedCount >= 2 && onCreateClipMask && (
-              <button
-                type="button"
-                onClick={onCreateClipMask}
-                title="Создать обтравочную маску"
-                className={ICON_BTN_CLS}
-              >
-                <Scissors className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-            )}
             {hasTextSelected && onConvertToOutlines && (
               <button
                 type="button"
                 onClick={onConvertToOutlines}
-                title="Перевести текст в кривые (Ctrl+Shift+O)"
+                title="Перевести текст в фигуры (Ctrl+Shift+O)"
                 className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
               >
                 <Spline className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span className="hidden xl:inline">В кривые</span>
-              </button>
-            )}
-            {canBoolean && onBooleanOp && (
-              <>
-                <span className="mx-0.5 h-4 w-px bg-ui-border-soft" />
-                <button
-                  type="button"
-                  onClick={() => onBooleanOp('unite')}
-                  title="Объединить (Unite)"
-                  className={ICON_BTN_CLS}
-                >
-                  <SquaresUnite className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onBooleanOp('subtract')}
-                  title="Вычесть (Subtract)"
-                  className={ICON_BTN_CLS}
-                >
-                  <SquaresSubtract className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onBooleanOp('intersect')}
-                  title="Пересечь (Intersect)"
-                  className={ICON_BTN_CLS}
-                >
-                  <SquaresIntersect className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onBooleanOp('exclude')}
-                  title="Исключить (Exclude)"
-                  className={ICON_BTN_CLS}
-                >
-                  <Combine className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-              </>
-            )}
-            {selectedCount >= 2 && onAlign && (
-              <>
-                <span className="mx-0.5 hidden h-4 w-px bg-ui-border-soft lg:block" />
-                <div className="hidden items-center gap-0.5 lg:flex">
-                  <button
-                    type="button"
-                    onClick={() => onAlign('left')}
-                    title="Выровнять по левому краю"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignStartVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlign('center')}
-                    title="Выровнять по центру (горизонталь)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignCenterVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlign('right')}
-                    title="Выровнять по правому краю"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignEndVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlign('top')}
-                    title="Выровнять по верхнему краю"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignStartHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlign('middle')}
-                    title="Выровнять по центру (вертикаль)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignCenterHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAlign('bottom')}
-                    title="Выровнять по нижнему краю"
-                    className={ICON_BTN_CLS}
-                  >
-                    <AlignEndHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                </div>
-              </>
-            )}
-            {selectedCount >= 3 && onTidyUp && (
-              <button
-                type="button"
-                onClick={onTidyUp}
-                title="Выровнять сеткой (Tidy Up)"
-                className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-accent transition-colors hover:bg-ui-control"
-              >
-                <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span className="hidden xl:inline">Сеткой</span>
+                <span className="hidden xl:inline">В фигуры</span>
               </button>
             )}
           </div>
-        </div>
+        ) : (
+          <span className="pointer-events-none hidden max-w-[260px] truncate rounded-lg px-2.5 py-1 text-[11.5px] text-paper-muted md:inline-block">
+            {activeTool === 'select' && artboardSummary
+              ? artboardSummary
+              : getToolStatusLabel(activeTool, smartShapePreset, textToolMode, knifeToolMode)}
+          </span>
         )}
       </div>
 
@@ -497,6 +603,7 @@ export function TopBar({
         {onRunPreflight && (
           <button
             type="button"
+            data-tour="topbar.preflight"
             onClick={onRunPreflight}
             title="Проверка макета перед печатью (Preflight)"
             className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
@@ -550,7 +657,7 @@ export function TopBar({
             </button>
 
             {layoutMenuOpen && (
-              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[276px] rounded-xl border border-paper-border bg-paper-panel p-2.5 text-[11px] text-paper-ink">
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[276px] rounded-xl border border-paper-border bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-semibold text-paper-ink">
                     Вид и панели
@@ -577,7 +684,7 @@ export function TopBar({
                       <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
                         Сторона панелей
                       </div>
-                      <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
+                      <div className="ui-seg-track grid grid-cols-2 items-stretch gap-1 rounded-lg p-0.5">
                         {([
                           { id: 'standard' as const, label: 'Классика' },
                           { id: 'swapped' as const, label: 'Зеркало' },
@@ -694,22 +801,10 @@ export function TopBar({
           <button
             type="button"
             onClick={onTogglePanelsCollapse}
-            title="Свернуть/развернуть панели (Tab)"
+            title="Свернуть/развернуть панели"
             className={`${ICON_BTN_CLS} ${panelsCollapsed ? 'text-paper-accent' : ''}`}
           >
             <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        )}
-
-        {onExportDocument && (
-          <button
-            type="button"
-            onClick={onExportDocument}
-            title="Экспорт макета (PNG, SVG, PDF)"
-            className="ui-cta flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-opacity"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Экспорт</span>
           </button>
         )}
 
@@ -722,6 +817,19 @@ export function TopBar({
         >
           <Settings className="h-4 w-4" strokeWidth={1.75} />
         </button>
+
+        {onExportDocument && (
+          <button
+            type="button"
+            data-tour="topbar.export"
+            onClick={onExportDocument}
+            title="Экспорт макета (PNG, SVG, PDF)"
+            className="ui-cta flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-opacity"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Экспорт</span>
+          </button>
+        )}
 
         {desktopWindow && (
           <>

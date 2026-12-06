@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
 import paper from 'paper/dist/paper-core';
-import { getSceneArtboards } from '../../core/artboards';
+import { getActiveArtboard, getSceneArtboards } from '../../core/artboards';
 import { subscribeAssets } from '../../core/assets';
 import { subscribeFonts } from '../../core/fonts';
 import { findLayerById } from '../../core/layerTree';
+import { clamp } from '../../core/math';
 import { useSettingsStore } from '../../core/settings';
 import { getCanvasSelectionColor } from '../../core/themes';
 import type { Scene, SelectedNodeRef, ToolType } from '../../core/types';
+import { useReviewStore } from '../../education/reviewStore';
+import { useTaskStore, type TracingReferenceState } from '../../education/taskStore';
 import { renderOverlay } from '../overlay';
 import { syncSceneToPaper } from '../sync';
 import type { OverlayExtras } from '../tools/types';
@@ -15,6 +18,7 @@ import type { EditingTextState } from './InlineTextEditor';
 export interface PaperRig {
   scope: paper.PaperScope;
   artboardLayer: paper.Layer;
+  referenceLayer: paper.Layer;
   sceneLayer: paper.Layer;
   overlayLayer: paper.Layer;
   artboardRects: paper.Path.Rectangle[];
@@ -67,10 +71,24 @@ export function usePaperRig({
   const showGuides = useSettingsStore((s) => s.settings.showGuides);
   const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
   const themeId = useSettingsStore((s) => s.settings.themeId);
+  const tracingReference = useTaskStore((s) => s.tracingReference);
+  const reviewXrayPrintZones = useReviewStore((s) =>
+    Boolean(s.activeSubmission && s.xrayPrintZones)
+  );
+  const reviewXrayDpiBadges = useReviewStore((s) =>
+    Boolean(s.activeSubmission && s.xrayDpiBadges)
+  );
+  const reviewNotes = useReviewStore((s) => s.activeSubmission?.reviewNotes);
+  const activeReviewPinId = useReviewStore((s) => s.activePinId);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rigRef = useRef<PaperRig | null>(null);
+  const refImageCacheRef = useRef<{
+    dataUrl: string;
+    img: HTMLImageElement;
+    loaded: boolean;
+  } | null>(null);
 
   const sceneRef = useRef(scene);
   const selectedIdsRef = useRef(selectedIds);
@@ -109,6 +127,7 @@ export function usePaperRig({
       }
 
       const settings = useSettingsStore.getState().settings;
+      const reviewState = useReviewStore.getState();
       renderOverlay(rig.scope, rig.overlayLayer, {
         scene: sceneRef.current,
         selectedIds: selectedIdsRef.current,
@@ -135,6 +154,14 @@ export function usePaperRig({
         guides: overlayExtrasRef.current.guides,
         showGuides: settings.showGuides,
         showPrintMarks: settings.showPrintMarks,
+        forceShowPrintZones: Boolean(
+          reviewState.activeSubmission && reviewState.xrayPrintZones
+        ),
+        showDpiBadges: Boolean(
+          reviewState.activeSubmission && reviewState.xrayDpiBadges
+        ),
+        reviewNotes: reviewState.activeSubmission?.reviewNotes,
+        activeReviewPinId: reviewState.activePinId,
         draggingGuide: overlayExtrasRef.current.draggingGuide,
       });
     },
@@ -209,6 +236,98 @@ export function usePaperRig({
     []
   );
 
+  const drawReferenceLayer = useCallback(
+    (
+      rig: PaperRig,
+      targetScene: Scene,
+      activeAbId: string,
+      refState: TracingReferenceState | null
+    ) => {
+      const { scope, artboardLayer, referenceLayer, sceneLayer } = rig;
+      scope.activate();
+      referenceLayer.activate();
+      referenceLayer.removeChildren();
+
+      if (!refState || !refState.visible || !refState.dataUrl) {
+        if (!refState || !refState.dataUrl) {
+          refImageCacheRef.current = null;
+        }
+        sceneLayer.activate();
+        scope.view.update();
+        return;
+      }
+
+      if (refState.placement === 'over') {
+        referenceLayer.insertAbove(sceneLayer);
+      } else {
+        referenceLayer.insertAbove(artboardLayer);
+      }
+
+      const ab = getActiveArtboard(targetScene, activeAbId);
+      const fitRaster = (raster: paper.Raster, w: number, h: number) => {
+        const scale = Math.min(
+          ab.width / Math.max(1, w),
+          ab.height / Math.max(1, h)
+        );
+        raster.applyMatrix = false;
+        raster.scaling = new scope.Point(scale, scale);
+        raster.position = new scope.Point(ab.x + ab.width / 2, ab.y + ab.height / 2);
+        raster.opacity = clamp(refState.opacity, 0.1, 0.9);
+        raster.locked = true;
+      };
+
+      const cached = refImageCacheRef.current;
+      if (cached && cached.dataUrl === refState.dataUrl && cached.loaded) {
+        const raster = new scope.Raster(cached.img);
+        fitRaster(raster, cached.img.naturalWidth || 100, cached.img.naturalHeight || 100);
+      } else if (typeof Image !== 'undefined') {
+        const img = new Image();
+        const entry = { dataUrl: refState.dataUrl, img, loaded: false };
+        refImageCacheRef.current = entry;
+        img.onload = () => {
+          entry.loaded = true;
+          if (rigRef.current === rig && useTaskStore.getState().tracingReference?.dataUrl === refState.dataUrl) {
+            drawReferenceLayer(
+              rig,
+              sceneRef.current,
+              activeArtboardIdRef.current,
+              useTaskStore.getState().tracingReference
+            );
+          }
+        };
+        img.onerror = () => {
+          if (refImageCacheRef.current === entry) {
+            refImageCacheRef.current = null;
+          }
+        };
+        img.src = refState.dataUrl;
+        if (img.complete && img.naturalWidth > 0) {
+          entry.loaded = true;
+          const raster = new scope.Raster(img);
+          fitRaster(raster, img.naturalWidth, img.naturalHeight);
+        }
+      } else {
+        const raster = new scope.Raster(refState.dataUrl);
+        raster.applyMatrix = false;
+        raster.opacity = clamp(refState.opacity, 0.1, 0.9);
+        raster.locked = true;
+        if (raster.loaded) {
+          fitRaster(raster, raster.width || 100, raster.height || 100);
+        } else {
+          raster.onLoad = () => {
+            if (!raster.project) return;
+            fitRaster(raster, raster.width || 100, raster.height || 100);
+            scope.view?.update();
+          };
+        }
+      }
+
+      sceneLayer.activate();
+      scope.view.update();
+    },
+    []
+  );
+
   // Эффект монтирования PaperScope — держит стабильные зависимости, чтобы холст не пересоздавался
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -221,6 +340,9 @@ export function usePaperRig({
 
     const artboardLayer = new scope.Layer({ name: 'artboardLayer' });
     artboardLayer.applyMatrix = false;
+    const referenceLayer = new scope.Layer({ name: 'referenceLayer' });
+    referenceLayer.applyMatrix = false;
+    referenceLayer.locked = true;
     const sceneLayer = new scope.Layer({ name: 'sceneLayer' });
     sceneLayer.applyMatrix = false;
     const overlayLayer = new scope.Layer({ name: 'overlayLayer' });
@@ -231,6 +353,7 @@ export function usePaperRig({
     const rig: PaperRig = {
       scope,
       artboardLayer,
+      referenceLayer,
       sceneLayer,
       overlayLayer,
       artboardRects: [],
@@ -239,6 +362,12 @@ export function usePaperRig({
     };
     rigRef.current = rig;
     drawArtboard(rig, sceneRef.current, activeArtboardIdRef.current);
+    drawReferenceLayer(
+      rig,
+      sceneRef.current,
+      activeArtboardIdRef.current,
+      useTaskStore.getState().tracingReference
+    );
     rig.itemMap = syncSceneToPaper(scope, sceneLayer, sceneRef.current, {
       editingTextLayerId: editingTextRef.current?.layerId ?? null,
       outlineMode: outlineModeRef.current,
@@ -250,11 +379,13 @@ export function usePaperRig({
     return () => {
       onBeforeDestroyRef.current?.(rig);
       rigRef.current = null;
+      refImageCacheRef.current = null;
       scope.project?.remove();
       scope.remove();
     };
   }, [
     drawArtboard,
+    drawReferenceLayer,
     editingTextRef,
     onBeforeDestroyRef,
     redrawOverlayFromRefs,
@@ -352,6 +483,12 @@ export function usePaperRig({
   useEffect(() => {
     const rig = rigRef.current;
     if (!rig) return;
+    drawReferenceLayer(rig, scene, activeArtboardId, tracingReference);
+  }, [tracingReference, scene, activeArtboardId, drawReferenceLayer]);
+
+  useEffect(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
   }, [
@@ -363,6 +500,10 @@ export function usePaperRig({
     showGrid,
     showGuides,
     showPrintMarks,
+    reviewXrayPrintZones,
+    reviewXrayDpiBadges,
+    reviewNotes,
+    activeReviewPinId,
   ]);
 
   const handlePreviewGuide = useCallback(

@@ -402,7 +402,7 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Разбить на буквы', disabled: !state.canSplitTextChars, onClick: () => actions.onSplitText('chars') },
           { label: 'Разбить на строки', disabled: !state.canSplitTextLines, onClick: () => actions.onSplitText('lines') },
-          { label: 'Преобразовать в кривые', disabled: !state.hasTextSelection, onClick: actions.onConvertToOutlines },
+          { label: 'Перевести текст в фигуры', disabled: !state.hasTextSelection, onClick: actions.onConvertToOutlines },
           { type: 'sep' },
           {
             label: 'Регистр',
@@ -552,6 +552,7 @@ export function MenuBar({
       <nav ref={rootRef} className="relative flex items-center">
         <button
           type="button"
+          data-tour="menu.root"
           onClick={() => {
             setCompactOpen((prev) => !prev);
             setOpenMenuId(null);

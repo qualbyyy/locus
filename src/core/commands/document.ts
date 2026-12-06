@@ -22,6 +22,7 @@ import {
   type Artboard,
   type ColorSwatch,
   type DocumentUnit,
+  type FoldLine,
   type Guide,
   type LayoutGrid,
   type Paint,
@@ -68,9 +69,33 @@ function sameLayoutGrid(a: LayoutGrid | undefined, b: LayoutGrid | undefined): b
   );
 }
 
+function normalizeFoldLines(raw: FoldLine[] | undefined): FoldLine[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  const out: FoldLine[] = [];
+  for (const item of raw) {
+    if (!item || (item.axis !== 'x' && item.axis !== 'y')) continue;
+    if (!Number.isFinite(item.offsetMm) || item.offsetMm <= 0) continue;
+    out.push({
+      axis: item.axis,
+      offsetMm: Number(clamp(item.offsetMm, 0.5, 2000).toFixed(1)),
+    });
+    if (out.length >= 16) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sameFoldLines(a: FoldLine[] | undefined, b: FoldLine[] | undefined): boolean {
+  const na = a && a.length > 0 ? a : undefined;
+  const nb = b && b.length > 0 ? b : undefined;
+  if (!na && !nb) return true;
+  if (!na || !nb || na.length !== nb.length) return false;
+  return na.every((item, idx) => item.axis === nb[idx].axis && item.offsetMm === nb[idx].offsetMm);
+}
+
 export function resetDocument(
   init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>> & {
     screenCount?: number;
+    foldLines?: FoldLine[];
   }
 ): Scene {
   clearAssets();
@@ -88,6 +113,7 @@ export function resetDocument(
   }));
   resetHistoryPause();
   useEditorStore.temporal.getState().clear();
+  useEditorStore.getState().resetWorkTelemetry();
   return nextScene;
 }
 
@@ -109,6 +135,7 @@ export function loadScene(scene: Scene): Scene {
   }));
   resetHistoryPause();
   useEditorStore.temporal.getState().clear();
+  useEditorStore.getState().resetWorkTelemetry(nextScene.telemetry);
   return nextScene;
 }
 
@@ -262,6 +289,9 @@ export function duplicateArtboard(
       height: source.height,
       background: source.background,
       ...(source.layoutGrid ? { layoutGrid: { ...source.layoutGrid } } : {}),
+      ...(source.foldLines?.length
+        ? { foldLines: source.foldLines.map((f) => ({ ...f })) }
+        : {}),
     };
 
     let nextLayers = scene.layers;
@@ -307,7 +337,10 @@ export function duplicateArtboard(
 export function updateArtboardById(
   artboardId: string,
   patch: Partial<
-    Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>
+    Pick<
+      Artboard,
+      'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+    >
   >
 ): Scene {
   return commitScene((scene) => {
@@ -320,6 +353,10 @@ export function updateArtboardById(
       patch.layoutGrid !== undefined
         ? normalizeLayoutGrid(patch.layoutGrid)
         : target.layoutGrid;
+    const nextFoldLines =
+      patch.foldLines !== undefined
+        ? normalizeFoldLines(patch.foldLines)
+        : target.foldLines;
     const nextAb: Artboard = {
       ...target,
       name: patch.name !== undefined ? patch.name.trim() || target.name : target.name,
@@ -336,6 +373,11 @@ export function updateArtboardById(
       background: patch.background ?? target.background,
       ...(nextGrid ? { layoutGrid: nextGrid } : {}),
     };
+    if (nextFoldLines && nextFoldLines.length > 0) {
+      nextAb.foldLines = nextFoldLines;
+    } else {
+      delete nextAb.foldLines;
+    }
 
     if (
       nextAb.name === target.name &&
@@ -344,7 +386,8 @@ export function updateArtboardById(
       nextAb.width === target.width &&
       nextAb.height === target.height &&
       nextAb.background === target.background &&
-      sameLayoutGrid(nextAb.layoutGrid, target.layoutGrid)
+      sameLayoutGrid(nextAb.layoutGrid, target.layoutGrid) &&
+      sameFoldLines(nextAb.foldLines, target.foldLines)
     ) {
       return scene;
     }
@@ -357,7 +400,8 @@ export function updateArtboardById(
       first.x !== 0 ||
       first.y !== 0 ||
       first.name !== 'Артборд 1' ||
-      Boolean(first.layoutGrid);
+      Boolean(first.layoutGrid) ||
+      Boolean(first.foldLines?.length);
 
     return {
       ...scene,
@@ -533,6 +577,7 @@ export function runCommandBatch(fn: () => void): void {
     useEditorStore.setState({ scene: initialScene });
     resumeHistory();
     useEditorStore.setState({ scene: finalScene, isDirty: true });
+    useEditorStore.getState().recordWorkCommand();
   } else {
     resumeHistory();
   }

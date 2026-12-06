@@ -1,4 +1,8 @@
-import { computeArtboardLayoutGrid, getSceneArtboards } from '../../core/artboards';
+import {
+  computeArtboardFoldLinesPx,
+  computeArtboardLayoutGrid,
+  getSceneArtboards,
+} from '../../core/artboards';
 import { hexToRgb } from '../../core/themes';
 import type { Scene } from '../../core/types';
 import { mmToPx } from '../../core/units';
@@ -8,6 +12,7 @@ import type { OverlayRenderState } from './shared';
 const MANUAL_GUIDE_HEX = '#0ea5e9';
 const BLEED_MARK_HEX = '#ef4444';
 const SAFE_MARGIN_HEX = '#0ea5e9';
+const FOLD_LINE_HEX = '#f59e0b';
 
 function getGridLineColor(
   scope: paper.PaperScope,
@@ -208,14 +213,18 @@ export function renderPrintMarksOverlay(
   overlayLayer: paper.Layer,
   scene: Scene,
   showPrintMarks: boolean | undefined,
-  zoom: number
+  zoom: number,
+  forceShow?: boolean
 ): void {
-  if (showPrintMarks === false || !scene.print) return;
+  if (!forceShow && showPrintMarks === false) return;
+  if (!scene.print) return;
   const bleedPx = mmToPx(Math.max(0, scene.print.bleedMm), scene.dpi);
   const safePx = mmToPx(Math.max(0, scene.print.safeMarginMm), scene.dpi);
   if (bleedPx <= 0.5 && safePx <= 0.5) return;
 
-  const strokeW = 1 / zoom;
+  const strokeW = (forceShow ? 1.6 : 1) / zoom;
+  const bleedOpacity = forceShow ? 0.95 : 0.85;
+  const safeOpacity = forceShow ? 0.95 : 0.8;
   for (const ab of getSceneArtboards(scene)) {
     if (bleedPx > 0.5) {
       const bleedRect = new scope.Path.Rectangle(
@@ -230,8 +239,21 @@ export function renderPrintMarksOverlay(
       bleedRect.strokeColor = new scope.Color(BLEED_MARK_HEX);
       bleedRect.strokeWidth = strokeW;
       bleedRect.dashArray = [5 / zoom, 3 / zoom];
-      bleedRect.opacity = 0.85;
+      bleedRect.opacity = bleedOpacity;
       overlayLayer.addChild(bleedRect);
+
+      if (forceShow) {
+        const bleedLabel = new scope.PointText({
+          point: new scope.Point(ab.x - bleedPx, ab.y - bleedPx - 4 / zoom),
+          content: `Вылет ${scene.print.bleedMm} мм`,
+          fontFamily: 'Inter',
+          fontWeight: 'bold',
+          fontSize: 9.5 / zoom,
+          fillColor: new scope.Color(BLEED_MARK_HEX),
+          applyMatrix: false,
+        });
+        overlayLayer.addChild(bleedLabel);
+      }
     }
 
     if (safePx > 0.5 && ab.width > safePx * 2 && ab.height > safePx * 2) {
@@ -247,8 +269,89 @@ export function renderPrintMarksOverlay(
       safeRect.strokeColor = new scope.Color(SAFE_MARGIN_HEX);
       safeRect.strokeWidth = strokeW;
       safeRect.dashArray = [4 / zoom, 3 / zoom];
-      safeRect.opacity = 0.8;
+      safeRect.opacity = safeOpacity;
       overlayLayer.addChild(safeRect);
+
+      if (forceShow) {
+        const safeLabel = new scope.PointText({
+          point: new scope.Point(ab.x + safePx + 4 / zoom, ab.y + safePx + 11 / zoom),
+          content: `Поле ${scene.print.safeMarginMm} мм`,
+          fontFamily: 'Inter',
+          fontWeight: 'bold',
+          fontSize: 9.5 / zoom,
+          fillColor: new scope.Color(SAFE_MARGIN_HEX),
+          applyMatrix: false,
+        });
+        overlayLayer.addChild(safeLabel);
+      }
+    }
+  }
+}
+
+export function renderFoldLinesOverlay(
+  scope: paper.PaperScope,
+  overlayLayer: paper.Layer,
+  scene: Scene,
+  showPrintMarks: boolean | undefined,
+  zoom: number,
+  forceShow?: boolean
+): void {
+  if (!forceShow && showPrintMarks === false) return;
+
+  const strokeW = 1.2 / zoom;
+  const ext = 8 / zoom;
+  const dash = [6 / zoom, 4 / zoom];
+
+  for (const ab of getSceneArtboards(scene)) {
+    const folds = computeArtboardFoldLinesPx(ab, scene.dpi);
+    if (folds.vertical.length === 0 && folds.horizontal.length === 0) continue;
+
+    for (const { pos, offsetMm } of folds.vertical) {
+      const line = new scope.Path.Line(
+        new scope.Point(pos, ab.y - ext),
+        new scope.Point(pos, ab.y + ab.height + ext)
+      );
+      line.applyMatrix = false;
+      line.strokeColor = new scope.Color(FOLD_LINE_HEX);
+      line.strokeWidth = strokeW;
+      line.dashArray = dash;
+      line.opacity = 0.9;
+      overlayLayer.addChild(line);
+
+      const label = new scope.PointText({
+        point: new scope.Point(pos, ab.y - ext - 3 / zoom),
+        content: `${offsetMm} мм`,
+        justification: 'center',
+        fontFamily: 'Inter',
+        fontSize: 9 / zoom,
+        fillColor: new scope.Color(FOLD_LINE_HEX),
+        applyMatrix: false,
+      });
+      overlayLayer.addChild(label);
+    }
+
+    for (const { pos, offsetMm } of folds.horizontal) {
+      const line = new scope.Path.Line(
+        new scope.Point(ab.x - ext, pos),
+        new scope.Point(ab.x + ab.width + ext, pos)
+      );
+      line.applyMatrix = false;
+      line.strokeColor = new scope.Color(FOLD_LINE_HEX);
+      line.strokeWidth = strokeW;
+      line.dashArray = dash;
+      line.opacity = 0.9;
+      overlayLayer.addChild(line);
+
+      const label = new scope.PointText({
+        point: new scope.Point(ab.x - ext - 4 / zoom, pos + 3 / zoom),
+        content: `${offsetMm} мм`,
+        justification: 'right',
+        fontFamily: 'Inter',
+        fontSize: 9 / zoom,
+        fillColor: new scope.Color(FOLD_LINE_HEX),
+        applyMatrix: false,
+      });
+      overlayLayer.addChild(label);
     }
   }
 }

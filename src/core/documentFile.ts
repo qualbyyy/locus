@@ -1,10 +1,11 @@
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
-import { useEditorStore } from '../core/store';
+import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
+import { useReviewStore } from '../education/reviewStore';
 import type { LocusTask } from '../education/taskTypes';
 import { importAiBytes } from '../export/importAi';
 import { importFigBytes } from '../export/importFig';
@@ -45,6 +46,7 @@ export type OpenedWorkspaceFile =
   | { kind: 'task'; task: LocusTask };
 
 function commitImportedScene(scene: Scene): Scene {
+  useReviewStore.getState().closeReview();
   const loaded = loadScene(scene);
   useEditorStore.setState({
     editingGroupId: null,
@@ -79,18 +81,25 @@ export async function openWorkspaceBytes(
       height,
       dpi: 72,
       background: '#ffffff',
+      telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
       layers: parsed.layers,
     });
     return { kind: 'scene', scene: loaded, warnings: parsed.warnings };
   }
   if (/\.ai$/i.test(fileName)) {
     const result = await importAiBytes(bytes, fileName);
-    const loaded = commitImportedScene(result.scene);
+    const loaded = commitImportedScene({
+      ...result.scene,
+      telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
+    });
     return { kind: 'scene', scene: loaded, warnings: result.warnings };
   }
   if (/\.fig$/i.test(fileName)) {
     const result = await importFigBytes(bytes, fileName);
-    const loaded = commitImportedScene(result.scene);
+    const loaded = commitImportedScene({
+      ...result.scene,
+      telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
+    });
     return { kind: 'scene', scene: loaded, warnings: result.warnings };
   }
   const scene = await openLocusFromBytes(bytes);
@@ -130,7 +139,10 @@ export async function openProjectDialog(): Promise<Scene | null> {
 /** Диалог «Сохранить как» → `.locus`. Возвращает путь/имя или `null` при отмене. */
 export async function saveProjectDialog(): Promise<string | null> {
   const scene = useEditorStore.getState().scene;
-  const bytes = await buildLocusArchive(scene);
+  const telemetry = getEffectiveWorkTelemetry(scene);
+  const hasTelemetry =
+    telemetry.activeSeconds > 0 || telemetry.commandCount > 0 || telemetry.importedExternalVector;
+  const bytes = await buildLocusArchive(hasTelemetry ? { ...scene, telemetry } : scene);
   const target = await saveFileBytes(bytes, {
     defaultName: locusFileName(scene.name),
     filters: [{ name: 'Locus Project', extensions: ['locus'] }],

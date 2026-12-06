@@ -351,6 +351,11 @@ export interface LayoutGrid {
   color: string;      // оттенок сетки
 }
 
+export interface FoldLine {
+  axis: 'x' | 'y';
+  offsetMm: number;
+}
+
 export interface Artboard {
   id: string;
   name: string;
@@ -360,6 +365,7 @@ export interface Artboard {
   height: number;
   background: string;
   layoutGrid?: LayoutGrid;
+  foldLines?: FoldLine[];
 }
 
 export interface Guide {
@@ -384,6 +390,12 @@ export interface ColorSwatch {
   global: boolean;     // при изменении обновляет все совпадения в сцене
 }
 
+export interface WorkTelemetry {
+  activeSeconds: number;
+  commandCount: number;
+  importedExternalVector: boolean;
+}
+
 export interface Scene {
   version: 1;
   name: string;
@@ -397,6 +409,7 @@ export interface Scene {
   textStyles?: TextStyle[];
   artboards?: Artboard[];
   guides?: Guide[];
+  telemetry?: WorkTelemetry;
   layers: Layer[];   // Порядок отрисовки: снизу вверх (0 = самый нижний слой)
 }
 
@@ -408,6 +421,7 @@ export interface DocumentPreset {
   dpi: number;
   unit?: DocumentUnit;
   print?: PrintSettings;
+  foldLines?: FoldLine[];
   category?: 'digital' | 'ui' | 'print';
 }
 
@@ -508,13 +522,38 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
   },
   {
     id: 'a4',
-    label: 'A4 Print (300 DPI)',
+    label: 'Афиша / Листовка A4 (210×297 мм)',
     width: 2480,
     height: 3508,
     dpi: 300,
     unit: 'mm',
     category: 'print',
     print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+  },
+  {
+    id: 'euro_booklet',
+    label: 'Евробуклет 297×210 мм (3 фальца / 2 бига)',
+    width: 3508,
+    height: 2480,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+    foldLines: [
+      { axis: 'x', offsetMm: 99 },
+      { axis: 'x', offsetMm: 198 },
+    ],
+  },
+  {
+    id: 'a4_bifold',
+    label: 'Лифлет A4 пополам (297×210 мм)',
+    width: 3508,
+    height: 2480,
+    dpi: 300,
+    unit: 'mm',
+    category: 'print',
+    print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+    foldLines: [{ axis: 'x', offsetMm: 148.5 }],
   },
   {
     id: 'business_card_ru',
@@ -528,7 +567,7 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
   },
   {
     id: 'euro_flyer',
-    label: 'Евробуклет / Листовка (99×210 мм)',
+    label: 'Еврофлаер / Листовка (99×210 мм)',
     width: 1169,
     height: 2480,
     dpi: 300,
@@ -565,12 +604,17 @@ export const UI_SCREEN_PRESETS: DocumentPreset[] = DOCUMENT_PRESETS.filter(
 export function createDefaultScene(
   init?: Partial<Pick<Scene, 'name' | 'width' | 'height' | 'dpi' | 'background' | 'unit' | 'print'>> & {
     screenCount?: number;
+    foldLines?: FoldLine[];
   }
 ): Scene {
   const width = init?.width ?? 1080;
   const height = init?.height ?? 1080;
   const background = init?.background ?? '#ffffff';
   const count = Math.max(1, Math.min(8, Math.round(init?.screenCount ?? 1)));
+  const clonedFolds =
+    init?.foldLines && init.foldLines.length > 0
+      ? init.foldLines.map((f) => ({ ...f }))
+      : undefined;
   const artboards: Artboard[] | undefined =
     count > 1
       ? Array.from({ length: count }, (_, idx) => ({
@@ -581,8 +625,22 @@ export function createDefaultScene(
           width,
           height,
           background,
+          ...(clonedFolds ? { foldLines: clonedFolds.map((f) => ({ ...f })) } : {}),
         }))
-      : undefined;
+      : clonedFolds
+        ? [
+            {
+              id: 'artboard_1',
+              name: 'Артборд 1',
+              x: 0,
+              y: 0,
+              width,
+              height,
+              background,
+              foldLines: clonedFolds,
+            },
+          ]
+        : undefined;
 
   return {
     version: 1,

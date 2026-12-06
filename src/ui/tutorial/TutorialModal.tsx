@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   Download,
   Eye,
+  GraduationCap,
   Layers,
   MousePointer2,
   Palette,
@@ -57,6 +58,7 @@ const CHAPTER_ICONS: Record<
   automation: Sparkles,
   ai: Bot,
   export: Download,
+  education: GraduationCap,
 };
 
 function ProgressBar({ percent }: { percent: number }) {

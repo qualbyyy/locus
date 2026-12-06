@@ -288,7 +288,7 @@ export function Inspector({
         )}
       </div>
 
-      <div className="panel-scroll min-h-0 flex-1 pr-2">
+      <div className="panel-scroll min-h-0 flex-1 pr-0.5">
         <InspectorToolOptions
           activeTool={activeTool}
           smartShapeOptions={smartShapeOptions}

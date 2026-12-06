@@ -3,7 +3,9 @@ export type TutorialTargetId =
   | 'topbar.undo'
   | 'topbar.redo'
   | 'topbar.commandBar'
+  | 'topbar.preflight'
   | 'topbar.zoom'
+  | 'topbar.export'
   | 'topbar.settings'
   | 'menu.file'
   | 'menu.object'
@@ -50,7 +52,9 @@ export const TUTORIAL_TARGETS: Record<
   'topbar.undo': { selector: '[data-tour="topbar.undo"]' },
   'topbar.redo': { selector: '[data-tour="topbar.redo"]' },
   'topbar.commandBar': { selector: '[data-tour="topbar.commandBar"]' },
+  'topbar.preflight': { selector: '[data-tour="topbar.preflight"]' },
   'topbar.zoom': { selector: '[data-tour="topbar.zoom"]' },
+  'topbar.export': { selector: '[data-tour="topbar.export"]' },
   'topbar.settings': { selector: '[data-tour="topbar.settings"]' },
   'menu.file': { selector: '[data-tour="menu.file"]' },
   'menu.object': { selector: '[data-tour="menu.object"]' },

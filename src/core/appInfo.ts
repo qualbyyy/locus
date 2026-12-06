@@ -43,7 +43,7 @@ export const APP_INFO: AppInfo = {
   version: packageMetadata.version || unavailable,
   codename: 'Baikal',
   build: 'Tauri / React',
-  license: packageMetadata.license || unavailable,
+  license: (packageMetadata.license || unavailable).replace(/-/g, ' '),
   licenseSummary:
     'Бесплатно для личного некоммерческого использования. Организациям и учебным заведениям требуется коммерческая лицензия.',
   copyright: '© 2026 qualbyy. Все права защищены.',
@@ -62,26 +62,26 @@ export const APP_INFO: AppInfo = {
 export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
     id: 'eula',
-    title: 'Лицензионное соглашение (EULA) и правила использования',
-    subtitle: 'Договор присоединения по ст. 1286 ГК РФ',
+    title: 'Соглашение (EULA)',
+    subtitle: 'ст. 1286 ГК РФ',
     content: eulaText,
   },
   {
     id: 'license',
-    title: 'Лицензия PolyForm Noncommercial 1.0.0',
-    subtitle: 'Условия некоммерческого использования исходного кода',
+    title: 'PolyForm Noncommercial 1.0.0',
+    subtitle: 'Некоммерческая лицензия',
     content: licenseText,
   },
   {
     id: 'privacy',
-    title: 'Политика конфиденциальности',
-    subtitle: 'Обработка данных и локальная работа (152-ФЗ)',
+    title: 'Конфиденциальность',
+    subtitle: 'Локальная работа, 152-ФЗ',
     content: privacyText,
   },
   {
     id: 'third-party',
-    title: 'Сторонние компоненты (Open-Source)',
-    subtitle: 'Список библиотек и их лицензий',
+    title: 'Компоненты Open-Source',
+    subtitle: 'Библиотеки и лицензии',
     content: thirdPartyNoticesText,
   },
 ];

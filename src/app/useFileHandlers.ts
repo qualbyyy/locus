@@ -29,6 +29,7 @@ import {
   type ExportKind,
 } from '../core/documentFile';
 import { activateLoadedTask } from '../education/taskStore';
+import { loadReviewBatchFromFiles } from '../education/reviewBatch';
 import { registerProjectFontFromBytes, resolveEffectiveFontStyle } from '../core/fonts';
 import { findLayerById, flattenLayers } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
@@ -144,6 +145,24 @@ export function useFileHandlers({
   const requestNewProject = useCallback(() => {
     guardUnsaved(() => setIsStartModalOpen(true));
   }, [guardUnsaved, setIsStartModalOpen]);
+
+  const handleOpenReviewBatch = useCallback(
+    async (entries: Array<{ name: string; path?: string; bytes: Uint8Array }>) => {
+      const { openedCount, skippedCount } = await loadReviewBatchFromFiles(entries);
+      if (openedCount === 0) {
+        showNotice('Среди выбранных .locus файлов нет работ со сдачей студента');
+        return;
+      }
+      setIsStartModalOpen(false);
+      requestAnimationFrame(() => {
+        canvasRef.current?.fitArtboard();
+      });
+      const skippedNote =
+        skippedCount > 0 ? ` (пропущено без сдачи: ${skippedCount})` : '';
+      showNotice(`Открыта стопка работ: ${openedCount}${skippedNote}`);
+    },
+    [canvasRef, setIsStartModalOpen, showNotice]
+  );
 
   const handleOpenLocusPath = useCallback(
     async (path: string, name: string) => {
@@ -403,6 +422,7 @@ export function useFileHandlers({
 
       setIsStartModalOpen(false);
       addLayers(collected);
+      useEditorStore.getState().markExternalVectorImported();
       setActiveTool('select');
 
       const firstWarning = allWarnings.values().next().value;
@@ -503,6 +523,28 @@ export function useFileHandlers({
       (paths) => {
         if (disposed) return;
         void (async () => {
+          const locusPaths = paths.filter((p) => /\.locus$/i.test(p));
+          if (locusPaths.length > 1) {
+            guardUnsaved(() => {
+              void (async () => {
+                try {
+                  const entries = await Promise.all(
+                    locusPaths.map(async (p) => ({
+                      name: p.split(/[\\/]/).pop() || 'work.locus',
+                      path: p,
+                      bytes: await readFileBytes(p),
+                    }))
+                  );
+                  await handleOpenReviewBatch(entries);
+                } catch (err) {
+                  showNotice(
+                    err instanceof Error ? err.message : 'Не удалось открыть стопку работ'
+                  );
+                }
+              })();
+            });
+            return;
+          }
           const workspacePath = paths.find((p) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(p));
           if (workspacePath) {
             guardUnsaved(() => {
@@ -701,6 +743,27 @@ export function useFileHandlers({
       e.preventDefault();
       setIsFileDragHover(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
+      const locusFiles = files.filter((f) => /\.locus$/i.test(f.name));
+      if (locusFiles.length > 1) {
+        guardUnsaved(() => {
+          void (async () => {
+            try {
+              const entries = await Promise.all(
+                locusFiles.map(async (file) => ({
+                  name: file.name,
+                  bytes: new Uint8Array(await file.arrayBuffer()),
+                }))
+              );
+              await handleOpenReviewBatch(entries);
+            } catch (err) {
+              showNotice(
+                err instanceof Error ? err.message : 'Не удалось открыть стопку работ'
+              );
+            }
+          })();
+        });
+        return;
+      }
       const workspaceFile = files.find((f) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(f.name));
       if (workspaceFile) {
         guardUnsaved(() => {

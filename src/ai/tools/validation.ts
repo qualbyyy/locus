@@ -1,4 +1,4 @@
-import { getProjectFonts } from '../../core/fonts';
+import { getProjectFonts, getSystemFontFamilies } from '../../core/fonts';
 import { findLayerPath, flattenLayers } from '../../core/layerTree';
 import { sanitizeDashArray } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
@@ -90,7 +90,8 @@ export function readStringValue(raw: unknown, what: string, maxLength = 4000): s
 
 export function getAllowedFontFamilies(): string[] {
   const custom = getProjectFonts().map((f) => f.family);
-  return Array.from(new Set([...FONT_FAMILIES, ...custom]));
+  const system = getSystemFontFamilies();
+  return Array.from(new Set([...FONT_FAMILIES, ...custom, ...system]));
 }
 
 export function readFontFamily(raw: unknown, what: string): FontFamily {

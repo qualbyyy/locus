@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ui-shell: #181818;
-  --color-paper-bg: #181818;
-  --color-paper-canvas: #111112;
-  --color-paper-panel: #1e1e20;
-  --color-ui-control: #272728;
-  --color-ui-elevated: #242426;
-  --color-paper-hover: #343436;
-  --color-paper-border: #2d2d30;
-  --color-ui-border-soft: #262629;
-  --color-paper-accent: #0070e7;
-  --color-paper-accent-hover: #1e82ed;
-  --color-paper-ink: #ffffff;
-  --color-paper-muted: #838384;
-  --color-paper-danger: #ff6a6a;
+  --color-ui-shell: #0e0e10;
+  --color-paper-bg: #131316;
+  --color-paper-canvas: #09090b;
+  --color-paper-panel: #161619;
+  --color-ui-control: #1c1c20;
+  --color-ui-elevated: #151518;
+  --color-paper-hover: #25252a;
+  --color-paper-border: rgba(255, 255, 255, 0.10);
+  --color-ui-border-soft: rgba(255, 255, 255, 0.065);
+  --color-paper-accent: #f4f4f6;
+  --color-paper-accent-hover: #ffffff;
+  --color-paper-ink: #f4f4f6;
+  --color-paper-muted: #848490;
+  --color-paper-danger: #f43f5e;
 
   --font-ui: "Lytkin", "Golos Text", system-ui, sans-serif;
   --font-display: "Lytkin", "Manrope", system-ui, sans-serif;
@@ -330,7 +330,6 @@
   .panel-scroll {
     overflow-y: auto;
     overflow-x: hidden;
-    scrollbar-gutter: stable;
   }
 
   .ai-caret {
@@ -399,14 +398,20 @@ html[data-motion="off"] *::after {
     user-select: text;
   }
 
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-paper-border) transparent;
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
   }
 
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 4px;
+    height: 4px;
   }
 
   ::-webkit-scrollbar-track {
@@ -415,8 +420,6 @@ html[data-motion="off"] *::after {
 
   ::-webkit-scrollbar-thumb {
     border-radius: 9999px;
-    border: 1.5px solid transparent;
-    background-clip: content-box;
     background-color: var(--color-paper-border);
   }
 

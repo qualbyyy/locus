@@ -217,7 +217,7 @@ export function InspectorMultiSelect({
             className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span>Текст в кривые (Ctrl+Shift+O)</span>
+            <span>Текст в фигуры (Ctrl+Shift+O)</span>
           </button>
         </div>
       )}

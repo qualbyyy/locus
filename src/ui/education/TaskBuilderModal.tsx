@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ClipboardPlus, Play, Plus, Save, Trash2, X } from 'lucide-react';
+import { ClipboardPlus, ImagePlus, Play, Plus, Save, Trash2, X } from 'lucide-react';
+import { bytesToDataUrl, inferImageMimeType } from '../../core/assets';
 import { getActiveArtboard } from '../../core/artboards';
 import { documentFileBaseName } from '../../core/documentFile';
 import type { Scene } from '../../core/types';
 import { pxToMm } from '../../core/units';
 import { serializeLocusTask } from '../../education/taskEvaluator';
 import { useTaskStore } from '../../education/taskStore';
-import type { LocusTask, TaskCriterion } from '../../education/taskTypes';
-import { saveFileBytes } from '../../platform/io';
+import type {
+  LocusTask,
+  TaskCriterion,
+  TaskReferenceImage,
+} from '../../education/taskTypes';
+import { pickOpenFile, saveFileBytes } from '../../platform/io';
 import { Checkbox } from '../controls';
 
 interface TaskBuilderModalProps {
@@ -73,6 +78,7 @@ export function TaskBuilderModal({
 
   const [customItems, setCustomItems] = useState<string[]>([]);
   const [newCustomText, setNewCustomText] = useState('');
+  const [referenceImage, setReferenceImage] = useState<TaskReferenceImage | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -123,6 +129,7 @@ export function TaskBuilderModal({
           .map((c) => c.title)
       );
       setNewCustomText('');
+      setReferenceImage(editingTask.referenceImage ? { ...editingTask.referenceImage } : null);
     } else {
       setTitle('Новое практическое задание');
       setCourse('Допечатная подготовка');
@@ -150,6 +157,7 @@ export function TaskBuilderModal({
       setMaxColors(3);
       setCustomItems([]);
       setNewCustomText('');
+      setReferenceImage(null);
     }
   }, [isOpen, editingTask, currentW, currentH]);
 
@@ -263,6 +271,7 @@ export function TaskBuilderModal({
       author: author.trim() || undefined,
       brief: brief.trim() || 'Выполните макет согласно критериям.',
       ...(starterScene ? { starterScene } : {}),
+      ...(referenceImage ? { referenceImage } : {}),
       criteria,
     };
   };
@@ -557,6 +566,60 @@ export function TaskBuilderModal({
           </div>
 
           <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg px-2.5 py-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-paper-ink">
+                  Эталон-калька (необязательно)
+                </div>
+                <div className="truncate text-[10.5px] text-paper-muted">
+                  {referenceImage
+                    ? referenceImage.name || 'Эталон прикреплён'
+                    : 'Автоматически откроется в Практикуме студента'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {referenceImage && (
+                  <button
+                    type="button"
+                    onClick={() => setReferenceImage(null)}
+                    className="flex h-7 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-muted hover:text-paper-ink"
+                  >
+                    <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                    Убрать
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const picked = await pickOpenFile({
+                        title: 'Выберите эталон-кальку',
+                        filters: [{ name: 'Изображения', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+                      });
+                      if (!picked) return;
+                      if (picked.bytes.byteLength > 2 * 1024 * 1024) {
+                        onError('Файл эталона слишком большой (максимум 2 МБ)');
+                        return;
+                      }
+                      const mime = inferImageMimeType(picked.name, picked.bytes);
+                      setReferenceImage({
+                        dataUrl: bytesToDataUrl(picked.bytes, mime),
+                        name: picked.name,
+                        opacity: 0.35,
+                        placement: 'under',
+                      });
+                    } catch (err) {
+                      onError(err instanceof Error ? err.message : 'Не удалось загрузить эталон');
+                    }
+                  }}
+                  className="flex h-7 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                  {referenceImage ? 'Заменить' : 'Прикрепить'}
+                </button>
+              </div>
+            </div>
+
             <div className="text-[11px] font-medium text-paper-muted">
               Дополнительные пункты самопроверки (галочка вручную)
             </div>

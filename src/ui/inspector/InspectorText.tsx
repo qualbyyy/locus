@@ -4,9 +4,6 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  CaseLower,
-  CaseSensitive,
-  CaseUpper,
   Italic,
   Rows3,
   Spline,
@@ -83,7 +80,6 @@ export function InspectorText({
   availablePaths = [],
   onUpdateLayers,
   onEditTextOnCanvas,
-  onTransformTextCase,
   onConvertToOutlines,
   onSplitText,
   onAttachTextToPath,
@@ -261,7 +257,7 @@ export function InspectorText({
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-paper-muted">Регистр (без изменения исходного текста)</span>
+        <span className="text-[11px] text-paper-muted">Регистр</span>
         <div className="flex gap-1">
           <SegmentedButton
             active={(layer.textTransform ?? 'none') === 'none'}
@@ -278,35 +274,6 @@ export function InspectorText({
             label="строчные"
             onClick={() => onUpdateLayers([layer.id], { textTransform: 'lowercase' })}
           />
-        </div>
-        <div className="grid grid-cols-3 gap-1">
-          <button
-            type="button"
-            title="ВСЕ ПРОПИСНЫЕ"
-            onClick={() => onTransformTextCase([layer.id], 'upper')}
-            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
-          >
-            <CaseUpper className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>АА</span>
-          </button>
-          <button
-            type="button"
-            title="все строчные"
-            onClick={() => onTransformTextCase([layer.id], 'lower')}
-            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
-          >
-            <CaseLower className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>аа</span>
-          </button>
-          <button
-            type="button"
-            title="С Заглавной Каждого Слова"
-            onClick={() => onTransformTextCase([layer.id], 'title')}
-            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg text-[11px] text-paper-ink hover:bg-paper-hover"
-          >
-            <CaseSensitive className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Аа</span>
-          </button>
         </div>
       </div>
 

@@ -137,7 +137,7 @@ export function Select({
         <div
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 shadow-xl"
+          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
         >
           {options.map((option, index) => {
             const active = option.value === value;
@@ -822,15 +822,15 @@ export function ColorField({
     <div
       ref={popoverRef}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
-      className="fixed z-[120] rounded-xl border border-paper-border bg-paper-panel p-2.5 shadow-2xl"
+      className="fixed z-[120] rounded-xl border border-paper-border bg-paper-panel p-2.5 ui-surface-shadow"
     >
-      <div className="mb-2 flex items-center gap-1 rounded-lg bg-ui-control p-0.5">
+      <div className="ui-seg-track mb-2 flex items-stretch gap-1 rounded-lg p-0.5">
         <button
           type="button"
           onClick={() => setActiveTab('palette')}
-          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+          className={`flex min-h-6 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
             activeTab === 'palette'
-              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              ? 'ui-seg-active'
               : 'text-paper-muted hover:text-paper-ink'
           }`}
         >
@@ -839,9 +839,9 @@ export function ColorField({
         <button
           type="button"
           onClick={() => setActiveTab('document')}
-          className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+          className={`flex min-h-6 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
             activeTab === 'document'
-              ? 'bg-paper-panel text-paper-ink shadow-xs'
+              ? 'ui-seg-active'
               : 'text-paper-muted hover:text-paper-ink'
           }`}
         >
@@ -1000,15 +1000,15 @@ export function ColorField({
         </div>
       )}
 
-      <div className="mt-2 flex items-center gap-1 rounded-lg bg-ui-control p-0.5 text-[10px]">
+      <div className="ui-seg-track mt-2 flex items-stretch gap-1 rounded-lg p-0.5 text-[10px]">
         {(['hex', 'rgb', 'hsl', 'cmyk'] as const).map((fmt) => (
           <button
             key={fmt}
             type="button"
             onClick={() => setColorFormat(fmt)}
-            className={`flex-1 rounded-md py-0.5 font-medium uppercase transition-colors ${
+            className={`flex min-h-5 flex-1 items-center justify-center rounded-md py-0.5 font-medium uppercase whitespace-nowrap transition-colors ${
               colorFormat === fmt
-                ? 'bg-paper-panel text-paper-ink'
+                ? 'ui-seg-active'
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >

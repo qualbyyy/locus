@@ -1,4 +1,4 @@
-import type { Scene } from '../core/types';
+import type { Scene, WorkTelemetry } from '../core/types';
 
 export type TaskCriterionKind =
   | 'artboard_size_mm'
@@ -45,6 +45,15 @@ export interface TaskCriterion {
   actionTarget?: TaskCriterionActionTarget;
 }
 
+export type ReferencePlacement = 'under' | 'over';
+
+export interface TaskReferenceImage {
+  dataUrl: string;
+  name?: string;
+  opacity?: number; // 0.1..0.9
+  placement?: ReferencePlacement;
+}
+
 export interface LocusTask {
   version: 1;
   id: string;
@@ -53,6 +62,7 @@ export interface LocusTask {
   author?: string;
   brief: string;
   starterScene?: Scene;
+  referenceImage?: TaskReferenceImage;
   criteria: TaskCriterion[];
 }
 
@@ -90,6 +100,16 @@ export interface SubmissionTechStats {
   artboardCount: number;
 }
 
+export type ReviewStatus = 'pending' | 'approved' | 'rework';
+
+export interface ReviewPinNote {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  createdAt: string;
+}
+
 export interface SubmissionMetadata {
   version: 1;
   studentName: string;
@@ -99,4 +119,7 @@ export interface SubmissionMetadata {
   task?: LocusTask;
   manualCheckedIds?: string[];
   techStats: SubmissionTechStats;
+  telemetry?: WorkTelemetry;
+  reviewStatus?: ReviewStatus;
+  reviewNotes?: ReviewPinNote[];
 }

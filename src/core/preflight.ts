@@ -10,9 +10,13 @@ import {
   totalInkCoverage,
 } from './colorCmyk';
 import { getLayerWorldMatrix, getParentWorldMatrix } from './layerTree';
-import { computeLayerBBoxWithMatrix, decomposeMatrix } from './math';
+import {
+  computeLayerBBoxWithMatrix,
+  computeLayerWorldBBox,
+  decomposeMatrix,
+} from './math';
 import { isGradientPaint } from './paint';
-import type { Artboard, BBox, Layer, Paint, Scene } from './types';
+import type { Artboard, BBox, ImageLayer, Layer, Paint, Scene } from './types';
 import { mmToPx } from './units';
 
 function collectVisibleLayers(layers: Layer[], out: Layer[] = []): Layer[] {
@@ -37,6 +41,63 @@ export type PreflightCategory =
   | 'color';
 
 export type PreflightFixAction = 'pure_black' | 'outline_text';
+
+export type DpiBadgeStatus = 'good' | 'warn' | 'low';
+
+export interface ImageDpiBadgeInfo {
+  layerId: string;
+  layerName: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  effectiveDpi: number;
+  status: DpiBadgeStatus;
+}
+
+export function classifyEffectiveDpi(dpi: number): DpiBadgeStatus {
+  if (dpi >= 250) return 'good';
+  if (dpi >= 150) return 'warn';
+  return 'low';
+}
+
+export function computeImageEffectiveDpi(
+  layer: ImageLayer,
+  scene: Scene
+): number | null {
+  const asset = getAsset(layer.assetId);
+  if (!asset || asset.naturalWidth <= 0 || asset.naturalHeight <= 0) {
+    return null;
+  }
+  const worldDecomp = decomposeMatrix(getLayerWorldMatrix(scene.layers, layer.id));
+  const renderedW = Math.max(1, layer.width * Math.abs(worldDecomp.scaleX));
+  const renderedH = Math.max(1, layer.height * Math.abs(worldDecomp.scaleY));
+  return Math.min(
+    (asset.naturalWidth / renderedW) * scene.dpi,
+    (asset.naturalHeight / renderedH) * scene.dpi
+  );
+}
+
+export function collectImageDpiBadges(scene: Scene): ImageDpiBadgeInfo[] {
+  const out: ImageDpiBadgeInfo[] = [];
+  for (const layer of collectVisibleLayers(scene.layers)) {
+    if (layer.type !== 'image') continue;
+    const effDpi = computeImageEffectiveDpi(layer, scene);
+    if (effDpi === null) continue;
+    const box = computeLayerWorldBBox(layer, scene.layers);
+    out.push({
+      layerId: layer.id,
+      layerName: layer.name,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      effectiveDpi: Math.round(effDpi),
+      status: classifyEffectiveDpi(effDpi),
+    });
+  }
+  return out;
+}
 
 export interface PreflightIssue {
   id: string;
@@ -210,37 +271,28 @@ export function runPreflightCheck(
     // 3. Image effective DPI check
     if (layer.type === 'image') {
       hasRgbRaster = true;
-      const asset = getAsset(layer.assetId);
-      if (asset && asset.naturalWidth > 0 && asset.naturalHeight > 0) {
-        const worldDecomp = decomposeMatrix(getLayerWorldMatrix(scene.layers, layer.id));
-        const renderedW = Math.max(1, layer.width * Math.abs(worldDecomp.scaleX));
-        const renderedH = Math.max(1, layer.height * Math.abs(worldDecomp.scaleY));
-        const effDpi = Math.min(
-          (asset.naturalWidth / renderedW) * scene.dpi,
-          (asset.naturalHeight / renderedH) * scene.dpi
-        );
-        if (scene.dpi >= 250) {
-          if (effDpi < 150) {
-            issues.push({
-              id: `dpi_${layer.id}`,
-              severity: 'error',
-              category: 'dpi',
-              layerId: layer.id,
-              layerName: layer.name,
-              message: `Низкое качество изображения «${layer.name}» для печати: ~${Math.round(effDpi)} DPI (нужно 250–300 DPI).`,
-              suggestion: 'Уменьшите размер картинки на макете или замените её на файл более высокого разрешения.',
-            });
-          } else if (effDpi < 250) {
-            issues.push({
-              id: `dpi_${layer.id}`,
-              severity: 'warning',
-              category: 'dpi',
-              layerId: layer.id,
-              layerName: layer.name,
-              message: `Пониженное разрешение изображения «${layer.name}»: ~${Math.round(effDpi)} DPI (рекомендуется 300 DPI).`,
-              suggestion: 'При печати может быть заметна небольшая зернистость — по возможности используйте исходник покрупнее.',
-            });
-          }
+      const effDpi = computeImageEffectiveDpi(layer, scene);
+      if (effDpi !== null && scene.dpi >= 250) {
+        if (effDpi < 150) {
+          issues.push({
+            id: `dpi_${layer.id}`,
+            severity: 'error',
+            category: 'dpi',
+            layerId: layer.id,
+            layerName: layer.name,
+            message: `Низкое качество изображения «${layer.name}» для печати: ~${Math.round(effDpi)} DPI (нужно 250–300 DPI).`,
+            suggestion: 'Уменьшите размер картинки на макете или замените её на файл более высокого разрешения.',
+          });
+        } else if (effDpi < 250) {
+          issues.push({
+            id: `dpi_${layer.id}`,
+            severity: 'warning',
+            category: 'dpi',
+            layerId: layer.id,
+            layerName: layer.name,
+            message: `Пониженное разрешение изображения «${layer.name}»: ~${Math.round(effDpi)} DPI (рекомендуется 300 DPI).`,
+            suggestion: 'При печати может быть заметна небольшая зернистость — по возможности используйте исходник покрупнее.',
+          });
         }
       }
     }

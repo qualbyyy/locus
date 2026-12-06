@@ -8,7 +8,30 @@ import {
   type SmartShapeOptions,
   type StrokeStyle,
   type ToolType,
+  type WorkTelemetry,
 } from './types';
+
+function createEmptyWorkTelemetry(): WorkTelemetry {
+  return {
+    activeSeconds: 0,
+    commandCount: 0,
+    importedExternalVector: false,
+  };
+}
+
+export function sanitizeWorkTelemetry(raw?: Partial<WorkTelemetry> | null): WorkTelemetry {
+  return {
+    activeSeconds:
+      typeof raw?.activeSeconds === 'number' && Number.isFinite(raw.activeSeconds) && raw.activeSeconds > 0
+        ? Math.round(raw.activeSeconds)
+        : 0,
+    commandCount:
+      typeof raw?.commandCount === 'number' && Number.isFinite(raw.commandCount) && raw.commandCount > 0
+        ? Math.round(raw.commandCount)
+        : 0,
+    importedExternalVector: Boolean(raw?.importedExternalVector),
+  };
+}
 
 export interface EditorState {
   scene: Scene;
@@ -27,6 +50,7 @@ export interface EditorState {
   defaultStroke: StrokeStyle | null;
   zoomPercent: number;
   isDirty: boolean;
+  workTelemetry: WorkTelemetry;
 
   setSelectedIds: (ids: string[]) => void;
   setSelectedNode: (node: SelectedNodeRef | null) => void;
@@ -42,6 +66,10 @@ export interface EditorState {
   setDefaultStroke: (stroke: StrokeStyle | null) => void;
   setZoomPercent: (zoomPercent: number) => void;
   setDirty: (isDirty: boolean) => void;
+  recordWorkCommand: () => void;
+  tickActiveWorkTime: (deltaSeconds: number) => void;
+  markExternalVectorImported: () => void;
+  resetWorkTelemetry: (initial?: Partial<WorkTelemetry>) => void;
 }
 
 export const DEFAULT_SMART_SHAPE_OPTIONS: SmartShapeOptions = {
@@ -77,6 +105,7 @@ export const useEditorStore = create<EditorState>()(
       defaultStroke: null,
       zoomPercent: 100,
       isDirty: false,
+      workTelemetry: createEmptyWorkTelemetry(),
 
       setSelectedIds: (ids) =>
         set((state) => ({
@@ -134,6 +163,42 @@ export const useEditorStore = create<EditorState>()(
       setZoomPercent: (zoomPercent) => set({ zoomPercent }),
 
       setDirty: (isDirty) => set({ isDirty }),
+
+      recordWorkCommand: () =>
+        set((state) => ({
+          workTelemetry: {
+            ...state.workTelemetry,
+            commandCount: state.workTelemetry.commandCount + 1,
+          },
+        })),
+
+      tickActiveWorkTime: (deltaSeconds) =>
+        set((state) => {
+          if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return state;
+          const add = Math.min(300, Math.round(deltaSeconds));
+          if (add <= 0) return state;
+          return {
+            workTelemetry: {
+              ...state.workTelemetry,
+              activeSeconds: state.workTelemetry.activeSeconds + add,
+            },
+          };
+        }),
+
+      markExternalVectorImported: () =>
+        set((state) =>
+          state.workTelemetry.importedExternalVector
+            ? state
+            : {
+                workTelemetry: {
+                  ...state.workTelemetry,
+                  importedExternalVector: true,
+                },
+              }
+        ),
+
+      resetWorkTelemetry: (initial) =>
+        set({ workTelemetry: sanitizeWorkTelemetry(initial) }),
     }),
     temporalOptions
   )
@@ -201,6 +266,20 @@ export function withHistoryPaused<T>(fn: () => T): T {
   } finally {
     resumeHistory();
   }
+}
+
+export function getEffectiveWorkTelemetry(scene: Scene): WorkTelemetry {
+  const fromScene = sanitizeWorkTelemetry(scene.telemetry);
+  const storeState = useEditorStore.getState();
+  if (scene !== storeState.scene) {
+    return fromScene;
+  }
+  const fromStore = sanitizeWorkTelemetry(storeState.workTelemetry);
+  return {
+    activeSeconds: Math.max(fromScene.activeSeconds, fromStore.activeSeconds),
+    commandCount: Math.max(fromScene.commandCount, fromStore.commandCount),
+    importedExternalVector: fromScene.importedExternalVector || fromStore.importedExternalVector,
+  };
 }
 
 export function useCanUndo(): boolean {

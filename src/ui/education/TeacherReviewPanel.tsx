@@ -1,33 +1,92 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
+  FileSpreadsheet,
+  FolderOpen,
   GraduationCap,
   Lock,
+  MapPin,
   Pencil,
+  Save,
   ShieldCheck,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
 import { runPreflightCheck } from '../../core/preflight';
 import type { Scene } from '../../core/types';
-import { useReviewStore } from '../../education/reviewStore';
+import {
+  exportReviewGradebookCsvFile,
+  loadReviewBatchFromFiles,
+  REVIEW_STATUS_LABELS,
+  saveReviewedSubmissionLocus,
+  switchReviewBatchIndex,
+} from '../../education/reviewBatch';
+import { useReviewStore, type ReviewXrayKey } from '../../education/reviewStore';
 import { collectSubmissionTechStats, evaluateTask } from '../../education/taskEvaluator';
+import type { ReviewStatus } from '../../education/taskTypes';
+import { pickOpenFiles } from '../../platform/io';
+
+function formatActiveDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} сек`;
+  const mins = Math.round(s / 60);
+  if (mins < 60) return `${mins} мин`;
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hours} ч ${remMins} мин` : `${hours} ч`;
+}
 
 interface TeacherReviewPanelProps {
   scene: Scene;
   onFocusLayer: (layerId: string) => void;
+  onNotice?: (message: string) => void;
+  onAfterBatchSwitch?: () => void;
 }
 
 export function TeacherReviewPanel({
   scene,
   onFocusLayer,
+  onNotice,
+  onAfterBatchSwitch,
 }: TeacherReviewPanelProps) {
   const activeSubmission = useReviewStore((s) => s.activeSubmission);
   const isReviewReadOnly = useReviewStore((s) => s.isReviewReadOnly);
+  const xrayWireframe = useReviewStore((s) => s.xrayWireframe);
+  const xrayPrintZones = useReviewStore((s) => s.xrayPrintZones);
+  const xrayDpiBadges = useReviewStore((s) => s.xrayDpiBadges);
+  const pinMode = useReviewStore((s) => s.pinMode);
+  const activePinId = useReviewStore((s) => s.activePinId);
+  const isReviewDirty = useReviewStore((s) => s.isReviewDirty);
+  const batchItems = useReviewStore((s) => s.batchItems);
+  const activeBatchIndex = useReviewStore((s) => s.activeBatchIndex);
   const setReadOnly = useReviewStore((s) => s.setReadOnly);
+  const toggleXrayOption = useReviewStore((s) => s.toggleXrayOption);
+  const setPinMode = useReviewStore((s) => s.setPinMode);
+  const setActivePinId = useReviewStore((s) => s.setActivePinId);
+  const setReviewStatus = useReviewStore((s) => s.setReviewStatus);
+  const updateReviewNote = useReviewStore((s) => s.updateReviewNote);
+  const deleteReviewNote = useReviewStore((s) => s.deleteReviewNote);
   const closeReview = useReviewStore((s) => s.closeReview);
+
+  const [isBusy, setIsBusy] = useState(false);
+
+  useEffect(() => {
+    if (!pinMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPinMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [pinMode, setPinMode]);
 
   const preflight = useMemo(() => runPreflightCheck(scene), [scene]);
   const errorCount = useMemo(
@@ -52,6 +111,43 @@ export function TeacherReviewPanel({
 
   if (!activeSubmission) return null;
 
+  const telemetry = activeSubmission.telemetry ?? scene.telemetry;
+
+  const xrayRows: Array<{
+    key: ReviewXrayKey;
+    label: string;
+    hint: string;
+    checked: boolean;
+    emptyNote?: string;
+  }> = [
+    {
+      key: 'xrayWireframe',
+      label: 'Каркас (Wireframe)',
+      hint: 'Контурный просмотр всех фигур',
+      checked: xrayWireframe,
+    },
+    {
+      key: 'xrayPrintZones',
+      label: 'Зоны печати',
+      hint: 'Вылеты, поля и линии сгиба поверх холста',
+      checked: xrayPrintZones,
+      emptyNote:
+        xrayPrintZones && liveStats.bleedMm === 0 && liveStats.safeMarginMm === 0
+          ? 'У макета не заданы вылеты и поля (0 мм)'
+          : undefined,
+    },
+    {
+      key: 'xrayDpiBadges',
+      label: 'Бейджи DPI',
+      hint: 'Реальный DPI поверх изображений',
+      checked: xrayDpiBadges,
+      emptyNote:
+        xrayDpiBadges && liveStats.imageLayerCount === 0
+          ? 'На макете нет растровых изображений'
+          : undefined,
+    },
+  ];
+
   const submittedDate = (() => {
     const parsed = new Date(activeSubmission.submittedAt);
     return Number.isNaN(parsed.getTime())
@@ -64,6 +160,101 @@ export function TeacherReviewPanel({
           minute: '2-digit',
         });
   })();
+
+  const currentStatus: ReviewStatus = activeSubmission.reviewStatus ?? 'pending';
+  const reviewNotes = activeSubmission.reviewNotes ?? [];
+
+  const handleOpenBatch = async () => {
+    setIsBusy(true);
+    try {
+      const files = await pickOpenFiles({
+        title: 'Выберите работы студентов (.locus)',
+        filters: [{ name: 'Работы Locus', extensions: ['locus'] }],
+      });
+      if (files.length === 0) return;
+      const { openedCount, skippedCount } = await loadReviewBatchFromFiles(files);
+      if (openedCount === 0) {
+        onNotice?.('Среди выбранных .locus файлов нет работ со сдачей студента');
+        return;
+      }
+      onAfterBatchSwitch?.();
+      const skippedNote =
+        skippedCount > 0 ? ` (пропущено без сдачи: ${skippedCount})` : '';
+      onNotice?.(`Открыта стопка работ: ${openedCount}${skippedNote}`);
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось открыть стопку работ');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSwitchBatch = async (nextIdx: number) => {
+    setIsBusy(true);
+    try {
+      const ok = await switchReviewBatchIndex(nextIdx);
+      if (ok) onAfterBatchSwitch?.();
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось переключить работу');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSaveChecked = async () => {
+    setIsBusy(true);
+    try {
+      const target = await saveReviewedSubmissionLocus(scene, activeSubmission);
+      if (target !== null) {
+        onNotice?.(`Проверенная работа сохранена: ${target}`);
+      }
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось сохранить проверку');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleExportGradebook = async () => {
+    setIsBusy(true);
+    try {
+      const entries =
+        batchItems.length > 0
+          ? batchItems.map((item, idx) =>
+              idx === activeBatchIndex
+                ? {
+                    submission: activeSubmission,
+                    preflightErrors: errorCount,
+                    preflightWarnings: warningCount,
+                    criteriaPassed: taskSummary ? taskSummary.passedCount : null,
+                    criteriaTotal: taskSummary ? taskSummary.totalCount : null,
+                  }
+                : {
+                    submission: item.submission,
+                    preflightErrors: item.preflightErrors,
+                    preflightWarnings: item.preflightWarnings,
+                    criteriaPassed: item.criteriaPassed,
+                    criteriaTotal: item.criteriaTotal,
+                  }
+            )
+          : [
+              {
+                submission: activeSubmission,
+                preflightErrors: errorCount,
+                preflightWarnings: warningCount,
+                criteriaPassed: taskSummary ? taskSummary.passedCount : null,
+                criteriaTotal: taskSummary ? taskSummary.totalCount : null,
+              },
+            ];
+      const target = await exportReviewGradebookCsvFile(entries);
+      if (target !== null) {
+        onNotice?.(`Ведомость сохранена: ${target}`);
+      }
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось выгрузить ведомость');
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper-panel">
@@ -86,6 +277,65 @@ export function TeacherReviewPanel({
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
+      </div>
+
+      {/* Стопка работ и ведомость */}
+      <div className="space-y-1.5 border-b border-ui-border-soft bg-paper-bg/40 px-3 py-2">
+        {batchItems.length > 1 && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1 text-[11px]">
+              <span className="font-semibold text-paper-ink tabular-nums">
+                Работа {activeBatchIndex + 1} из {batchItems.length}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isBusy || activeBatchIndex <= 0}
+                  onClick={() => void handleSwitchBatch(activeBatchIndex - 1)}
+                  title="Предыдущая работа"
+                  className="flex h-6 items-center gap-0.5 rounded-md border border-paper-border bg-paper-panel px-1.5 text-[10.5px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3 w-3" strokeWidth={1.75} />
+                  <span>Пред.</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy || activeBatchIndex >= batchItems.length - 1}
+                  onClick={() => void handleSwitchBatch(activeBatchIndex + 1)}
+                  title="Следующая работа"
+                  className="flex h-6 items-center gap-0.5 rounded-md border border-paper-border bg-paper-panel px-1.5 text-[10.5px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+                >
+                  <span>След.</span>
+                  <ChevronRight className="h-3 w-3" strokeWidth={1.75} />
+                </button>
+              </div>
+            </div>
+            <div className="truncate text-[10.5px] text-paper-muted">
+              {activeSubmission.studentName} · {activeSubmission.studentGroup} ·{' '}
+              {REVIEW_STATUS_LABELS[currentStatus]}
+            </div>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleOpenBatch()}
+            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          >
+            <FolderOpen className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span className="truncate">Стопка (.locus)</span>
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleExportGradebook()}
+            className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          >
+            <FileSpreadsheet className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span className="truncate">Ведомость (.csv)</span>
+          </button>
+        </div>
       </div>
 
       <div className="panel-scroll min-h-0 flex-1 space-y-3 p-3 text-[11.5px]">
@@ -138,6 +388,79 @@ export function TeacherReviewPanel({
             <span className="text-[10.5px] text-paper-muted tabular-nums">
               {submittedDate}
             </span>
+          </div>
+          {telemetry && (
+            <div className="mt-1.5 space-y-1 border-t border-ui-border-soft pt-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] text-paper-muted">Активное время</span>
+                <span className="font-medium text-paper-ink tabular-nums">
+                  {formatActiveDuration(telemetry.activeSeconds)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] text-paper-muted">Команд / действий</span>
+                <span className="font-medium text-paper-ink tabular-nums">
+                  {telemetry.commandCount}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] text-paper-muted">Сборка</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    telemetry.importedExternalVector
+                      ? 'bg-amber-500/15 text-amber-400'
+                      : 'bg-emerald-500/15 text-emerald-400'
+                  }`}
+                >
+                  {telemetry.importedExternalVector ? 'Импорт SVG/AI' : 'Собрано в Locus'}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Рентген макета */}
+        <div className="space-y-1.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-paper-muted">
+            Рентген макета
+          </div>
+          <div className="space-y-1 rounded-xl border border-ui-border-soft bg-paper-bg/50 p-2">
+            {xrayRows.map((row) => (
+              <div key={row.key} className="space-y-0.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={row.checked}
+                  onClick={() => toggleXrayOption(row.key)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left hover:bg-paper-hover/60"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-paper-ink">
+                      {row.label}
+                    </div>
+                    <div className="text-[10px] text-paper-muted">{row.hint}</div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+                      row.checked
+                        ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)]'
+                        : 'border-paper-border bg-ui-control'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3 w-3 rounded-full transition-transform ${
+                        row.checked
+                          ? 'translate-x-3.5 bg-[var(--tool-active-fg)]'
+                          : 'translate-x-0.5 bg-paper-muted'
+                      }`}
+                    />
+                  </span>
+                </button>
+                {row.emptyNote && (
+                  <p className="px-1 text-[10px] text-paper-muted">{row.emptyNote}</p>
+                )}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -232,6 +555,123 @@ export function TeacherReviewPanel({
                   </button>
                 </li>
               ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Вердикт и возврат студенту */}
+        <div className="space-y-1.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-paper-muted">
+            Вердикт проверки
+          </div>
+          <div className="ui-seg-track grid grid-cols-3 items-stretch gap-1 rounded-lg p-0.5">
+            {(
+              [
+                { id: 'pending', label: 'Проверка' },
+                { id: 'approved', label: 'Принято' },
+                { id: 'rework', label: 'Доработка' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setReviewStatus(opt.id)}
+                className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md px-1 text-[10.5px] font-medium transition-colors ${
+                  currentStatus === opt.id
+                    ? 'ui-seg-active'
+                    : 'text-paper-muted hover:text-paper-ink'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleSaveChecked()}
+            className="ui-cta flex h-8 w-full items-center justify-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium hover:opacity-95 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span>Сохранить с проверкой (.locus)</span>
+            {isReviewDirty && (
+              <span
+                title="Есть несохранённые заметки или статус"
+                className="h-1.5 w-1.5 rounded-full bg-amber-500"
+              />
+            )}
+          </button>
+        </div>
+
+        {/* Пин-заметки на холсте */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-paper-muted">
+              Заметки на холсте ({reviewNotes.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setPinMode(!pinMode)}
+              className={`flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] font-medium transition-colors ${
+                pinMode
+                  ? 'border-[var(--canvas-selection)] bg-[var(--canvas-selection)]/15 text-paper-ink'
+                  : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
+              }`}
+            >
+              <MapPin className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <span>{pinMode ? 'Отменить' : 'Булавка'}</span>
+            </button>
+          </div>
+          {pinMode && (
+            <p className="rounded-lg border border-[var(--canvas-selection)]/40 bg-[var(--canvas-selection)]/10 px-2 py-1 text-[10.5px] text-paper-ink">
+              Кликните в нужное место на холсте, чтобы поставить булавку.
+            </p>
+          )}
+          {reviewNotes.length === 0 ? (
+            <p className="text-[10.5px] text-paper-muted">
+              Пока нет заметок. Нажмите «Булавка» и кликните по макету.
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {reviewNotes.map((note, idx) => {
+                const isActive = note.id === activePinId;
+                return (
+                  <li
+                    key={note.id}
+                    onClick={() => setActivePinId(note.id)}
+                    className={`rounded-lg border p-1.5 transition-colors ${
+                      isActive
+                        ? 'border-[var(--canvas-selection)] bg-paper-bg'
+                        : 'border-ui-border-soft bg-paper-bg/50'
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-1">
+                      <span className="font-display text-[10.5px] font-semibold text-paper-ink">
+                        #{idx + 1} · ({note.x}, {note.y})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteReviewNote(note.id);
+                        }}
+                        title="Удалить заметку"
+                        className="flex h-5 w-5 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+                      >
+                        <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={note.text}
+                      autoFocus={isActive && note.text === ''}
+                      onChange={(e) => updateReviewNote(note.id, e.target.value)}
+                      placeholder="Комментарий студенту…"
+                      className="w-full resize-none rounded-md border border-paper-border bg-paper-panel px-2 py-1 text-[11px] text-paper-ink outline-none focus:border-[var(--canvas-selection)]"
+                    />
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
