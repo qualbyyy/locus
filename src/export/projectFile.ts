@@ -18,8 +18,12 @@ import {
 import { flattenLayers, mapLayerTree } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
 import type { Artboard, FontStyle, Layer, Scene } from '../core/types';
+import { useReviewStore } from '../education/reviewStore';
+import { useTaskStore } from '../education/taskStore';
+import type { SubmissionMetadata } from '../education/taskTypes';
 
 export const LOCUS_SCENE_ENTRY = 'scene.json';
+export const LOCUS_SUBMISSION_ENTRY = 'submission.json';
 export const LOCUS_ASSET_DIR = 'assets';
 export const LOCUS_FONT_DIR = 'fonts';
 export const LOCUS_FONT_MANIFEST = 'fonts/manifest.json';
@@ -316,12 +320,35 @@ export function isValidScene(value: unknown): value is Scene {
   return true;
 }
 
+export function isValidSubmissionMetadata(value: unknown): value is SubmissionMetadata {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  if (obj.version !== 1) return false;
+  if (typeof obj.studentName !== 'string' || !obj.studentName.trim()) return false;
+  if (typeof obj.studentGroup !== 'string') return false;
+  if (typeof obj.workTitle !== 'string' || !obj.workTitle.trim()) return false;
+  if (typeof obj.submittedAt !== 'string' || !obj.submittedAt.trim()) return false;
+  if (!obj.techStats || typeof obj.techStats !== 'object') return false;
+  const stats = obj.techStats as Record<string, unknown>;
+  return (
+    typeof stats.widthPx === 'number' &&
+    typeof stats.heightPx === 'number' &&
+    typeof stats.dpi === 'number'
+  );
+}
+
 /**
- * Сериализует проект в `.locus` (ZIP): `scene.json`, используемые ассеты и шрифты проекта.
+ * Сериализует проект в `.locus` (ZIP): `scene.json`, используемые ассеты, шрифты и опциональные метаданные сдачи.
  */
-export async function buildLocusArchive(scene: Scene): Promise<Uint8Array> {
+export async function buildLocusArchive(
+  scene: Scene,
+  submission?: SubmissionMetadata
+): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(scene)));
+  if (submission) {
+    zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(submission, null, 2));
+  }
 
   const usedIds = collectUsedAssetIds(scene);
   for (const entry of getAllAssets()) {
@@ -403,6 +430,7 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     mimeType: string;
     bytes: Uint8Array;
   }>;
+  submission: SubmissionMetadata | null;
 }> {
   const zip = await JSZip.loadAsync(bytes);
   const allEntries = Object.values(zip.files);
@@ -518,14 +546,31 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     }
   }
 
-  return { scene: migrateScene(scene), assets, fonts };
+  let submission: SubmissionMetadata | null = null;
+  const submissionEntry = zip.file(LOCUS_SUBMISSION_ENTRY);
+  if (submissionEntry) {
+    try {
+      const subText = new TextDecoder().decode(await readBoundedBytes(submissionEntry));
+      const parsedSub = JSON.parse(subText) as unknown;
+      if (isValidSubmissionMetadata(parsedSub)) {
+        submission = parsedSub;
+      }
+    } catch (err) {
+      if (err instanceof Error && /превышает|Небезопасный/i.test(err.message)) {
+        throw err;
+      }
+      // Игнорируем повреждённый submission.json и открываем саму сцену
+    }
+  }
+
+  return { scene: migrateScene(scene), assets, fonts, submission };
 }
 
 /**
  * Открывает `.locus` транзакционно: валидирует и подготавливает все ресурсы до изменения стора.
  */
 export async function openLocusFromBytes(bytes: Uint8Array): Promise<Scene> {
-  const { scene, assets, fonts } = await parseLocusArchive(bytes);
+  const { scene, assets, fonts, submission } = await parseLocusArchive(bytes);
 
   const available = new Set(assets.map((a) => a.id));
   const missing = flattenLayers(scene.layers).filter(
@@ -577,5 +622,11 @@ export async function openLocusFromBytes(bytes: Uint8Array): Promise<Scene> {
     editingGroupId: null,
     activeArtboardId: getSceneArtboards(loaded)[0].id,
   });
+  if (submission) {
+    useTaskStore.getState().closeTask();
+    useReviewStore.getState().openReview(submission);
+  } else {
+    useReviewStore.getState().closeReview();
+  }
   return loaded;
 }

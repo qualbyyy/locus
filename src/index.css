@@ -24,6 +24,33 @@
 
 :root {
   font-synthesis-style: none;
+  --bg-shell: #0e0e10;
+  --bg-chrome: #131316;
+  --bg-panel: #161619;
+  --bg-modal: #151518;
+  --bg-field: #1c1c20;
+  --bg-seg-track: #101013;
+  --bg-canvas: #09090b;
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --border-hover: rgba(255, 255, 255, 0.14);
+  --border-active: rgba(255, 255, 255, 0.28);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --text-primary: #f4f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #848490;
+  --seg-active-bg: linear-gradient(180deg, #2d2d33 0%, #25252a 100%);
+  --seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.45);
+  --card-active-bg: linear-gradient(180deg, #25252b 0%, #1e1e23 100%);
+  --card-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --cta-bg: linear-gradient(180deg, #ffffff 0%, #e4e4e7 100%);
+  --cta-bg-hover: linear-gradient(180deg, #ffffff 0%, #f4f4f6 100%);
+  --cta-text: #09090b;
+  --cta-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --tool-active-bg: #f4f4f6;
+  --tool-active-fg: #09090b;
+  --canvas-selection: #38bdf8;
+  --canvas-guide-bleed: #f43f5e;
+  --canvas-guide-safe: #38bdf8;
 }
 
 @font-face {
@@ -31,7 +58,7 @@
   src: url("/fonts/Inter-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -39,7 +66,7 @@
   src: url("/fonts/Inter-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -47,7 +74,7 @@
   src: url("/fonts/Inter-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -55,7 +82,7 @@
   src: url("/fonts/Inter-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -63,7 +90,7 @@
   src: url("/fonts/Manrope-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -71,7 +98,7 @@
   src: url("/fonts/Manrope-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -79,7 +106,7 @@
   src: url("/fonts/GolosText-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -87,7 +114,7 @@
   src: url("/fonts/GolosText-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -95,7 +122,7 @@
   src: url("/fonts/PlayfairDisplay-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -103,7 +130,7 @@
   src: url("/fonts/PlayfairDisplay-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -111,7 +138,7 @@
   src: url("/fonts/PlayfairDisplay-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -119,7 +146,7 @@
   src: url("/fonts/PlayfairDisplay-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -127,7 +154,7 @@
   src: url("/fonts/JetBrainsMono-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -135,7 +162,7 @@
   src: url("/fonts/JetBrainsMono-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -143,7 +170,7 @@
   src: url("/fonts/JetBrainsMono-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -151,7 +178,7 @@
   src: url("/fonts/JetBrainsMono-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -159,7 +186,7 @@
   src: url("/fonts/Lytkin-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -167,7 +194,7 @@
   src: url("/fonts/Lytkin-Medium.ttf") format("truetype");
   font-weight: 500;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -175,7 +202,7 @@
   src: url("/fonts/Lytkin-SemiBold.ttf") format("truetype");
   font-weight: 600;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -183,7 +210,7 @@
   src: url("/fonts/Lytkin-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -191,7 +218,7 @@
   src: url("/fonts/Unbounded-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @font-face {
@@ -199,7 +226,7 @@
   src: url("/fonts/Unbounded-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 @keyframes locus-rise {
@@ -350,7 +377,7 @@ html[data-motion="off"] *::after {
     background-color: var(--color-paper-bg);
     color: var(--color-paper-ink);
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     line-height: 1.4;
     overflow: hidden;
     touch-action: pan-x pan-y;
@@ -407,13 +434,38 @@ html[data-motion="off"] *::after {
     background: transparent;
   }
 
-  html[data-ui-scale="compact"],
-  html[data-ui-scale="compact"] body {
-    font-size: 12px;
+  .ui-cta {
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    box-shadow: var(--cta-shadow);
+  }
+  .ui-cta:hover:not(:disabled) {
+    background: var(--cta-bg-hover);
   }
 
-  html[data-ui-scale="large"],
-  html[data-ui-scale="large"] body {
-    font-size: 14px;
+  .ui-seg-track {
+    background-color: var(--bg-seg-track);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .ui-seg-active {
+    background: var(--seg-active-bg);
+    box-shadow: var(--seg-active-shadow);
+    color: var(--text-primary);
+  }
+
+  .ui-card-active {
+    background: var(--card-active-bg);
+    box-shadow: var(--card-active-shadow);
+    border-color: var(--border-active);
+  }
+
+  .ui-field {
+    background-color: var(--bg-field);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--border-subtle);
+  }
+  .ui-field:focus-within {
+    border-color: var(--border-active);
   }
 }

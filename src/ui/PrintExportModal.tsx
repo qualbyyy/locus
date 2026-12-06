@@ -227,7 +227,7 @@ export function PrintExportModal({
             type="button"
             disabled={isExporting}
             onClick={() => void handleConfirm()}
-            className="flex h-7 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="flex h-7 items-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90 disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>{isExporting ? 'Сборка PDF…' : 'Сохранить печатный PDF…'}</span>

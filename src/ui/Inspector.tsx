@@ -27,6 +27,7 @@ import type {
 import type { BooleanOp } from '../engine/booleans';
 import type { ImageTraceOptions } from '../engine/imageTrace';
 import { CollapsibleSection } from './InspectorControls';
+import { HintTooltip } from './HintTooltip';
 import { collectDocumentColors, InspectorAppearance } from './inspector/InspectorAppearance';
 import { InspectorArtboard } from './inspector/InspectorArtboard';
 import {
@@ -216,22 +217,75 @@ export function Inspector({
 
   const documentColors = collectDocumentColors(scene);
 
+  const contextMeta = (() => {
+    if (selectedLayers.length === 0) {
+      return {
+        title: artboards.length > 1 ? activeArtboard.name : 'Артборд',
+        hint: 'Размер, фон, печать и сетка листа',
+      };
+    }
+    if (selectedLayers.length > 1) {
+      return {
+        title: `Выделено: ${selectedLayers.length}`,
+        hint: 'Выравнивание, группировка и объединение',
+      };
+    }
+    switch (singleLayer?.type) {
+      case 'path':
+        return {
+          title: 'Фигура',
+          hint: 'Тяните точку в углу, чтобы скруглить',
+        };
+      case 'text':
+        return {
+          title: 'Текст',
+          hint: 'Двойной клик на холсте — редактировать',
+        };
+      case 'image':
+        return {
+          title: 'Картинка',
+          hint: 'Замена, масштаб и трассировка в вектор',
+        };
+      case 'frame':
+        return {
+          title: singleLayer.isComponent ? 'Компонент' : 'Фрейм',
+          hint: 'Контейнер с авто-выравниванием',
+        };
+      case 'instance':
+        return {
+          title: 'Копия компонента',
+          hint: 'Связана с главным компонентом',
+        };
+      case 'group':
+        return {
+          title: `Группа · ${singleLayer.children.length} сл.`,
+          hint: 'Двойной клик — войти внутрь группы',
+        };
+      default:
+        return {
+          title: 'Слой',
+          hint: '',
+        };
+    }
+  })();
+
   return (
     <section
       data-tour="inspector.root"
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper-panel"
     >
-      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-ui-border-soft px-3">
-        <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-        <span className="truncate text-[12px] font-semibold text-paper-ink">
-          {selectedLayers.length === 0
-            ? artboards.length > 1
-              ? activeArtboard.name
-              : 'Артборд'
-            : selectedLayers.length === 1
-              ? singleLayer?.name
-              : `Выделено: ${selectedLayers.length}`}
-        </span>
+      <div className="flex shrink-0 flex-col gap-0.5 border-b border-ui-border-soft px-3 py-2">
+        <div className="flex items-center gap-1.5">
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+          <span className="truncate text-[12px] font-semibold text-paper-ink">
+            {contextMeta.title}
+          </span>
+        </div>
+        {contextMeta.hint && (
+          <span className="truncate text-[10.5px] text-paper-muted">
+            {contextMeta.hint}
+          </span>
+        )}
       </div>
 
       <div className="panel-scroll min-h-0 flex-1 pr-2">
@@ -376,31 +430,45 @@ export function Inspector({
 
           {(singleLayer.type === 'path' || singleLayer.clipMaskId) && (
             <CollapsibleSection
-              title="Обтравочная маска"
+              title="Маска по форме"
               defaultOpen={
                 isLayerActiveMask(singleLayer) || Boolean(singleLayer.clipMaskId)
               }
             >
               {singleLayer.type === 'path' &&
                 (isLayerActiveMask(singleLayer) ? (
-                  <button
-                    type="button"
-                    onClick={() => onReleaseClipMask(singleLayer.id)}
-                    className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover"
+                  <HintTooltip
+                    title="Убрать маску по форме"
+                    description="Вернёт нижний слой без обрезки по контуру (снять обтравочную маску)"
+                    className="flex w-full"
                   >
-                    <Unlink className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-                    <span>Снять обтравочную маску</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onReleaseClipMask(singleLayer.id)}
+                      className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover"
+                    >
+                      <Unlink className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+                      <span>Убрать маску</span>
+                    </button>
+                  </HintTooltip>
                 ) : (
-                  <button
-                    type="button"
+                  <HintTooltip
+                    title="Сделать маской по форме"
+                    description="Обрезает нижний слой по контуру этой фигуры (обтравочная маска)"
                     disabled={singleIndex <= 0}
-                    onClick={() => onCreateClipMask([singleLayer.id])}
-                    className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+                    disabledReason="Поместите эту фигуру выше слоя, который хотите обрезать"
+                    className="flex w-full"
                   >
-                    <Crop className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-                    <span>Сделать маской слоя ниже</span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={singleIndex <= 0}
+                      onClick={() => onCreateClipMask([singleLayer.id])}
+                      className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
+                    >
+                      <Crop className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                      <span>Сделать маской слоя ниже</span>
+                    </button>
+                  </HintTooltip>
                 ))}
               {singleLayer.clipMaskId && (
                 <button

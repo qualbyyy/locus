@@ -28,12 +28,12 @@ export function ToggleRow({
           if (!disabled) onChange(!checked);
         }}
         className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 hover:disabled:opacity-50 ${
-          checked ? 'bg-paper-accent hover:bg-paper-accent/90' : 'bg-paper-muted/30 hover:bg-paper-muted/50'
+          checked ? 'bg-[var(--tool-active-bg)] hover:opacity-90' : 'bg-paper-muted/30 hover:bg-paper-muted/50'
         }`}
       >
         <span
-          className={`h-3.5 w-3.5 shrink-0 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
-            checked ? 'translate-x-[1.125rem]' : 'translate-x-0'
+          className={`h-3.5 w-3.5 shrink-0 rounded-full shadow-sm transition-transform duration-200 ease-out ${
+            checked ? 'translate-x-[1.125rem] bg-[var(--tool-active-fg)]' : 'translate-x-0 bg-white'
           }`}
         />
       </button>

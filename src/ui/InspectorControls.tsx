@@ -236,7 +236,7 @@ export function SegmentedButton({
       onClick={onClick}
       className={`h-7 flex-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
         active
-          ? 'bg-paper-accent text-white shadow-xs'
+          ? 'ui-seg-active'
           : 'bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
       }`}
     >

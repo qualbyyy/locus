@@ -33,7 +33,6 @@ import {
 import { getUndoLimit, useEditorStore } from '../src/core/store';
 import {
   applyThemeToDom,
-  computeAccentHover,
   THEME_PRESETS,
 } from '../src/core/themes';
 import { snapBoundsMove, snapPointToGrid } from '../src/engine/snapping';
@@ -53,28 +52,25 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
   it('applies 4 theme presets, custom accent hover and custom canvas background to DOM', () => {
     expect(THEME_PRESETS.map((t) => t.id)).toEqual([
       'obsidian',
-      'paper',
       'studio',
-      'graphite',
-      'midnight',
     ]);
 
-    expect(computeAccentHover('#da7756', false)).not.toBe('#da7756');
-    expect(computeAccentHover('#6384ff', true)).not.toBe('#6384ff');
+    expect(sanitizeSettings({ themeId: 'paper' }).themeId).toBe('studio');
+    expect(sanitizeSettings({ themeId: 'graphite' }).themeId).toBe('obsidian');
+    expect(sanitizeSettings({ themeId: 'midnight' }).themeId).toBe('obsidian');
 
     applyThemeToDom({
-      themeId: 'graphite',
-      accentColor: '#4f6ef7',
+      themeId: 'obsidian',
       customCanvasBg: '#101218',
       uiScale: 'compact',
     });
 
     const root = document.documentElement;
-    expect(root.dataset.theme).toBe('graphite');
+    expect(root.dataset.theme).toBe('obsidian');
     expect(root.dataset.uiScale).toBe('compact');
-    expect(root.style.getPropertyValue('--color-paper-bg')).toBe('#1c1d20');
+    expect(root.style.getPropertyValue('--color-paper-bg')).toBe('#131316');
     expect(root.style.getPropertyValue('--color-paper-canvas')).toBe('#101218');
-    expect(root.style.getPropertyValue('--color-paper-accent')).toBe('#4f6ef7');
+    expect(root.style.getPropertyValue('--canvas-selection')).toBe('#38bdf8');
   });
 
   it('sanitizes malformed settings, persists via localStorage, restores drafts and enforces dynamic undoLimit', async () => {
@@ -95,7 +91,7 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
     expect(sanitized.ai.openaiModel).toBe(DEFAULT_SETTINGS.ai.openaiModel);
 
     useSettingsStore.getState().updateSettings({
-      themeId: 'midnight',
+      themeId: 'studio',
       showGrid: true,
       gridSize: 24,
       undoLimit: 20,
@@ -120,7 +116,7 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
 
     useSettingsStore.setState({ settings: sanitizeSettings(DEFAULT_SETTINGS) });
     const reloaded = await useSettingsStore.getState().loadSettings();
-    expect(reloaded.themeId).toBe('midnight');
+    expect(reloaded.themeId).toBe('studio');
     expect(reloaded.showGrid).toBe(true);
     expect(reloaded.gridSize).toBe(24);
     expect(reloaded.nudgeStep).toBe(3);

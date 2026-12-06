@@ -1,19 +1,22 @@
 import JSZip from 'jszip';
-import { getActiveArtboard } from '../core/artboards';
+import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { normalizeHexColor } from '../core/colorCmyk';
-import { flattenLayers } from '../core/layerTree';
+import { flattenLayers, getLayerWorldMatrix } from '../core/layerTree';
+import { decomposeMatrix } from '../core/math';
 import { isGradientPaint } from '../core/paint';
 import { runPreflightCheck, type PreflightReport } from '../core/preflight';
 import type { Paint, Scene } from '../core/types';
 import { pxToMm } from '../core/units';
 import { buildLocusArchive, isValidScene } from '../export/projectFile';
-import { rasterizeSceneToBytes } from '../export/rasterize';
-import { sceneToAiBytes } from '../export/toAi';
 import type {
   CriterionEvalResult,
+  CriterionGuidance,
   LocusTask,
+  SubmissionMetadata,
   SubmissionStudentInfo,
+  SubmissionTechStats,
   TaskCriterion,
+  TaskCriterionActionTarget,
   TaskCriterionKind,
   TaskEvalSummary,
 } from './taskTypes';
@@ -22,16 +25,72 @@ export const LOCUS_TASK_ENTRY = 'task.json';
 const MAX_TASK_ZIP_ENTRIES = 100;
 const MAX_TASK_JSON_BYTES = 4 * 1024 * 1024;
 
-const VALID_CRITERION_KINDS = new Set<TaskCriterionKind>([
+export const ALL_CRITERION_KINDS: TaskCriterionKind[] = [
   'artboard_size_mm',
   'min_dpi',
   'bleed_required',
+  'safe_margin',
   'preflight_no_errors',
   'min_layers',
   'text_outlined',
+  'min_text_size',
   'swatches_limit',
   'custom_checklist',
-]);
+];
+
+const VALID_CRITERION_KINDS = new Set<TaskCriterionKind>(ALL_CRITERION_KINDS);
+
+const DEFAULT_CRITERION_HINTS: Record<TaskCriterionKind, string> = {
+  artboard_size_mm:
+    'Снимите выделение со всех слоёв и задайте ширину и высоту листа в миллиметрах в блоке «Артборд».',
+  min_dpi:
+    'В параметрах листа выберите нужное разрешение (например, 300 DPI для печати).',
+  bleed_required:
+    'Включите секцию «Полиграфия (CMYK)» в параметрах листа и укажите вылеты под обрез (обычно 2–3 мм).',
+  safe_margin:
+    'Задайте охранную зону в секции «Полиграфия (CMYK)» и сдвиньте важный текст внутрь от краёв обрезки.',
+  preflight_no_errors:
+    'Откройте «Проверку к печати», посмотрите список ошибок и исправьте контраст, DPI или выход за поля.',
+  min_layers:
+    'Добавьте недостающие элементы дизайна (фон, текст, графику) на холст и проверьте список слоёв.',
+  text_outlined:
+    'Выделите каждый текстовый слой и нажмите «Перевести текст в фигуры» в Инспекторе.',
+  min_text_size:
+    'Выделите мелкий текст и увеличьте размер шрифта в Инспекторе (для печати рекомендуется от 8 pt).',
+  swatches_limit:
+    'Сократите палитру макета: объедините близкие оттенки заливки и обводки в один цвет.',
+  custom_checklist:
+    'Проверьте макет визуально и отметьте этот пункт вручную, когда будете уверены в результате.',
+};
+
+const DEFAULT_CRITERION_TARGETS: Record<TaskCriterionKind, TaskCriterionActionTarget> = {
+  artboard_size_mm: 'doc_setup',
+  min_dpi: 'doc_setup',
+  bleed_required: 'doc_setup',
+  safe_margin: 'doc_setup',
+  preflight_no_errors: 'preflight',
+  min_layers: 'layers',
+  text_outlined: 'inspector',
+  min_text_size: 'inspector',
+  swatches_limit: 'inspector',
+  custom_checklist: 'layers',
+};
+
+const ACTION_TARGET_LABELS: Record<TaskCriterionActionTarget, string> = {
+  doc_setup: 'Открыть параметры листа',
+  preflight: 'Открыть проверку к печати',
+  inspector: 'Открыть инспектор',
+  layers: 'Открыть слои',
+};
+
+export function getCriterionGuidance(criterion: TaskCriterion): CriterionGuidance {
+  const actionTarget = criterion.actionTarget ?? DEFAULT_CRITERION_TARGETS[criterion.kind];
+  return {
+    hint: criterion.hint?.trim() || DEFAULT_CRITERION_HINTS[criterion.kind],
+    actionTarget,
+    actionLabel: ACTION_TARGET_LABELS[actionTarget],
+  };
+}
 
 function collectPaintHexes(paint: Paint | null | undefined, out: Set<string>): void {
   if (!paint) return;
@@ -109,6 +168,32 @@ export function evaluateCriterion(
       };
     }
 
+    case 'safe_margin': {
+      const minSafeMarginMm = params.minSafeMarginMm ?? 3;
+      const safeMarginMm = scene.print?.safeMarginMm ?? 0;
+      if (safeMarginMm < minSafeMarginMm) {
+        return {
+          criterion,
+          passed: false,
+          detail: `Охранная зона: ${safeMarginMm} мм (нужно от ${minSafeMarginMm} мм)`,
+        };
+      }
+      const report = preflight ?? runPreflightCheck(scene);
+      const safeIssues = report.issues.filter((i) => i.category === 'safe_margin');
+      if (safeIssues.length > 0) {
+        return {
+          criterion,
+          passed: false,
+          detail: `Слоёв ближе ${safeMarginMm} мм к краю: ${safeIssues.length}`,
+        };
+      }
+      return {
+        criterion,
+        passed: true,
+        detail: `Охранная зона ${safeMarginMm} мм соблюдена`,
+      };
+    }
+
     case 'preflight_no_errors': {
       const report = preflight ?? runPreflightCheck(scene);
       const errors = report.issues.filter((issue) => issue.severity === 'error');
@@ -149,6 +234,38 @@ export function evaluateCriterion(
       };
     }
 
+    case 'min_text_size': {
+      const minFontPt = params.minFontPt ?? 8;
+      const textLayers = flattenLayers(scene.layers).filter(
+        (layer) => layer.visible && layer.type === 'text'
+      );
+      if (textLayers.length === 0) {
+        return {
+          criterion,
+          passed: true,
+          detail: `Текстовых слоёв нет (минимум ${minFontPt} pt)`,
+        };
+      }
+      let minFoundPt = Infinity;
+      let tooSmallCount = 0;
+      for (const layer of textLayers) {
+        if (layer.type !== 'text') continue;
+        const worldDecomp = decomposeMatrix(getLayerWorldMatrix(scene.layers, layer.id));
+        const effectivePx = layer.fontSize * Math.max(0.05, Math.abs(worldDecomp.scaleY));
+        const pt = (effectivePx * 72) / scene.dpi;
+        if (pt < minFoundPt) minFoundPt = pt;
+        if (pt < minFontPt - 0.05) tooSmallCount += 1;
+      }
+      const passed = tooSmallCount === 0;
+      return {
+        criterion,
+        passed,
+        detail: passed
+          ? `Минимальный кегль: ${minFoundPt.toFixed(1)} pt (нужно от ${minFontPt} pt)`
+          : `Мелкий текст (${tooSmallCount}): минимум ${minFoundPt.toFixed(1)} pt (нужно от ${minFontPt} pt)`,
+      };
+    }
+
     case 'swatches_limit': {
       const maxColors = params.maxColors ?? 3;
       const colorCount = countDistinctSceneColors(scene);
@@ -178,7 +295,7 @@ export function evaluateTask(
   preflightOverride?: PreflightReport
 ): TaskEvalSummary {
   const needsPreflight = task.criteria.some(
-    (c) => c.kind === 'preflight_no_errors'
+    (c) => c.kind === 'preflight_no_errors' || c.kind === 'safe_margin'
   );
   const preflight = needsPreflight
     ? (preflightOverride ?? runPreflightCheck(scene))
@@ -389,55 +506,67 @@ export function buildSubmissionReportHtml(
 </html>`;
 }
 
-export async function buildTaskSubmissionZip(
+export function collectSubmissionTechStats(scene: Scene): SubmissionTechStats {
+  const activeAb = getActiveArtboard(scene);
+  const artboards = getSceneArtboards(scene);
+  const flat = flattenLayers(scene.layers);
+  const textLayers = flat.filter((l) => l.type === 'text');
+  const imageLayers = flat.filter((l) => l.type === 'image');
+  const fonts = Array.from(
+    new Set(
+      textLayers
+        .map((l) => (l.type === 'text' ? l.fontFamily.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  return {
+    widthPx: activeAb.width,
+    heightPx: activeAb.height,
+    widthMm: Number(pxToMm(activeAb.width, scene.dpi).toFixed(1)),
+    heightMm: Number(pxToMm(activeAb.height, scene.dpi).toFixed(1)),
+    dpi: scene.dpi,
+    colorMode: scene.print?.colorMode ?? 'rgb',
+    bleedMm: scene.print?.bleedMm ?? 0,
+    safeMarginMm: scene.print?.safeMarginMm ?? 0,
+    layerCount: flat.length,
+    textLayerCount: textLayers.length,
+    imageLayerCount: imageLayers.length,
+    fonts,
+    artboardCount: artboards.length,
+  };
+}
+
+export async function buildTaskSubmissionLocus(
   task: LocusTask,
   scene: Scene,
   student: SubmissionStudentInfo,
   manualCheckedIds: ReadonlySet<string> = new Set()
 ): Promise<Uint8Array> {
-  const zip = new JSZip();
-  const projectBytes = await buildLocusArchive(scene);
-  zip.file('project.locus', projectBytes);
-
-  const preflight = runPreflightCheck(scene);
-  const summary = evaluateTask(task, scene, manualCheckedIds, preflight);
-  const generatedAt = new Date().toLocaleString('ru-RU');
-
-  try {
-    const bleedMm = scene.print?.bleedMm ?? 0;
-    const pdfBytes = await sceneToAiBytes(scene, {
-      colorSpace: scene.print?.colorMode ?? 'rgb',
-      includeBleed: bleedMm > 0,
-      cropMarks: bleedMm > 0,
-    });
-    zip.file('print.pdf', pdfBytes);
-  } catch {
-    // Если шрифт или PDF-движок недоступны в окружении, архив всё равно содержит проект и отчёт
-  }
-
-  try {
-    const preview = await rasterizeSceneToBytes(scene, {
-      format: 'png',
-      scale: 1,
-      quality: 0.92,
-      transparent: false,
-      backgroundColor: scene.background || '#ffffff',
-      scope: 'artboard',
-    });
-    zip.file('preview.png', preview.bytes);
-  } catch {
-    // В headless/Node без Canvas 2D предпросмотр может отсутствовать
-  }
-
-  const reportHtml = buildSubmissionReportHtml(
+  const submission: SubmissionMetadata = {
+    version: 1,
+    studentName: student.name.trim(),
+    studentGroup: student.group.trim() || 'Без группы',
+    workTitle: task.title,
+    submittedAt: new Date().toISOString(),
     task,
-    scene,
-    student,
-    summary,
-    preflight,
-    generatedAt
-  );
-  zip.file('report.html', reportHtml);
+    manualCheckedIds: Array.from(manualCheckedIds),
+    techStats: collectSubmissionTechStats(scene),
+  };
+  return buildLocusArchive(scene, submission);
+}
 
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+export async function buildStandaloneSubmissionLocus(
+  scene: Scene,
+  student: SubmissionStudentInfo,
+  workTitle?: string
+): Promise<Uint8Array> {
+  const submission: SubmissionMetadata = {
+    version: 1,
+    studentName: student.name.trim(),
+    studentGroup: student.group.trim() || 'Без группы',
+    workTitle: workTitle?.trim() || scene.name || 'Работа',
+    submittedAt: new Date().toISOString(),
+    techStats: collectSubmissionTechStats(scene),
+  };
+  return buildLocusArchive(scene, submission);
 }

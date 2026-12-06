@@ -11,16 +11,17 @@ import { clamp } from './math';
 import { setUndoLimit } from './store';
 import {
   applyThemeToDom,
-  getThemePreset,
   isValidHexColor,
-  THEME_PRESETS,
+  normalizeThemeId,
+  normalizeUiScale,
+  UI_SCALE_DEFAULT,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  UI_SCALE_STEP,
+  uiScaleToTier,
   type ThemeId,
+  type UiScale,
 } from './themes';
-import {
-  FONT_PRESET_IDS,
-  useCustomFontStore,
-  type FontPresetId,
-} from './typography';
 import type { AIConfig, AIProviderType, Scene } from './types';
 import {
   DEFAULT_TUTORIAL_PROGRESS,
@@ -31,29 +32,28 @@ import {
 export const SETTINGS_FILE_PATH = 'settings.json';
 export const AUTOSAVE_DRAFT_PATH = 'autosave-draft.json';
 
-export type UiScale = 'compact' | 'normal' | 'large';
-export type WorkspaceLayout = 'dock' | 'island' | 'free';
-export type PanelArrangement = 'standard' | 'swapped' | 'right-stack' | 'left-stack';
-export type ToolbarPosition = 'left' | 'right' | 'bottom' | 'floating';
+export {
+  normalizeUiScale,
+  UI_SCALE_DEFAULT,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  UI_SCALE_STEP,
+  uiScaleToTier,
+  type UiScale,
+};
+export type PanelArrangement = 'standard' | 'swapped';
+export type ToolbarPosition = 'left' | 'right' | 'floating';
 export type ToolbarOrientation = 'vertical' | 'horizontal';
 
 export interface AppSettings {
   version: 1;
   themeId: ThemeId;
-  accentColor: string;
   customCanvasBg: string | null;
-  fontPreset: FontPresetId;
-  customFontFamily: string;
   uiScale: UiScale;
-  workspaceLayout: WorkspaceLayout;
   panelArrangement: PanelArrangement;
   toolbarPosition: ToolbarPosition;
   toolbarFloatingPos: { x: number; y: number };
   toolbarFloatingOrientation: ToolbarOrientation;
-  layersFloatingPos: { x: number; y: number };
-  layersFloatingHeight: number | null;
-  inspectorFloatingPos: { x: number; y: number };
-  inspectorFloatingHeight: number | null;
   layersWidth: number | null;
   inspectorWidth: number | null;
   animationsEnabled: boolean;
@@ -76,6 +76,7 @@ export interface AppSettings {
   wheelZoomSpeed: number;
   showPerfStats: boolean;
   hideAi: boolean;
+  aiLockHash: string | null;
   customShortcuts: Record<string, string>;
   tutorial: TutorialProgress;
   ai: AIConfig;
@@ -97,20 +98,12 @@ export const DEFAULT_AI_CONFIG: AIConfig = {
 export const DEFAULT_SETTINGS: AppSettings = {
   version: 1,
   themeId: 'obsidian',
-  accentColor: '#0070e7',
   customCanvasBg: null,
-  fontPreset: 'lytkin',
-  customFontFamily: '',
-  uiScale: 'normal',
-  workspaceLayout: 'dock',
+  uiScale: UI_SCALE_DEFAULT,
   panelArrangement: 'standard',
   toolbarPosition: 'left',
-  toolbarFloatingPos: { x: 16, y: 64 },
+  toolbarFloatingPos: { x: 16, y: 76 },
   toolbarFloatingOrientation: 'vertical',
-  layersFloatingPos: { x: 68, y: 60 },
-  layersFloatingHeight: null,
-  inspectorFloatingPos: { x: -1, y: 60 },
-  inspectorFloatingHeight: null,
   layersWidth: null,
   inspectorWidth: null,
   animationsEnabled: true,
@@ -133,12 +126,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wheelZoomSpeed: 1,
   showPerfStats: false,
   hideAi: false,
+  aiLockHash: null,
   customShortcuts: {},
   tutorial: { ...DEFAULT_TUTORIAL_PROGRESS },
   ai: { ...DEFAULT_AI_CONFIG },
 };
-
-const VALID_THEME_IDS = new Set<ThemeId>(THEME_PRESETS.map((t) => t.id));
 
 function readFinite(value: unknown, fallback: number, min: number, max: number): number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -159,67 +151,28 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
 
   const themeId: ThemeId =
-    typeof src.themeId === 'string' && VALID_THEME_IDS.has(src.themeId as ThemeId)
-      ? (src.themeId as ThemeId)
+    typeof src.themeId === 'string'
+      ? normalizeThemeId(src.themeId)
       : DEFAULT_SETTINGS.themeId;
-
-  const preset = getThemePreset(themeId);
-  const accentColor =
-    typeof src.accentColor === 'string' && isValidHexColor(src.accentColor)
-      ? src.accentColor
-      : preset.defaultAccent;
 
   const customCanvasBg =
     typeof src.customCanvasBg === 'string' && isValidHexColor(src.customCanvasBg)
       ? src.customCanvasBg
       : null;
 
-  const fontPreset: FontPresetId =
-    typeof src.fontPreset === 'string' &&
-    FONT_PRESET_IDS.includes(src.fontPreset as FontPresetId)
-      ? (src.fontPreset as FontPresetId)
-      : DEFAULT_SETTINGS.fontPreset;
-
-  const customFontFamily =
-    typeof src.customFontFamily === 'string'
-      ? src.customFontFamily.trim().slice(0, 80)
-      : DEFAULT_SETTINGS.customFontFamily;
-
-  const uiScale: UiScale =
-    src.uiScale === 'compact'
-      ? 'compact'
-      : src.uiScale === 'large'
-        ? 'large'
-        : 'normal';
-  const workspaceLayout: WorkspaceLayout =
-    src.workspaceLayout === 'island'
-      ? 'island'
-      : src.workspaceLayout === 'free'
-        ? 'free'
-        : 'dock';
-  const validArrangements: PanelArrangement[] = [
-    'standard',
-    'swapped',
-    'right-stack',
-    'left-stack',
-  ];
+  const uiScale: UiScale = normalizeUiScale(src.uiScale);
   const panelArrangement: PanelArrangement =
-    typeof src.panelArrangement === 'string' &&
-    validArrangements.includes(src.panelArrangement as PanelArrangement)
-      ? (src.panelArrangement as PanelArrangement)
+    src.panelArrangement === 'swapped' || src.panelArrangement === 'right-stack'
+      ? 'swapped'
       : 'standard';
-  const validToolbarPositions: ToolbarPosition[] = [
-    'left',
-    'right',
-    'bottom',
-    'floating',
-  ];
   const toolbarPosition: ToolbarPosition =
-    typeof src.toolbarPosition === 'string' &&
-    validToolbarPositions.includes(src.toolbarPosition as ToolbarPosition)
-      ? (src.toolbarPosition as ToolbarPosition)
-      : 'left';
-
+    src.toolbarPosition === 'left' ||
+    src.toolbarPosition === 'right' ||
+    src.toolbarPosition === 'floating'
+      ? src.toolbarPosition
+      : src.toolbarSide === 'right'
+        ? 'right'
+        : 'left';
   const rawFloatingPos =
     src.toolbarFloatingPos && typeof src.toolbarFloatingPos === 'object'
       ? (src.toolbarFloatingPos as Record<string, unknown>)
@@ -234,38 +187,9 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   };
   const toolbarFloatingOrientation: ToolbarOrientation =
     src.toolbarFloatingOrientation === 'horizontal' ? 'horizontal' : 'vertical';
-  const rawLayersFloatPos =
-    src.layersFloatingPos && typeof src.layersFloatingPos === 'object'
-      ? (src.layersFloatingPos as Record<string, unknown>)
-      : {};
-  const layersFloatingPos = {
-    x: Math.round(
-      readFinite(rawLayersFloatPos.x, DEFAULT_SETTINGS.layersFloatingPos.x, -1, 4000)
-    ),
-    y: Math.round(
-      readFinite(rawLayersFloatPos.y, DEFAULT_SETTINGS.layersFloatingPos.y, 0, 4000)
-    ),
-  };
-  const layersFloatingHeight =
-    typeof src.layersFloatingHeight === 'number' && Number.isFinite(src.layersFloatingHeight)
-      ? Math.round(clamp(src.layersFloatingHeight, 220, 1400))
-      : null;
-  const rawInspectorFloatPos =
-    src.inspectorFloatingPos && typeof src.inspectorFloatingPos === 'object'
-      ? (src.inspectorFloatingPos as Record<string, unknown>)
-      : {};
-  const inspectorFloatingPos = {
-    x: Math.round(
-      readFinite(rawInspectorFloatPos.x, DEFAULT_SETTINGS.inspectorFloatingPos.x, -1, 4000)
-    ),
-    y: Math.round(
-      readFinite(rawInspectorFloatPos.y, DEFAULT_SETTINGS.inspectorFloatingPos.y, 0, 4000)
-    ),
-  };
-  const inspectorFloatingHeight =
-    typeof src.inspectorFloatingHeight === 'number' &&
-    Number.isFinite(src.inspectorFloatingHeight)
-      ? Math.round(clamp(src.inspectorFloatingHeight, 240, 1400))
+  const aiLockHash =
+    typeof src.aiLockHash === 'string' && /^[0-9a-f]{64}$/.test(src.aiLockHash)
+      ? src.aiLockHash
       : null;
   const layersWidth =
     typeof src.layersWidth === 'number' && Number.isFinite(src.layersWidth)
@@ -308,20 +232,12 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   return {
     version: 1,
     themeId,
-    accentColor,
     customCanvasBg,
-    fontPreset,
-    customFontFamily,
     uiScale,
-    workspaceLayout,
     panelArrangement,
     toolbarPosition,
     toolbarFloatingPos,
     toolbarFloatingOrientation,
-    layersFloatingPos,
-    layersFloatingHeight,
-    inspectorFloatingPos,
-    inspectorFloatingHeight,
     layersWidth,
     inspectorWidth,
     animationsEnabled: readBool(
@@ -367,7 +283,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
       )
     ),
     showPerfStats: readBool(src.showPerfStats, DEFAULT_SETTINGS.showPerfStats),
-    hideAi: readBool(src.hideAi, DEFAULT_SETTINGS.hideAi),
+    hideAi: aiLockHash ? true : readBool(src.hideAi, DEFAULT_SETTINGS.hideAi),
+    aiLockHash,
     customShortcuts,
     tutorial,
     ai: {
@@ -403,11 +320,8 @@ export function sanitizeSettings(raw: unknown): AppSettings {
 function applyRuntimeSideEffects(settings: AppSettings): void {
   applyThemeToDom({
     themeId: settings.themeId,
-    accentColor: settings.accentColor,
     customCanvasBg: settings.customCanvasBg,
     uiScale: settings.uiScale,
-    fontPreset: settings.fontPreset,
-    customFontFamily: settings.customFontFamily,
   });
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.motion = settings.animationsEnabled
@@ -481,10 +395,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       dirtyKeysBeforeLoad.clear();
       set({ settings: next, loaded: true, tutorialTouchedBeforeLoad: false });
       applyRuntimeSideEffects(next);
-      void useCustomFontStore
-        .getState()
-        .load()
-        .then(() => applyRuntimeSideEffects(useSettingsStore.getState().settings));
       void useCanvasBackdropStore.getState().load();
       return next;
     })();
@@ -534,10 +444,14 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   },
 
   resetSettings: () => {
-    const preservedTutorial = get().settings.tutorial;
+    const current = get().settings;
+    const preservedTutorial = current.tutorial;
+    const preservedAiLockHash = current.aiLockHash;
     const next = sanitizeSettings({
       ...DEFAULT_SETTINGS,
       tutorial: preservedTutorial,
+      aiLockHash: preservedAiLockHash,
+      hideAi: preservedAiLockHash ? true : DEFAULT_SETTINGS.hideAi,
     });
     set({ settings: next, loaded: true, tutorialTouchedBeforeLoad: true });
     applyRuntimeSideEffects(next);

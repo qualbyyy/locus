@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import type { TextCaseMode, TextSplitMode } from '../core/commands';
 import type { ExportKind } from '../core/documentFile';
+import { LocusMark } from './LocusMark';
 import type { WarpStyle } from '../core/types';
 import type { BooleanOp } from '../engine/booleans';
 import type { EffectTarget } from './inspector/InspectorEffects';
@@ -28,7 +29,6 @@ export interface MenuBarState {
   snapToGuides: boolean;
   hasGuides: boolean;
   outlineMode: boolean;
-  workspaceLayout?: 'dock' | 'island' | 'free';
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -102,7 +102,6 @@ export interface MenuBarActions {
   onToggleSnapToGuides: () => void;
   onClearGuides: () => void;
   onToggleOutline: () => void;
-  onToggleWorkspaceLayout?: () => void;
   onToggleToolbar: () => void;
   onToggleLayers: () => void;
   onToggleInspector: () => void;
@@ -111,6 +110,7 @@ export interface MenuBarActions {
   onOpenTaskBuilder?: () => void;
   onOpenLibraryManager?: () => void;
   onToggleTaskPanel?: () => void;
+  onOpenSubmitWork?: () => void;
 }
 
 type MenuItem =
@@ -262,6 +262,9 @@ export function MenuBar({
           { label: 'Открыть (.locus, .svg, .ai, .fig)…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
           { type: 'sep' },
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
+          ...(actions.onOpenSubmitWork
+            ? [{ label: 'Сдать преподавателю…', onClick: actions.onOpenSubmitWork }]
+            : []),
           { label: 'Импорт изображения…', onClick: actions.onImportImage },
           { label: 'Импорт SVG (вектор)…', onClick: actions.onImportSvg },
           { type: 'sep' },
@@ -504,21 +507,6 @@ export function MenuBar({
           { label: 'Показать сетку', checked: state.showGrid, onClick: actions.onToggleGrid },
           { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },
           { label: 'Режим каркаса (Outline)', shortcut: 'Ctrl+Y', checked: state.outlineMode, onClick: actions.onToggleOutline },
-          ...(actions.onToggleWorkspaceLayout
-            ? [
-                { type: 'sep' as const },
-                {
-                  label: `Режим панелей: ${
-                    state.workspaceLayout === 'island'
-                      ? 'Island'
-                      : state.workspaceLayout === 'free'
-                        ? 'Свободный'
-                        : 'Dock'
-                  }`,
-                  onClick: actions.onToggleWorkspaceLayout,
-                },
-              ]
-            : []),
         ],
       },
       {
@@ -575,7 +563,7 @@ export function MenuBar({
               : 'text-paper-ink hover:bg-ui-control'
           }`}
         >
-          <img src="/icon.svg" alt="Locus" className="h-4.5 w-4.5 rounded-lg" />
+          <LocusMark variant="flat" size={17} className="text-[var(--text-primary)]" />
           <span className="hidden font-brand font-bold tracking-tight sm:inline">Locus</span>
           <ChevronRight
             className={`h-3 w-3 text-paper-muted transition-transform ${compactOpen ? 'rotate-90' : ''}`}

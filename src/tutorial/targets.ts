@@ -66,13 +66,13 @@ export const TUTORIAL_TARGETS: Record<
   'tool.select': { selector: '[data-tour="tool.select"]', panel: 'toolbar' },
   'tool.node': { selector: '[data-tour="tool.node"]', panel: 'toolbar' },
   'tool.pen': { selector: '[data-tour="tool.pen"]', panel: 'toolbar' },
-  'tool.pencil': { selector: '[data-tour="tool.pencil"]', panel: 'toolbar' },
+  'tool.pencil': { selector: '[data-tour="toolbar.more"]', panel: 'toolbar' },
   'tool.blob': { selector: '[data-tour="tool.blob"]', panel: 'toolbar' },
   'tool.shapeBuilder': {
-    selector: '[data-tour="tool.shapeBuilder"]',
+    selector: '[data-tour="toolbar.more"]',
     panel: 'toolbar',
   },
-  'tool.knife': { selector: '[data-tour="tool.knife"]', panel: 'toolbar' },
+  'tool.knife': { selector: '[data-tour="toolbar.more"]', panel: 'toolbar' },
   'tool.text': { selector: '[data-tour="tool.text"]', panel: 'toolbar' },
   'tool.eyedropper': {
     selector: '[data-tour="tool.eyedropper"]',

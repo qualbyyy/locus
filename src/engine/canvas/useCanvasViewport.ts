@@ -226,11 +226,13 @@ export function useCanvasViewport({
       lastW = w;
       lastH = h;
 
+      const prevCenter = rig.scope.view.center.clone();
       rig.scope.view.viewSize = new rig.scope.Size(w, h);
       if (!hasFitted) {
         hasFitted = true;
         fitArtboard();
       } else {
+        rig.scope.view.center = prevCenter;
         redrawOverlayFromRefs(rig);
         rig.scope.view.update();
         setViewTick((t) => t + 1);

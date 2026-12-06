@@ -8,6 +8,7 @@ export interface AppContactLink {
 export interface AppInfo {
   name: string;
   version: string;
+  codename: string;
   build: string;
   license: string;
   creator: string;
@@ -27,6 +28,7 @@ const repositoryUrl = 'https://github.com/qualbyy/locus';
 export const APP_INFO: AppInfo = {
   name: 'Locus',
   version: packageMetadata.version || unavailable,
+  codename: 'Baikal',
   build: 'Tauri / React',
   license: packageMetadata.license || unavailable,
   creator: 'qualbyy',
@@ -62,7 +64,7 @@ export function getRuntimeDiagnostics(): RuntimeDiagnostics {
 
 export function formatDiagnostics(runtime: RuntimeDiagnostics): string {
   return [
-    `Locus ${runtime.appVersion}`,
+    `Locus ${runtime.appVersion} ${APP_INFO.codename}`,
     `Платформа: ${runtime.platform}`,
     `Режим: ${runtime.mode}`,
     `User agent: ${runtime.userAgent}`,

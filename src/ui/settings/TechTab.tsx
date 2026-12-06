@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Lock, RotateCcw, Unlock } from 'lucide-react';
+import {
+  AI_LOCK_MIN_LENGTH,
+  hashAiLockPassword,
+  verifyAiLockPassword,
+} from '../../core/aiLock';
 import { useRuntimePolicyStore } from '../../core/runtimePolicy';
 import {
   type AppSettings,
@@ -27,7 +32,13 @@ export function TechTab({
   const lastAutosaveAt = useSettingsStore((s) => s.lastAutosaveAt);
   const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
   const forcedNoAi = runtimePolicy.classroomMode || !runtimePolicy.aiEnabled;
+  const isAiLocked = Boolean(settings.aiLockHash);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [lockFormOpen, setLockFormOpen] = useState(false);
+  const [lockPassword, setLockPassword] = useState('');
+  const [lockConfirm, setLockConfirm] = useState('');
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [lockError, setLockError] = useState<string | null>(null);
   const [draftState, setDraftState] = useState<{
     savedAt: number;
     scene: Scene;
@@ -108,12 +119,159 @@ export function TechTab({
             hint={
               forcedNoAi
                 ? 'Учебный режим активирован политикой класса (classroom.json / --classroom)'
-                : 'Убирает кнопку ИИ, командную строку и вкладку настроек ИИ — удобно на занятиях'
+                : isAiLocked
+                  ? 'ИИ заблокирован паролем — введите пароль ниже для разблокировки'
+                  : 'Убирает кнопку ИИ, командную строку и вкладку настроек ИИ — удобно на занятиях'
             }
-            checked={forcedNoAi ? true : settings.hideAi}
-            disabled={forcedNoAi}
+            checked={forcedNoAi || isAiLocked ? true : settings.hideAi}
+            disabled={forcedNoAi || isAiLocked}
             onChange={(hideAi) => updateSettings({ hideAi })}
           />
+
+          {!forcedNoAi && (
+            <div
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.stopPropagation();
+              }}
+              className="rounded-lg border border-paper-border bg-paper-bg/50 px-3 py-2"
+            >
+              {isAiLocked ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setLockError(null);
+                    void verifyAiLockPassword(unlockPassword, settings.aiLockHash).then(
+                      (ok) => {
+                        if (ok) {
+                          updateSettings({ aiLockHash: null, hideAi: false });
+                          setUnlockPassword('');
+                          setLockError(null);
+                        } else {
+                          setLockError('Неверный пароль');
+                        }
+                      }
+                    );
+                  }}
+                  className="flex flex-col gap-2"
+                >
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-paper-ink">
+                    <Lock className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                    <span>ИИ защищён паролем</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={unlockPassword}
+                      onChange={(e) => {
+                        setUnlockPassword(e.target.value);
+                        setLockError(null);
+                      }}
+                      placeholder="Пароль для разблокировки ИИ"
+                      className="ui-field h-7 flex-1 rounded-md px-2 text-[12px] text-paper-ink outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-paper-border bg-ui-control px-2.5 text-[11.5px] font-medium text-paper-ink hover:bg-paper-hover"
+                    >
+                      <Unlock className="h-3 w-3" strokeWidth={1.75} />
+                      Разблокировать
+                    </button>
+                  </div>
+                  {lockError && (
+                    <div className="text-[11px] text-paper-danger">{lockError}</div>
+                  )}
+                </form>
+              ) : lockFormOpen ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (lockPassword.length < AI_LOCK_MIN_LENGTH) {
+                      setLockError(`Минимум ${AI_LOCK_MIN_LENGTH} символа`);
+                      return;
+                    }
+                    if (lockPassword !== lockConfirm) {
+                      setLockError('Пароли не совпадают');
+                      return;
+                    }
+                    void hashAiLockPassword(lockPassword).then((hash) => {
+                      updateSettings({ aiLockHash: hash, hideAi: true });
+                      setLockPassword('');
+                      setLockConfirm('');
+                      setLockError(null);
+                      setLockFormOpen(false);
+                    });
+                  }}
+                  className="flex flex-col gap-2"
+                >
+                  <div className="text-[11.5px] font-medium text-paper-ink">
+                    Установить пароль на включение ИИ
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="password"
+                      value={lockPassword}
+                      onChange={(e) => {
+                        setLockPassword(e.target.value);
+                        setLockError(null);
+                      }}
+                      placeholder="Новый пароль (от 4 символов)"
+                      className="ui-field h-7 rounded-md px-2 text-[12px] text-paper-ink outline-none"
+                    />
+                    <input
+                      type="password"
+                      value={lockConfirm}
+                      onChange={(e) => {
+                        setLockConfirm(e.target.value);
+                        setLockError(null);
+                      }}
+                      placeholder="Повторите пароль"
+                      className="ui-field h-7 rounded-md px-2 text-[12px] text-paper-ink outline-none"
+                    />
+                  </div>
+                  {lockError && (
+                    <div className="text-[11px] text-paper-danger">{lockError}</div>
+                  )}
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLockFormOpen(false);
+                        setLockPassword('');
+                        setLockConfirm('');
+                        setLockError(null);
+                      }}
+                      className="h-7 rounded-md border border-paper-border px-2.5 text-[11px] text-paper-muted hover:text-paper-ink"
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="submit"
+                      className="ui-cta h-7 rounded-md px-3 text-[11px] font-medium"
+                    >
+                      Заблокировать
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-paper-muted">
+                    Защита для учебного класса: без пароля тумблер ИИ нельзя включить обратно
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockError(null);
+                      setLockFormOpen(true);
+                    }}
+                    className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-paper-border bg-ui-control px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+                  >
+                    <Lock className="h-3 w-3" strokeWidth={1.75} />
+                    Заблокировать паролем
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <ToggleRow
             label="Счётчик слоёв и узлов внизу холста"

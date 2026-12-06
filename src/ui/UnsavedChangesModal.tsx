@@ -84,7 +84,7 @@ export function UnsavedChangesModal({
             type="button"
             disabled={isSaving}
             onClick={onSave}
-            className="rounded-lg bg-paper-accent px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover disabled:opacity-60"
+            className="rounded-lg ui-cta px-3 py-1.5 text-[12px] font-medium  transition-colors hover:opacity-90 disabled:opacity-60"
           >
             {isSaving ? 'Сохранение…' : 'Сохранить'}
           </button>

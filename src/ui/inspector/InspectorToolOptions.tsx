@@ -89,7 +89,7 @@ export function InspectorToolOptions({
                   onClick={() => onChangeSmartShapeOptions({ preset: preset.id })}
                   className={`h-6 rounded-lg border px-1.5 text-[11px] font-medium transition-colors ${
                     active
-                      ? 'border-paper-accent bg-paper-accent text-white'
+                      ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                       : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
                   }`}
                 >

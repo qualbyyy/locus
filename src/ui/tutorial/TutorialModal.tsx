@@ -137,7 +137,7 @@ function LessonView({
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-medium ${
                   done
-                    ? 'border-paper-accent bg-paper-accent text-white'
+                    ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                     : 'border-paper-border text-paper-muted'
                 }`}
               >
@@ -193,7 +193,7 @@ function LessonView({
           <button
             type="button"
             onClick={onComplete}
-            className="h-7 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90"
           >
             Отметить пройденным
           </button>
@@ -266,7 +266,7 @@ export function TutorialModal() {
   const settings = useSettingsStore((state) => state.settings);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
   const runtimePolicy = useRuntimePolicyStore((state) => state.policy);
-  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi);
+  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi, settings.aiLockHash);
   const chapters = useMemo(
     () => (aiDisabled ? TUTORIAL_CHAPTERS.filter((c) => c.id !== 'ai') : TUTORIAL_CHAPTERS),
     [aiDisabled]

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene, SelectedNodeRef, ToolType } from '../../core/types';
+import { useReviewStore } from '../../education/reviewStore';
 import { findTopLayerAtPoint } from '../hitTest';
 import { syncSceneToPaper } from '../sync';
 import { createBlobTool } from '../tools/blobTool';
@@ -197,10 +199,15 @@ export function useCanvasPointerRouter({
         commitTextEditing();
         return;
       }
+      const worldPt = toWorldPoint(event);
+      if (useReviewStore.getState().isReviewReadOnly) {
+        const hit = findTopLayerAtPoint(buildToolContext(rig), worldPt);
+        useEditorStore.getState().setSelectedIds(hit ? [hit.id] : []);
+        return;
+      }
       const controller = controllersRef.current?.[activeToolRef.current];
       if (!controller) return;
 
-      const worldPt = toWorldPoint(event);
       isToolPointerDownRef.current = true;
       toolStartPoint = worldPt;
       controller.onMouseDown(
@@ -255,6 +262,7 @@ export function useCanvasPointerRouter({
 
     const handleDoubleClick = (event: MouseEvent) => {
       if (isSpacePanningRef.current || event.button !== 0) return;
+      if (useReviewStore.getState().isReviewReadOnly) return;
       const controller = controllersRef.current?.[activeToolRef.current];
       if (!controller?.onDoubleClick) return;
       const worldPt = toWorldPoint(event);

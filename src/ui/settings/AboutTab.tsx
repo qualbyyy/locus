@@ -6,6 +6,7 @@ import {
   type AppContactLink,
 } from '../../core/appInfo';
 import { openExternalUrl } from '../../platform/io';
+import { LocusMark } from '../LocusMark';
 
 function AboutRow({
   label,
@@ -72,11 +73,7 @@ export function AboutTab() {
           О приложении
         </span>
         <div className="flex items-center gap-3 rounded-xl border border-ui-border-soft bg-paper-bg/50 p-3">
-          <img
-            src="/icon.svg"
-            alt={`Логотип ${APP_INFO.name}`}
-            className="h-12 w-12 shrink-0 rounded-[11px]"
-          />
+          <LocusMark variant="squircle" size={64} />
           <div className="min-w-0">
             <div className="font-brand text-[15px] font-bold tracking-tight text-paper-ink">
               {APP_INFO.name}
@@ -87,7 +84,7 @@ export function AboutTab() {
           </div>
         </div>
         <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5 text-[12px]">
-          <AboutRow label="Версия" value={APP_INFO.version} />
+          <AboutRow label="Версия" value={`${APP_INFO.version} ${APP_INFO.codename}`} />
           <AboutRow label="Сборка" value={APP_INFO.build} />
           <AboutRow label="Лицензия" value={APP_INFO.license} />
           <AboutRow label="Создатель" value={APP_INFO.creator} />

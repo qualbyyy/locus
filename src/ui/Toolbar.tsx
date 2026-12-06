@@ -49,9 +49,9 @@ export interface ToolbarProps {
   textToolMode?: 'point' | 'path';
   knifeToolMode?: 'knife' | 'scissors';
   orientation?: 'vertical' | 'horizontal';
+  floating?: boolean;
   popoverSide?: 'right' | 'left' | 'top' | 'bottom';
   size?: 'compact' | 'normal' | 'large';
-  floating?: boolean;
   onGripPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onGripDoubleClick?: () => void;
   onSelectTool: (tool: ToolType) => void;
@@ -99,18 +99,23 @@ const VISIBLE_SHAPE_PRESETS: SmartShapePreset[] = [
   'capsule',
 ];
 
-const TOOLS: ToolButtonDef[] = [
-  { id: 'select', label: 'Выделение (Select)', shortcut: 'V', Icon: MousePointer2 },
-  { id: 'node', label: 'Прямое выделение (Direct Select)', shortcut: 'A', Icon: MousePointer },
-  { id: 'frame', label: 'Фрейм (Frame)', shortcut: 'F', Icon: Frame },
-  { id: 'pen', label: 'Перо (Pen)', shortcut: 'P', Icon: PenTool },
-  { id: 'pencil', label: 'Карандаш (Freehand)', shortcut: 'N', Icon: Pencil },
-  { id: 'blob', label: 'Фигура (Shape)', shortcut: 'B', Icon: Circle },
-  { id: 'shapeBuilder', label: 'Конструктор фигур (Shape Builder)', shortcut: 'M', Icon: Combine },
-  { id: 'knife', label: 'Нож / Ножницы (Knife / Scissors)', shortcut: 'C', Icon: Scissors },
-  { id: 'text', label: 'Текст (Type)', shortcut: 'T', Icon: Type },
-  { id: 'eyedropper', label: 'Пипетка (Eyedropper)', shortcut: 'E', Icon: Pipette },
+const GROUP_1_TOOLS: ToolButtonDef[] = [
+  { id: 'select', label: 'Выбор', shortcut: 'V', Icon: MousePointer2 },
+  { id: 'node', label: 'Узлы', shortcut: 'A', Icon: MousePointer },
+  { id: 'frame', label: 'Артборд / Фрейм', shortcut: 'F', Icon: Frame },
 ];
+
+const GROUP_2_TOOLS: ToolButtonDef[] = [
+  { id: 'blob', label: 'Фигура', shortcut: 'B', Icon: Circle },
+  { id: 'text', label: 'Текст', shortcut: 'T', Icon: Type },
+];
+
+const GROUP_3_TOOLS: ToolButtonDef[] = [
+  { id: 'pen', label: 'Перо', shortcut: 'P', Icon: PenTool },
+  { id: 'eyedropper', label: 'Пипетка', shortcut: 'E', Icon: Pipette },
+];
+
+const SECONDARY_TOOL_IDS = new Set<ToolType>(['pencil', 'shapeBuilder', 'knife']);
 
 const HOLD_DELAY_MS = 280;
 const VIEWPORT_PADDING = 8;
@@ -173,9 +178,9 @@ export function Toolbar({
   textToolMode = 'point',
   knifeToolMode = 'knife',
   orientation = 'vertical',
+  floating = false,
   popoverSide = 'right',
   size = 'normal',
-  floating = false,
   onGripPointerDown,
   onGripDoubleClick,
   onSelectTool,
@@ -503,132 +508,115 @@ export function Toolbar({
     [activeTool, onSelectTool, subToolsByTool]
   );
 
+  const btnDim = 'h-8 w-8';
+  const iconDim = size === 'large' ? 'h-[17px] w-[17px]' : 'h-4 w-4';
+  const secondaryToolActive = SECONDARY_TOOL_IDS.has(activeTool);
+
+  const renderToolButton = (def: ToolButtonDef) => {
+    const { id } = def;
+    const active = activeTool === id;
+    const hasFlyout = Boolean(subToolsByTool[id]);
+    const { Icon, title } = resolveDynamicIcon(def);
+    return (
+      <button
+        key={id}
+        ref={(el) => {
+          buttonRefs.current[id] = el;
+        }}
+        type="button"
+        data-tour={`tool.${id}`}
+        onPointerDown={(e) => handleToolPointerDown(e, id, hasFlyout)}
+        onPointerUp={clearHoldTimer}
+        onPointerCancel={clearHoldTimer}
+        onClick={() => {
+          clearHoldTimer();
+          if (openedByHoldRef.current) {
+            openedByHoldRef.current = false;
+            return;
+          }
+          closeMenus();
+          onSelectTool(id);
+        }}
+        onContextMenu={
+          hasFlyout
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                clearHoldTimer();
+                openedByHoldRef.current = false;
+                setDrawerOpen(false);
+                setFlyoutTool((prev) => (prev === id ? null : id));
+              }
+            : undefined
+        }
+        title={title}
+        aria-haspopup={hasFlyout ? 'menu' : undefined}
+        aria-expanded={hasFlyout ? flyoutTool === id : undefined}
+        className={`relative flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+          active
+            ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
+            : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+        }`}
+      >
+        <Icon className={iconDim} strokeWidth={1.65} />
+        {hasFlyout && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 6 6"
+            className={`pointer-events-none absolute bottom-1 right-1 h-1.5 w-1.5 ${
+              active ? 'text-[var(--tool-active-fg)] opacity-75' : 'text-paper-muted opacity-65'
+            }`}
+          >
+            <polygon points="6,0 6,6 0,6" fill="currentColor" />
+          </svg>
+        )}
+      </button>
+    );
+  };
+
   const isHorizontal = orientation === 'horizontal';
-  const btnDim =
-    size === 'compact' ? 'h-7 w-7' : size === 'large' ? 'h-9 w-9' : 'h-8 w-8';
-  const iconDim =
-    size === 'compact'
-      ? 'h-3.5 w-3.5'
-      : size === 'large'
-        ? 'h-[18px] w-[18px]'
-        : 'h-4 w-4';
-  const barDim = isHorizontal
-    ? size === 'compact'
-      ? 'h-9 px-1.5'
-      : size === 'large'
-        ? 'h-[50px] px-2.5'
-        : 'h-11 px-2'
-    : size === 'compact'
-      ? 'w-[38px] py-1.5'
-      : size === 'large'
-        ? 'w-[50px] py-2.5'
-        : 'w-11 py-2';
+  const sepCls = isHorizontal
+    ? 'mx-1 h-5 w-px bg-[var(--border-subtle)]'
+    : 'my-1 h-px w-5 bg-[var(--border-subtle)]';
 
   return (
     <aside
       data-tour="toolbar.root"
-      className={`flex shrink-0 items-center justify-between border border-ui-border-soft bg-paper-panel ${
-        floating ? 'rounded-2xl ui-surface-shadow' : 'rounded-xl shadow-sm'
-      } ${isHorizontal ? `flex-row gap-1 ${barDim}` : `${floating ? '' : 'h-full'} flex-col ${barDim}`}`}
+      className={`flex shrink-0 items-center rounded-xl border bg-[var(--bg-panel)] ${
+        floating
+          ? 'border-[var(--border-active)]'
+          : 'border-[var(--border-subtle)]'
+      } ${
+        isHorizontal
+          ? 'h-12 w-max flex-row gap-1 px-2'
+          : `w-12 flex-col py-2 ${floating ? 'h-max gap-1' : 'h-full justify-between'}`
+      }`}
     >
-      <div
-        className={
-          isHorizontal
-            ? 'flex flex-row items-center gap-1'
-            : 'flex flex-col items-center gap-1'
-        }
-      >
-        <div
-          role="button"
-          tabIndex={-1}
-          aria-label="Переместить панель инструментов"
-          title="Потяните за капсулу, чтобы переместить панель (двойной клик — открепить/повернуть)"
-          onPointerDown={onGripPointerDown}
-          onDoubleClick={onGripDoubleClick}
-          className={`group flex shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing ${
-            isHorizontal ? 'h-6 w-3.5 pr-0.5' : 'h-3.5 w-7 pb-0.5'
-          }`}
-        >
-          <span
-            className={`rounded-full bg-paper-muted/40 transition-colors group-hover:bg-paper-accent ${
-              isHorizontal ? 'h-5 w-1' : 'h-1 w-5'
+      <div className={`flex items-center gap-1 ${isHorizontal ? 'flex-row' : 'flex-col'}`}>
+        {onGripPointerDown && (
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="Переместить панель инструментов"
+            title="Потяните, чтобы перенести панель инструментов куда угодно · Двойной клик — открепить/повернуть"
+            onPointerDown={onGripPointerDown}
+            onDoubleClick={onGripDoubleClick}
+            className={`group flex shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing ${
+              isHorizontal ? 'mr-0.5 h-7 w-3' : 'mb-0.5 h-3 w-7'
             }`}
-          />
-        </div>
-        {TOOLS.map((def) => {
-          const { id } = def;
-          const active = activeTool === id;
-          const hasFlyout = Boolean(subToolsByTool[id]);
-          const { Icon, title } = resolveDynamicIcon(def);
-          return (
-            <button
-              key={id}
-              ref={(el) => {
-                buttonRefs.current[id] = el;
-              }}
-              type="button"
-              data-tour={`tool.${id}`}
-              onPointerDown={(e) => handleToolPointerDown(e, id, hasFlyout)}
-              onPointerUp={clearHoldTimer}
-              onPointerCancel={clearHoldTimer}
-              onClick={() => {
-                clearHoldTimer();
-                if (openedByHoldRef.current) {
-                  openedByHoldRef.current = false;
-                  return;
-                }
-                closeMenus();
-                onSelectTool(id);
-              }}
-              onContextMenu={
-                hasFlyout
-                  ? (e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      clearHoldTimer();
-                      openedByHoldRef.current = false;
-                      setDrawerOpen(false);
-                      setFlyoutTool((prev) => (prev === id ? null : id));
-                    }
-                  : undefined
-              }
-              title={title}
-              aria-haspopup={hasFlyout ? 'menu' : undefined}
-              aria-expanded={hasFlyout ? flyoutTool === id : undefined}
-              className={`relative flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
-                active
-                  ? 'bg-paper-accent text-white shadow-sm'
-                  : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+          >
+            <span
+              className={`rounded-full bg-paper-muted/35 transition-colors group-hover:bg-paper-ink/70 ${
+                isHorizontal ? 'h-5 w-1' : 'h-1 w-5'
               }`}
-            >
-              <Icon className={iconDim} strokeWidth={1.75} />
-              {hasFlyout && (
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 6 6"
-                  className={`pointer-events-none absolute bottom-0.5 left-0.5 h-1.5 w-1.5 ${
-                    active ? 'text-white/90' : 'text-paper-muted'
-                  }`}
-                >
-                  <polygon points="0,0 0,6 6,6" fill="currentColor" />
-                </svg>
-              )}
-              <span
-                className={`pointer-events-none absolute bottom-0.5 right-0.5 font-display text-[8px] leading-none ${
-                  active ? 'text-white/85' : 'text-paper-muted'
-                }`}
-              >
-                {def.shortcut}
-              </span>
-            </button>
-          );
-        })}
+            />
+          </div>
+        )}
+        {GROUP_1_TOOLS.map(renderToolButton)}
 
-        <span
-          className={
-            isHorizontal ? 'mx-1 h-6 w-px bg-ui-border-soft' : 'my-1 h-px w-6 bg-ui-border-soft'
-          }
-        />
+        <span className={sepCls} />
+
+        {GROUP_2_TOOLS.map(renderToolButton)}
 
         <button
           type="button"
@@ -636,14 +624,15 @@ export function Toolbar({
             closeMenus();
             onPlaceImage();
           }}
-          title="Вставить изображение [I]"
+          title="Изображение · I"
           className={`relative flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
         >
-          <ImagePlus className={iconDim} strokeWidth={1.75} />
-          <span className="pointer-events-none absolute bottom-0.5 right-0.5 font-display text-[8px] leading-none text-paper-muted">
-            I
-          </span>
+          <ImagePlus className={iconDim} strokeWidth={1.65} />
         </button>
+
+        <span className={sepCls} />
+
+        {GROUP_3_TOOLS.map(renderToolButton)}
 
         <button
           ref={(el) => {
@@ -664,42 +653,21 @@ export function Toolbar({
             setFlyoutTool(null);
             setDrawerOpen((prev) => !prev);
           }}
-          title="Все инструменты и режимы (…)"
+          title="Ещё инструменты (Карандаш · N, Конструктор · M, Нож · C)"
           className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
-            drawerOpen
-              ? 'bg-paper-accent/18 text-paper-accent'
-              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+            secondaryToolActive
+              ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
+              : drawerOpen
+                ? 'bg-ui-control text-paper-ink'
+                : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
-          <MoreHorizontal className={iconDim} strokeWidth={1.75} />
+          <MoreHorizontal className={iconDim} strokeWidth={1.65} />
         </button>
       </div>
 
-      <div
-        className={
-          isHorizontal
-            ? 'flex flex-row items-center gap-1'
-            : 'flex flex-col items-center gap-1'
-        }
-      >
-        <span
-          className={
-            isHorizontal ? 'mx-1 h-6 w-px bg-ui-border-soft' : 'my-1 h-px w-6 bg-ui-border-soft'
-          }
-        />
-        <button
-          type="button"
-          data-tour="toolbar.grid"
-          onClick={onToggleGrid}
-          title="Сетка артборда (Ctrl+')"
-          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
-            showGrid
-              ? 'bg-paper-accent/18 text-paper-accent'
-              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
-          }`}
-        >
-          <Grid3x3 className={iconDim} strokeWidth={1.75} />
-        </button>
+      <div className={`flex items-center gap-1 ${isHorizontal ? 'flex-row' : 'flex-col'}`}>
+        <span className={sepCls} />
         <button
           type="button"
           data-tour="toolbar.snap"
@@ -707,11 +675,24 @@ export function Toolbar({
           title="Привязка и направляющие (Ctrl+Shift+')"
           className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             snapEnabled
-              ? 'bg-paper-accent/18 text-paper-accent'
+              ? 'bg-ui-control text-paper-ink'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
-          <Magnet className={iconDim} strokeWidth={1.75} />
+          <Magnet className={iconDim} strokeWidth={1.65} />
+        </button>
+        <button
+          type="button"
+          data-tour="toolbar.grid"
+          onClick={onToggleGrid}
+          title="Сетка холста (Ctrl+')"
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+            showGrid
+              ? 'bg-ui-control text-paper-ink'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+          }`}
+        >
+          <Grid3x3 className={iconDim} strokeWidth={1.65} />
         </button>
         <button
           type="button"
@@ -720,7 +701,7 @@ export function Toolbar({
           title="Вписать артборд (Ctrl+0)"
           className={`flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
         >
-          <Maximize2 className={iconDim} strokeWidth={1.75} />
+          <Maximize2 className={iconDim} strokeWidth={1.65} />
         </button>
       </div>
 

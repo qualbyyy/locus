@@ -85,7 +85,7 @@ export function InspectorAutoLayoutSection({
             onClick={() => patchCfg({ direction: 'horizontal' })}
             className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.direction === 'horizontal'
-                ? 'bg-paper-accent text-white'
+                ? 'ui-cta '
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
@@ -97,7 +97,7 @@ export function InspectorAutoLayoutSection({
             onClick={() => patchCfg({ direction: 'vertical' })}
             className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.direction === 'vertical'
-                ? 'bg-paper-accent text-white'
+                ? 'ui-cta '
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >
@@ -109,7 +109,7 @@ export function InspectorAutoLayoutSection({
             onClick={() => patchCfg({ wrap: !cfg.wrap })}
             className={`flex h-6 flex-1 items-center justify-center rounded-md transition-colors ${
               cfg.wrap
-                ? 'bg-paper-accent text-white'
+                ? 'ui-cta '
                 : 'text-paper-muted hover:text-paper-ink'
             }`}
           >

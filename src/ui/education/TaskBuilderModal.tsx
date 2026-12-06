@@ -55,12 +55,18 @@ export function TaskBuilderModal({
   const [useBleed, setUseBleed] = useState(true);
   const [minBleedMm, setMinBleedMm] = useState(2);
 
+  const [useSafeMargin, setUseSafeMargin] = useState(false);
+  const [minSafeMarginMm, setMinSafeMarginMm] = useState(3);
+
   const [usePreflight, setUsePreflight] = useState(true);
 
   const [useMinLayers, setUseMinLayers] = useState(true);
   const [minLayersCount, setMinLayersCount] = useState(3);
 
   const [useTextOutlined, setUseTextOutlined] = useState(false);
+
+  const [useMinTextSize, setUseMinTextSize] = useState(false);
+  const [minFontPt, setMinFontPt] = useState(8);
 
   const [useColorLimit, setUseColorLimit] = useState(false);
   const [maxColors, setMaxColors] = useState(3);
@@ -91,6 +97,10 @@ export function TaskBuilderModal({
       setUseBleed(Boolean(bleedCrit));
       setMinBleedMm(bleedCrit?.params?.minBleedMm ?? 2);
 
+      const safeCrit = editingTask.criteria.find((c) => c.kind === 'safe_margin');
+      setUseSafeMargin(Boolean(safeCrit));
+      setMinSafeMarginMm(safeCrit?.params?.minSafeMarginMm ?? 3);
+
       setUsePreflight(editingTask.criteria.some((c) => c.kind === 'preflight_no_errors'));
 
       const layersCrit = editingTask.criteria.find((c) => c.kind === 'min_layers');
@@ -98,6 +108,10 @@ export function TaskBuilderModal({
       setMinLayersCount(layersCrit?.params?.count ?? 3);
 
       setUseTextOutlined(editingTask.criteria.some((c) => c.kind === 'text_outlined'));
+
+      const minTextCrit = editingTask.criteria.find((c) => c.kind === 'min_text_size');
+      setUseMinTextSize(Boolean(minTextCrit));
+      setMinFontPt(minTextCrit?.params?.minFontPt ?? 8);
 
       const colorCrit = editingTask.criteria.find((c) => c.kind === 'swatches_limit');
       setUseColorLimit(Boolean(colorCrit));
@@ -124,10 +138,14 @@ export function TaskBuilderModal({
       setMinDpi(300);
       setUseBleed(true);
       setMinBleedMm(2);
+      setUseSafeMargin(false);
+      setMinSafeMarginMm(3);
       setUsePreflight(true);
       setUseMinLayers(true);
       setMinLayersCount(3);
       setUseTextOutlined(false);
+      setUseMinTextSize(false);
+      setMinFontPt(8);
       setUseColorLimit(false);
       setMaxColors(3);
       setCustomItems([]);
@@ -175,6 +193,14 @@ export function TaskBuilderModal({
         params: { minBleedMm: Math.max(0.5, minBleedMm) },
       });
     }
+    if (useSafeMargin) {
+      criteria.push({
+        id: 'crit_safe_margin',
+        title: `Охранная зона от ${minSafeMarginMm} мм`,
+        kind: 'safe_margin',
+        params: { minSafeMarginMm: Math.max(1, minSafeMarginMm) },
+      });
+    }
     if (useMinLayers) {
       criteria.push({
         id: 'crit_layers',
@@ -189,6 +215,14 @@ export function TaskBuilderModal({
         title: `Не более ${maxColors} цветов в макете`,
         kind: 'swatches_limit',
         params: { maxColors: Math.max(1, maxColors) },
+      });
+    }
+    if (useMinTextSize) {
+      criteria.push({
+        id: 'crit_min_text',
+        title: `Читаемый кегль текста (от ${minFontPt} pt)`,
+        kind: 'min_text_size',
+        params: { minFontPt: Math.max(4, minFontPt) },
       });
     }
     if (useTextOutlined) {
@@ -436,6 +470,44 @@ export function TaskBuilderModal({
 
               <div className="flex items-center justify-between gap-2">
                 <Checkbox
+                  checked={useSafeMargin}
+                  onChange={setUseSafeMargin}
+                  label="Охранная зона (мм, от)"
+                />
+                {useSafeMargin && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    step={0.5}
+                    value={minSafeMarginMm}
+                    onChange={(e) => setMinSafeMarginMm(Number(e.target.value))}
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <Checkbox
+                  checked={useMinTextSize}
+                  onChange={setUseMinTextSize}
+                  label="Минимальный размер текста (pt)"
+                />
+                {useMinTextSize && (
+                  <input
+                    type="number"
+                    min={4}
+                    max={72}
+                    step={1}
+                    value={minFontPt}
+                    onChange={(e) => setMinFontPt(Number(e.target.value))}
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <Checkbox
                   checked={useMinLayers}
                   onChange={setUseMinLayers}
                   label="Минимум слоёв в макете"
@@ -567,7 +639,7 @@ export function TaskBuilderModal({
               type="button"
               disabled={isSaving}
               onClick={() => void handleSaveTaskFile()}
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover disabled:opacity-50"
+              className="flex h-8 items-center gap-1.5 rounded-lg ui-cta px-3.5 text-[12px] font-medium  hover:opacity-90 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
               {isSaving ? 'Сохранение…' : 'Сохранить .locus-task'}

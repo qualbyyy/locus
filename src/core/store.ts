@@ -48,8 +48,8 @@ export const DEFAULT_SMART_SHAPE_OPTIONS: SmartShapeOptions = {
   preset: 'ellipse',
   points: 6,
   wobble: 0.35,
-  cornerRadius: 24,
-  innerRadiusRatio: 0.5,
+  cornerRadius: 0,
+  innerRadiusRatio: 0.38,
 };
 
 const temporalOptions: ZundoOptions<EditorState, Pick<EditorState, 'scene'>> = {
@@ -102,9 +102,21 @@ export const useEditorStore = create<EditorState>()(
       setActiveGradientTarget: (target) => set({ activeGradientTarget: target }),
 
       setSmartShapeOptions: (patch) =>
-        set((state) => ({
-          smartShapeOptions: { ...state.smartShapeOptions, ...patch },
-        })),
+        set((state) => {
+          const prev = state.smartShapeOptions;
+          const next: SmartShapeOptions = { ...prev, ...patch };
+          if (patch.preset === 'star' && prev.preset !== 'star' && patch.points === undefined && prev.points === 6) {
+            next.points = 5;
+          } else if (
+            (patch.preset === 'polygon' || patch.preset === 'blob') &&
+            prev.preset === 'star' &&
+            patch.points === undefined &&
+            prev.points === 5
+          ) {
+            next.points = 6;
+          }
+          return { smartShapeOptions: next };
+        }),
 
       setTextToolMode: (textToolMode) => set({ textToolMode }),
 

@@ -15,8 +15,12 @@ export const DEFAULT_RUNTIME_POLICY: RuntimePolicy = {
   courseLabel: null,
 };
 
-export function isAiDisabled(policy: RuntimePolicy, hideAiSetting: boolean): boolean {
-  return policy.classroomMode || !policy.aiEnabled || hideAiSetting;
+export function isAiDisabled(
+  policy: RuntimePolicy,
+  hideAiSetting: boolean,
+  aiLockHash?: string | null
+): boolean {
+  return policy.classroomMode || !policy.aiEnabled || hideAiSetting || Boolean(aiLockHash);
 }
 
 export function isClassroomModeActive(policy: RuntimePolicy): boolean {

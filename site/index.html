@@ -50,7 +50,7 @@
               <code>Ctrl+Z</code>.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#download">Скачать v2.1.0</a>
+              <a class="btn btn-primary" href="#download">Скачать v26.12.0</a>
               <a class="btn btn-secondary" href="#demo">Попробовать на холсте</a>
             </div>
             <ul class="hero-meta">
@@ -63,7 +63,7 @@
           <div class="hero-card" aria-hidden="true">
             <div class="hero-card-bar">
               <span>artboard-01.locus</span>
-              <span class="mono">100% · Studio</span>
+              <span class="mono">100% · Obsidian</span>
             </div>
             <svg class="hero-preview" viewBox="0 0 420 290" xmlns="http://www.w3.org/2000/svg">
               <defs>
@@ -241,22 +241,22 @@
           <div class="features-grid">
             <article class="feature-card">
               <span class="feature-key mono">P · A · M · C</span>
-              <h3>Вектор и булевы операции</h3>
+              <h3>Вектор, маски и булевы операции</h3>
               <p>
                 Кривые Безье, перо, карандаш с авто-сглаживанием, конструктор фигур, нож,
-                составные контуры (<code>Ctrl+8</code>) и 5 булевых операций:
-                <code>unite</code>, <code>subtract</code>, <code>intersect</code>,
+                «Маска по форме», составные контуры (<code>Ctrl+8</code>) и 5 булевых
+                операций: <code>unite</code>, <code>subtract</code>, <code>intersect</code>,
                 <code>exclude</code>, <code>divide</code>.
               </p>
             </article>
 
             <article class="feature-card">
               <span class="feature-key mono">B · Trace</span>
-              <h3>Умные примитивы и векторизация</h3>
+              <h3>Умные фигуры и векторизация</h3>
               <p>
-                Эллипс, прямоугольник, многоугольник, звезда, капсула и клякса с живыми
-                параметрами. Трассировка растра (<code>Image Trace</code>) в Ч/Б и
-                цветном режиме.
+                Эллипс, прямоугольник с неразрушаемым скруглением углов прямо на холсте и в
+                Инспекторе, многоугольник, классическая 5-конечная звезда по умолчанию,
+                капсула и клякса. Трассировка растра (<code>Image Trace</code>) в Ч/Б и цвете.
               </p>
             </article>
 
@@ -272,13 +272,14 @@
             </article>
 
             <article class="feature-card">
-              <span class="feature-key mono">UI · Материал</span>
-              <h3>Гибкий интерфейс и 5 тем</h3>
+              <span class="feature-key mono">UI · Frameless</span>
+              <h3>Безрамочное окно и 2 темы</h3>
               <p>
-                Три режима расстановки (<code>Dock</code>, <code>Island</code> и
-                <code>Свободный</code>), плавающий тулбар, масштаб интерфейса и 5 тем,
-                включая динамическую <strong>Материал</strong> — она перестраивает всю палитру
-                под выбранный цвет акцента.
+                Кастомное безрамочное окно (<code>frameless</code>) для Windows и Linux,
+                2 контрастные монохромные темы — <strong>Obsidian</strong> и
+                <strong>Studio</strong>, плавный масштаб <code>85%–125%</code>, перетаскиваемая
+                островная панель инструментов с переключением ориентации и живые подсказки
+                внизу холста.
               </p>
             </article>
 
@@ -288,7 +289,7 @@
               <p>
                 7 встроенных кириллических семейств (включая <strong>Lytkin</strong> для
                 интерфейса и <strong>Unbounded</strong>), импорт <code>.ttf/.otf/.woff2</code>,
-                многострочные блоки, текст по контуру и перевод в кривые.
+                многострочные блоки, текст по контуру и «Перевести текст в фигуры».
               </p>
             </article>
 
@@ -315,21 +316,33 @@
 
             <article class="feature-card">
               <span class="feature-key mono">.locus-task</span>
-              <h3>Практикум и классный режим</h3>
+              <h3>Практикум и сдача в один .locus</h3>
               <p>
-                Учебные задания со встроенным брифом, живым чек-листом, автопроверкой
-                требований и сдачей одним ZIP (исходник, PDF, PNG и HTML-отчёт).
-                <code>classroom.json</code> скрывает ИИ на занятиях.
+                Учебные задания со встроенным брифом, 10 автокритериев (включая охранную зону
+                и минимальный кегль) и раскрываемые подсказки «Как сделать?» с переходом к
+                нужной панели. Студент сдаёт единый файл <code>.locus</code> с ФИО, группой и
+                техданными макета — без архивов и лишних превью.
               </p>
             </article>
 
             <article class="feature-card">
-              <span class="feature-key mono">Ctrl+K</span>
-              <h3>Опциональный ИИ-ассистент</h3>
+              <span class="feature-key mono">Review · Read-only</span>
+              <h3>Режим проверки преподавателем</h3>
+              <p>
+                При открытии файла сдачи автоматически появляется панель проверки: данные
+                студента, формат, DPI, CMYK, вылеты, шрифты, живой Preflight и критерии.
+                Холст защищён от случайных правок в режиме <code>read-only</code>.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <span class="feature-key mono">Ctrl+K · Lock</span>
+              <h3>Опциональный ИИ и блокировка паролем</h3>
               <p>
                 Управление сценой через Tool Calling, вложения изображений и перекраска по
-                палитре референса. Gemini, Anthropic, Ollama и OpenAI-совместимые API;
-                откат одним <code>Ctrl+Z</code>.
+                палитре референса; откат одним <code>Ctrl+Z</code>. Преподаватель может
+                закрыть включение ИИ паролем в настройках (дополнительно к
+                <code>classroom.json</code>).
               </p>
             </article>
 
@@ -384,7 +397,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2>Скачать Locus v2.1.0</h2>
+              <h2>Скачать Locus 26.12.0 "Baikal"</h2>
               <p>Сборки для Linux и Windows лежат на GitHub Releases.</p>
             </div>
             <div class="os-tabs" role="tablist" aria-label="Выбор операционной системы">
@@ -400,7 +413,7 @@
           <div class="download-grid" id="panel-linux" data-os-panel="linux">
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -410,7 +423,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -420,7 +433,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -433,7 +446,7 @@
           <div class="download-grid is-hidden" id="panel-windows" data-os-panel="windows">
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -443,7 +456,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -453,7 +466,7 @@
             </a>
             <a
               class="download-card"
-              href="https://github.com/qualbyyy/locus/releases/tag/v2.1.0"
+              href="https://github.com/qualbyyy/locus/releases/tag/v26.12.0"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -484,7 +497,7 @@
       <div class="container footer-inner">
         <div class="footer-brand">
           <img src="assets/icon.svg" alt="" width="20" height="20" />
-          <span><span class="brand-word">Locus</span> v2.1.0 · MIT License © qualbyy</span>
+          <span><span class="brand-word">Locus</span> 26.12.0 "Baikal" · MIT License © qualbyy</span>
         </div>
         <div class="footer-links">
           <a href="https://github.com/qualbyyy/locus" target="_blank" rel="noopener noreferrer">GitHub</a>

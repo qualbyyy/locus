@@ -11,7 +11,6 @@ import {
 import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
-import { useCustomFontStore } from '../core/typography';
 import type { AIProviderType, Scene } from '../core/types';
 import { AboutTab } from './settings/AboutTab';
 import { AiTab } from './settings/AiTab';
@@ -59,7 +58,7 @@ export function SettingsModal({
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
-  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi);
+  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi, settings.aiLockHash);
   const visibleTabs = aiDisabled ? TABS.filter((tab) => tab.id !== 'ai') : TABS;
   const setShortcutOverride = useSettingsStore((s) => s.setShortcutOverride);
   const resetShortcuts = useSettingsStore((s) => s.resetShortcuts);
@@ -71,14 +70,9 @@ export function SettingsModal({
     null
   );
   const [shortcutConflict, setShortcutConflict] = useState<string | null>(null);
-  const [customFontInput, setCustomFontInput] = useState(settings.customFontFamily);
   const [fetchedModelsMap, setFetchedModelsMap] = useState<
     Partial<Record<AIProviderType, string[]>>
   >({});
-
-  useEffect(() => {
-    setCustomFontInput(settings.customFontFamily);
-  }, [settings.customFontFamily]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -91,8 +85,6 @@ export function SettingsModal({
     } else if (aiDisabled && initialTab === 'ai') {
       setActiveTab('appearance');
     }
-    setCustomFontInput(settings.customFontFamily);
-    void useCustomFontStore.getState().load();
     if (contentScrollRef.current) {
       contentScrollRef.current.scrollTop = 0;
     }
@@ -126,11 +118,7 @@ export function SettingsModal({
   }, [isOpen, onClose, recordingAction]);
 
   const handleApplyAndClose = () => {
-    if (customFontInput !== settings.customFontFamily) {
-      updateSettings({ customFontFamily: customFontInput });
-    } else {
-      updateSettings({});
-    }
+    updateSettings({});
     onClose();
   };
 
@@ -210,8 +198,6 @@ export function SettingsModal({
               <AppearanceTab
                 settings={settings}
                 updateSettings={updateSettings}
-                customFontInput={customFontInput}
-                onChangeCustomFontInput={setCustomFontInput}
               />
             )}
 
@@ -272,7 +258,7 @@ export function SettingsModal({
             type="button"
             onClick={handleApplyAndClose}
             title="Применить настройки и закрыть (Enter)"
-            className="h-7 shrink-0 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 shrink-0 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90"
           >
             Применить
           </button>

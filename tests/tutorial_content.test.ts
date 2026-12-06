@@ -118,8 +118,12 @@ describe('tutorial/content', () => {
     for (const id of Object.keys(TUTORIAL_TARGETS)) {
       if (id.startsWith('tool.')) {
         const toolName = id.slice('tool.'.length);
-        expect(uiText).toContain(`id: '${toolName}'`);
-        expect(uiText).toContain('data-tour={`tool.${id}`}');
+        if (toolName === 'pencil' || toolName === 'shapeBuilder' || toolName === 'knife') {
+          expect(uiText).toContain('data-tour="toolbar.more"');
+        } else {
+          expect(uiText).toContain(`id: '${toolName}'`);
+          expect(uiText).toContain('data-tour={`tool.${id}`}');
+        }
       } else if (id.startsWith('menu.')) {
         const menuName = id.slice('menu.'.length);
         const menuId = menuName === 'effects' ? 'effect' : menuName;

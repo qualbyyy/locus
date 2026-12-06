@@ -169,7 +169,7 @@ export function ShortcutsTab({
                       }}
                       className={`min-w-20 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
                         isRecording
-                          ? 'border-paper-accent bg-paper-accent text-white'
+                          ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                           : def.editable === false
                             ? 'border-paper-border bg-paper-panel text-paper-muted opacity-65'
                             : 'border-paper-border bg-paper-panel text-paper-ink hover:border-paper-accent'

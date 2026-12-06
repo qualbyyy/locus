@@ -354,28 +354,18 @@ describe('Multi-screen UI scenes and Free layout settings', () => {
     expect(scene.artboards?.[2].x).toBe((393 + 80) * 2);
   });
 
-  it('preserves free workspace layout and floating panel coordinates in settings', () => {
-    const sanitized = sanitizeSettings({
-      workspaceLayout: 'free',
-      layersFloatingPos: { x: 120, y: 90 },
-      layersFloatingHeight: 460,
-      inspectorFloatingPos: { x: 840, y: 110 },
-      inspectorFloatingHeight: 520,
-    });
-    expect(sanitized.workspaceLayout).toBe('free');
-    expect(sanitized.layersFloatingPos).toEqual({ x: 120, y: 90 });
-    expect(sanitized.layersFloatingHeight).toBe(460);
-    expect(sanitized.inspectorFloatingPos).toEqual({ x: 840, y: 110 });
-    expect(sanitized.inspectorFloatingHeight).toBe(520);
-  });
+  it('migrates legacy panel arrangements and resolves 2 curated monochrome themes', () => {
+    const swapped = sanitizeSettings({ panelArrangement: 'right-stack' });
+    expect(swapped.panelArrangement).toBe('swapped');
+    const standard = sanitizeSettings({ panelArrangement: 'left-stack' });
+    expect(standard.panelArrangement).toBe('standard');
 
-  it('recomputes the full surface palette dynamically for the Material theme when accent changes', () => {
-    const green = resolveThemeTokens('midnight', '#1f9d74');
-    const rose = resolveThemeTokens('midnight', '#d4497a');
-    expect(green.bg).not.toBe(rose.bg);
-    expect(green.panel).not.toBe(rose.panel);
-    expect(green.canvas).not.toBe(rose.canvas);
-    expect(green.shell).not.toBe(rose.shell);
-    expect(green.border).not.toBe(rose.border);
+    const obsidian = resolveThemeTokens('obsidian');
+    const studio = resolveThemeTokens('studio');
+    expect(obsidian.bg).not.toBe(studio.bg);
+    expect(obsidian.panel).not.toBe(studio.panel);
+    expect(obsidian.canvas).not.toBe(studio.canvas);
+    expect(obsidian.shell).not.toBe(studio.shell);
+    expect(obsidian.border).not.toBe(studio.border);
   });
 });

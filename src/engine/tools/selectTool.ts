@@ -2,6 +2,11 @@ import { getActiveArtboard } from '../../core/artboards';
 import { findArtboardAtPoint } from '../../core/artboards';
 import { updateLayers } from '../../core/commands';
 import {
+  applyPathCornerRadius,
+  canShowPathCornerHandles,
+  getPathCornerRadius,
+} from '../../core/cornerRadius';
+import {
   findLayerById,
   getParentGroupId,
   getScopeLayers,
@@ -11,6 +16,7 @@ import { setSmartSelectionGap } from '../../core/smartSelection';
 import { useEditorStore } from '../../core/store';
 import type { BBox, CornerRadius, Layer } from '../../core/types';
 import { normalizeCornerRadii } from '../geometry';
+import { resolveLayerLocalBBox } from '../geometryBounds';
 import {
   findTopLayerAtPoint,
   getSelectHandleHit,
@@ -73,11 +79,13 @@ export type { TextPathHandleDragState };
 
 type CornerRadiusDragMode = {
   kind: 'corner-radius';
+  targetKind: 'frame' | 'path';
   layerId: string;
   cornerIdx: 0 | 1 | 2 | 3;
   startPoint: { x: number; y: number };
   startRadii: [number, number, number, number];
   maxRadius: number;
+  scaleFactor: number;
   lastValue: CornerRadius;
   hasMoved: boolean;
 };
@@ -168,21 +176,52 @@ export function createSelectTool(): CanvasToolController {
         | undefined;
 
       if (hitData?.cornerRadiusHandle !== undefined && hitData.layerId) {
-        const frameLayer = findLayerById(state.scene.layers, hitData.layerId);
-        if (frameLayer && frameLayer.type === 'frame' && !frameLayer.locked) {
+        const targetLayer = findLayerById(state.scene.layers, hitData.layerId);
+        if (targetLayer && targetLayer.type === 'frame' && !targetLayer.locked) {
           const radii = normalizeCornerRadii(
-            frameLayer.cornerRadius,
-            frameLayer.width,
-            frameLayer.height
+            targetLayer.cornerRadius,
+            targetLayer.width,
+            targetLayer.height
           );
           drag = {
             kind: 'corner-radius',
-            layerId: frameLayer.id,
+            targetKind: 'frame',
+            layerId: targetLayer.id,
             cornerIdx: hitData.cornerRadiusHandle,
             startPoint: { ...event.point },
             startRadii: radii,
-            maxRadius: Math.min(frameLayer.width, frameLayer.height) / 2,
-            lastValue: frameLayer.cornerRadius ?? 0,
+            maxRadius: Math.min(targetLayer.width, targetLayer.height) / 2,
+            scaleFactor: 1,
+            lastValue: targetLayer.cornerRadius ?? 0,
+            hasMoved: false,
+          };
+          return;
+        }
+        if (
+          targetLayer &&
+          targetLayer.type === 'path' &&
+          !targetLayer.locked &&
+          canShowPathCornerHandles(targetLayer)
+        ) {
+          const localBox = resolveLayerLocalBBox(targetLayer, state.scene.layers, {
+            effectivePath: false,
+          });
+          const currentR = getPathCornerRadius(targetLayer).radius;
+          const maxRadius = Math.max(0, Math.min(localBox.width, localBox.height) / 2);
+          const scaleFactor = Math.max(
+            0.05,
+            (Math.abs(targetLayer.scaleX) + Math.abs(targetLayer.scaleY)) / 2
+          );
+          drag = {
+            kind: 'corner-radius',
+            targetKind: 'path',
+            layerId: targetLayer.id,
+            cornerIdx: hitData.cornerRadiusHandle,
+            startPoint: { ...event.point },
+            startRadii: [currentR, currentR, currentR, currentR],
+            maxRadius,
+            scaleFactor,
+            lastValue: currentR,
             hasMoved: false,
           };
           return;
@@ -304,12 +343,19 @@ export function createSelectTool(): CanvasToolController {
         const dy = event.point.y - drag.startPoint.y;
         const inwardSignX = drag.cornerIdx === 0 || drag.cornerIdx === 3 ? 1 : -1;
         const inwardSignY = drag.cornerIdx === 0 || drag.cornerIdx === 1 ? 1 : -1;
-        const delta = (dx * inwardSignX + dy * inwardSignY) * 0.5;
+        const delta = ((dx * inwardSignX + dy * inwardSignY) * 0.5) / drag.scaleFactor;
         const nextR = Math.round(
           clamp(drag.startRadii[drag.cornerIdx] + delta, 0, drag.maxRadius)
         );
         drag.hasMoved = true;
-        if (event.altKey) {
+        if (drag.targetKind === 'path') {
+          drag.lastValue = nextR;
+          updateLayers([drag.layerId], (current) =>
+            current.type === 'path'
+              ? { ...current, ...applyPathCornerRadius(current, nextR) }
+              : current
+          );
+        } else if (event.altKey) {
           const nextTuple: [number, number, number, number] = [...drag.startRadii];
           nextTuple[drag.cornerIdx] = nextR;
           drag.lastValue = nextTuple;

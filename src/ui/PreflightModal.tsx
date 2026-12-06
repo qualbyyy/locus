@@ -198,7 +198,7 @@ export function PreflightModal({
                             e.stopPropagation();
                             onFixPureBlack(layerId);
                           }}
-                          className="shrink-0 rounded-lg border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-paper-accent hover:text-white"
+                          className="shrink-0 rounded-lg border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-[var(--tool-active-bg)] hover:text-[var(--tool-active-fg)]"
                         >
                           Сделать 100% Black
                         </button>
@@ -252,7 +252,7 @@ export function PreflightModal({
                 onClose();
                 onOpenPrintExport();
               }}
-              className="flex h-7 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-90"
+              className="flex h-7 items-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90"
             >
               <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Печатный PDF…</span>

@@ -1,6 +1,37 @@
-import { getFontStacks, type FontPresetId } from './typography';
+export type ThemeId = 'obsidian' | 'studio';
 
-export type ThemeId = 'obsidian' | 'paper' | 'studio' | 'graphite' | 'midnight';
+export type UiScale = number;
+export const UI_SCALE_MIN = 85;
+export const UI_SCALE_MAX = 125;
+export const UI_SCALE_DEFAULT = 100;
+export const UI_SCALE_STEP = 5;
+
+export function normalizeThemeId(raw: unknown): ThemeId {
+  if (raw === 'studio' || raw === 'paper' || raw === 'light') {
+    return 'studio';
+  }
+  return 'obsidian';
+}
+
+export function getCanvasSelectionColor(themeId: ThemeId): string {
+  return themeId === 'studio' ? '#0284c7' : '#38bdf8';
+}
+
+export function normalizeUiScale(raw: unknown): UiScale {
+  if (raw === 'compact') return 90;
+  if (raw === 'normal') return 100;
+  if (raw === 'large') return 112;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(raw)));
+  }
+  return UI_SCALE_DEFAULT;
+}
+
+export function uiScaleToTier(scale: UiScale): 'compact' | 'normal' | 'large' {
+  if (scale <= 92) return 'compact';
+  if (scale >= 108) return 'large';
+  return 'normal';
+}
 
 export interface ThemeTokens {
   shell: string;
@@ -25,122 +56,47 @@ export interface ThemePreset {
   tokens: ThemeTokens;
 }
 
-export interface AccentPreset {
-  color: string;
-  label: string;
-}
-
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'obsidian',
     label: 'Обсидиан',
     isDark: true,
-    defaultAccent: '#0070e7',
+    defaultAccent: '#f4f4f6',
     tokens: {
-      shell: '#181818',
-      bg: '#181818',
-      canvas: '#111112',
-      panel: '#1e1e20',
-      control: '#272728',
-      elevated: '#242426',
-      hover: '#343436',
-      border: '#2d2d30',
-      borderSoft: '#262629',
-      ink: '#ffffff',
-      muted: '#838384',
-      danger: '#ff6a6a',
-    },
-  },
-  {
-    id: 'paper',
-    label: 'Тёплая бумага',
-    isDark: false,
-    defaultAccent: '#da7756',
-    tokens: {
-      shell: '#e3ddd1',
-      bg: '#f5f2eb',
-      canvas: '#dad3c5',
-      panel: '#faf8f4',
-      control: '#eee9df',
-      elevated: '#ffffff',
-      hover: '#f0ece3',
-      border: '#cbc3b4',
-      borderSoft: '#cfc7b7',
-      ink: '#1c1b1a',
-      muted: '#6b665e',
-      danger: '#b83b2e',
+      shell: '#0e0e10',
+      bg: '#131316',
+      canvas: '#09090b',
+      panel: '#161619',
+      control: '#1c1c20',
+      elevated: '#151518',
+      hover: '#25252a',
+      border: 'rgba(255, 255, 255, 0.10)',
+      borderSoft: 'rgba(255, 255, 255, 0.065)',
+      ink: '#f4f4f6',
+      muted: '#848490',
+      danger: '#f43f5e',
     },
   },
   {
     id: 'studio',
     label: 'Светлая студия',
     isDark: false,
-    defaultAccent: '#2563eb',
+    defaultAccent: '#18181b',
     tokens: {
-      shell: '#dfe4ec',
-      bg: '#f3f4f6',
-      canvas: '#d3dae5',
-      panel: '#ffffff',
-      control: '#eef0f4',
+      shell: '#e8e8ec',
+      bg: '#f3f3f6',
+      canvas: '#dcdce2',
+      panel: '#f7f7f9',
+      control: '#ececf0',
       elevated: '#ffffff',
-      hover: '#f1f5f9',
-      border: '#c2cbd8',
-      borderSoft: '#cbd3e0',
-      ink: '#111827',
-      muted: '#64748b',
-      danger: '#dc2626',
+      hover: '#e4e4e8',
+      border: 'rgba(0, 0, 0, 0.12)',
+      borderSoft: 'rgba(0, 0, 0, 0.08)',
+      ink: '#111114',
+      muted: '#63636f',
+      danger: '#e11d48',
     },
   },
-  {
-    id: 'graphite',
-    label: 'Графитовая',
-    isDark: true,
-    defaultAccent: '#e0825f',
-    tokens: {
-      shell: '#18191c',
-      bg: '#1c1d20',
-      canvas: '#141517',
-      panel: '#23252a',
-      control: '#2b2e35',
-      elevated: '#282b31',
-      hover: '#2c2f36',
-      border: '#363a43',
-      borderSoft: '#2e3139',
-      ink: '#f0f1f4',
-      muted: '#9aa0ac',
-      danger: '#e55b50',
-    },
-  },
-  {
-    id: 'midnight',
-    label: 'Материал',
-    isDark: true,
-    defaultAccent: '#6384ff',
-    tokens: {
-      shell: '#0f131e',
-      bg: '#121622',
-      canvas: '#0b0e17',
-      panel: '#181e2f',
-      control: '#20283d',
-      elevated: '#1d2438',
-      hover: '#212940',
-      border: '#2c3654',
-      borderSoft: '#242d46',
-      ink: '#ecf1ff',
-      muted: '#8e9bc0',
-      danger: '#f06262',
-    },
-  },
-];
-
-export const ACCENT_PRESETS: AccentPreset[] = [
-  { color: '#0070e7', label: 'Кобальт' },
-  { color: '#6366f1', label: 'Индиго' },
-  { color: '#da7756', label: 'Терракота' },
-  { color: '#1f9d74', label: 'Изумруд' },
-  { color: '#d9822b', label: 'Охра' },
-  { color: '#d4497a', label: 'Кармин' },
-  { color: '#4b5563', label: 'Графит' },
 ];
 
 export function isValidHexColor(hex: string): boolean {
@@ -264,65 +220,29 @@ export function getThemePreset(themeId: ThemeId): ThemePreset {
   return THEME_PRESETS.find((preset) => preset.id === themeId) ?? THEME_PRESETS[0];
 }
 
-/** Generates a full Material You tonal dark palette from any accent color. */
-export function buildMaterialDynamicTokens(accentHex: string): ThemeTokens {
-  const hsv = hexToHsv(accentHex) ?? { h: 225, s: 0.6, v: 0.9 };
-  const h = hsv.h;
-  const c = hsv.s < 0.08 ? 0.04 : Math.min(0.42, Math.max(0.14, hsv.s * 0.42));
-  return {
-    canvas: hsvToHex(h, c * 0.88, 0.085),
-    shell: hsvToHex(h, c * 0.92, 0.118),
-    bg: hsvToHex(h, c * 0.92, 0.13),
-    panel: hsvToHex(h, c * 0.96, 0.175),
-    elevated: hsvToHex(h, c * 0.96, 0.21),
-    control: hsvToHex(h, c, 0.235),
-    hover: hsvToHex(h, c, 0.28),
-    borderSoft: hsvToHex(h, c * 0.92, 0.265),
-    border: hsvToHex(h, c * 0.92, 0.33),
-    ink: hsvToHex(h, Math.min(0.14, c * 0.32), 0.97),
-    muted: hsvToHex(h, Math.min(0.32, c * 0.72), 0.73),
-    danger: '#f06262',
-  };
-}
-
-export function resolveThemeTokens(
-  themeId: ThemeId,
-  accentColor?: string
-): ThemeTokens {
-  const preset = getThemePreset(themeId);
-  if (themeId === 'midnight') {
-    const accent =
-      accentColor && isValidHexColor(accentColor)
-        ? accentColor
-        : preset.defaultAccent;
-    return buildMaterialDynamicTokens(accent);
-  }
-  return preset.tokens;
+export function resolveThemeTokens(themeId: ThemeId): ThemeTokens {
+  return getThemePreset(themeId).tokens;
 }
 
 export function applyThemeToDom(opts: {
-  themeId: ThemeId;
-  accentColor?: string;
+  themeId: ThemeId | string;
   customCanvasBg?: string | null;
-  uiScale?: 'compact' | 'normal' | 'large';
-  fontPreset?: FontPresetId;
-  customFontFamily?: string | null;
+  uiScale?: number | 'compact' | 'normal' | 'large';
 }): void {
   if (typeof document === 'undefined') return;
 
-  const preset = getThemePreset(opts.themeId);
-  const accent =
-    opts.accentColor && isValidHexColor(opts.accentColor)
-      ? opts.accentColor
-      : preset.defaultAccent;
-  const tokens = resolveThemeTokens(preset.id, accent);
-  const accentHover = computeAccentHover(accent, preset.isDark);
+  const normalizedId = normalizeThemeId(opts.themeId);
+  const preset = getThemePreset(normalizedId);
+  const tokens = preset.tokens;
+  const accent = preset.defaultAccent;
+  const accentHover = preset.isDark ? '#ffffff' : '#27272a';
   const canvasBg =
     opts.customCanvasBg && isValidHexColor(opts.customCanvasBg)
       ? opts.customCanvasBg
       : tokens.canvas;
 
   const root = document.documentElement;
+  // Legacy Tailwind tokens mapped to silver-monochrome palette
   root.style.setProperty('--color-ui-shell', tokens.shell);
   root.style.setProperty('--color-paper-bg', tokens.bg);
   root.style.setProperty('--color-paper-canvas', canvasBg);
@@ -338,11 +258,83 @@ export function applyThemeToDom(opts: {
   root.style.setProperty('--color-paper-muted', tokens.muted);
   root.style.setProperty('--color-paper-danger', tokens.danger);
 
-  const fonts = getFontStacks(opts.fontPreset ?? 'lytkin', opts.customFontFamily);
-  root.style.setProperty('--font-ui', fonts.ui);
-  root.style.setProperty('--font-display', fonts.display);
+  // Unified semantic UI3 tokens
+  root.style.setProperty('--bg-shell', tokens.shell);
+  root.style.setProperty('--bg-chrome', tokens.bg);
+  root.style.setProperty('--bg-panel', tokens.panel);
+  root.style.setProperty('--bg-modal', tokens.elevated);
+  root.style.setProperty('--bg-field', tokens.control);
+  root.style.setProperty('--bg-seg-track', preset.isDark ? '#101013' : '#e4e4e8');
+  root.style.setProperty('--bg-canvas', canvasBg);
+  root.style.setProperty('--border-subtle', tokens.borderSoft);
+  root.style.setProperty(
+    '--border-hover',
+    preset.isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.16)'
+  );
+  root.style.setProperty(
+    '--border-active',
+    preset.isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(0, 0, 0, 0.32)'
+  );
+  root.style.setProperty(
+    '--inner-highlight',
+    preset.isDark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.08)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)'
+  );
+  root.style.setProperty('--text-primary', tokens.ink);
+  root.style.setProperty('--text-secondary', preset.isDark ? '#a1a1aa' : '#52525b');
+  root.style.setProperty('--text-muted', tokens.muted);
+  root.style.setProperty(
+    '--seg-active-bg',
+    preset.isDark
+      ? 'linear-gradient(180deg, #2d2d33 0%, #25252a 100%)'
+      : 'linear-gradient(180deg, #ffffff 0%, #f4f4f6 100%)'
+  );
+  root.style.setProperty(
+    '--seg-active-shadow',
+    preset.isDark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 3px rgba(0, 0, 0, 0.45)'
+      : 'inset 0 1px 0 #ffffff, 0 1px 3px rgba(0, 0, 0, 0.12)'
+  );
+  root.style.setProperty(
+    '--card-active-bg',
+    preset.isDark
+      ? 'linear-gradient(180deg, #25252b 0%, #1e1e23 100%)'
+      : 'linear-gradient(180deg, #ffffff 0%, #f4f4f6 100%)'
+  );
+  root.style.setProperty(
+    '--card-active-shadow',
+    preset.isDark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.35)'
+      : 'inset 0 1px 0 #ffffff, 0 4px 12px rgba(0, 0, 0, 0.08)'
+  );
+  root.style.setProperty(
+    '--cta-bg',
+    preset.isDark
+      ? 'linear-gradient(180deg, #ffffff 0%, #e4e4e7 100%)'
+      : 'linear-gradient(180deg, #27272a 0%, #111114 100%)'
+  );
+  root.style.setProperty(
+    '--cta-bg-hover',
+    preset.isDark
+      ? 'linear-gradient(180deg, #ffffff 0%, #f4f4f6 100%)'
+      : 'linear-gradient(180deg, #323238 0%, #18181b 100%)'
+  );
+  root.style.setProperty('--cta-text', preset.isDark ? '#09090b' : '#ffffff');
+  root.style.setProperty(
+    '--cta-shadow',
+    preset.isDark
+      ? '0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.9)'
+      : '0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
+  );
+  root.style.setProperty('--tool-active-bg', preset.isDark ? '#f4f4f6' : '#18181b');
+  root.style.setProperty('--tool-active-fg', preset.isDark ? '#09090b' : '#ffffff');
+  root.style.setProperty('--canvas-selection', getCanvasSelectionColor(preset.id));
+  root.style.setProperty('--canvas-guide-bleed', preset.isDark ? '#f43f5e' : '#e11d48');
+  root.style.setProperty('--canvas-guide-safe', getCanvasSelectionColor(preset.id));
 
+  const scalePct = normalizeUiScale(opts.uiScale);
+  root.style.setProperty('--ui-scale', (scalePct / 100).toFixed(3));
   root.dataset.theme = preset.id;
-  root.dataset.uiScale = opts.uiScale ?? 'normal';
-  root.dataset.fontPreset = opts.fontPreset ?? 'lytkin';
+  root.dataset.uiScale = uiScaleToTier(scalePct);
 }

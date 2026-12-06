@@ -179,7 +179,7 @@ export function TutorialSpotlight({
           <button
             type="button"
             onClick={clearHighlight}
-            className="h-6 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-6 rounded-lg ui-cta px-2.5 text-[11px] font-medium  hover:opacity-90"
           >
             Понятно
           </button>

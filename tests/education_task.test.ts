@@ -13,11 +13,12 @@ import { mmToPx } from '../src/core/units';
 import { BUILTIN_TASKS } from '../src/education/builtinTasks';
 import { DEMO_ITEMS } from '../src/education/demoScenes';
 import {
-  buildTaskSubmissionZip,
+  buildTaskSubmissionLocus,
   evaluateTask,
   parseLocusTaskBytes,
   serializeLocusTask,
 } from '../src/education/taskEvaluator';
+import { parseLocusArchive } from '../src/export/projectFile';
 import { useTaskStore } from '../src/education/taskStore';
 import type { LocusTask } from '../src/education/taskTypes';
 
@@ -163,23 +164,23 @@ describe('Education tasks (.locus-task)', () => {
     expect(byId.c_colors).toBe(true);
   });
 
-  it('builds a submission zip with project.locus, print.pdf, and report.html', async () => {
+  it('builds a single submission .locus archive with embedded submission.json', async () => {
     const task = BUILTIN_TASKS[2];
     const scene = makeScene({ layers: [makePath('logo_bg', '#0f172a'), makeText('logo_txt', 'ЛОГО')] });
-    const zipBytes = await buildTaskSubmissionZip(
+    const locusBytes = await buildTaskSubmissionLocus(
       task,
       scene,
       { name: 'Иванов Иван', group: 'Р-21' },
       new Set()
     );
 
-    const zip = await JSZip.loadAsync(zipBytes);
-    expect(zip.file('project.locus')).toBeTruthy();
-    expect(zip.file('print.pdf')).toBeTruthy();
-    const reportHtml = await zip.file('report.html')?.async('string');
-    expect(reportHtml).toContain('Иванов Иван');
-    expect(reportHtml).toContain('Р-21');
-    expect(reportHtml).toContain(task.title);
+    const parsed = await parseLocusArchive(locusBytes);
+    expect(parsed.submission?.studentName).toBe('Иванов Иван');
+    expect(parsed.submission?.task?.id).toBe(task.id);
+    const zip = await JSZip.loadAsync(locusBytes);
+    const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+    expect(names).toContain('scene.json');
+    expect(names).toContain('submission.json');
   });
 
   it('updates taskStore state cleanly and ships 4 built-in tasks', () => {

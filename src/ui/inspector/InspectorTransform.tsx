@@ -8,6 +8,10 @@ import {
   Link2Off,
 } from 'lucide-react';
 import type { AlignMode } from '../../core/commands';
+import {
+  applyPathCornerRadius,
+  getPathCornerRadius,
+} from '../../core/cornerRadius';
 import { clamp, computeLayerLocalBBox } from '../../core/math';
 import { BLEND_MODE_OPTIONS } from '../../core/paint';
 import type { BlendMode, Layer } from '../../core/types';
@@ -47,6 +51,8 @@ export function InspectorTransform({
   const baseH = canEditH ? localBox.height : 1;
   const curW = canEditW ? Math.abs(layer.scaleX) * baseW : 0;
   const curH = canEditH ? Math.abs(layer.scaleY) * baseH : 0;
+  const pathCornerState = layer.type === 'path' ? getPathCornerRadius(layer) : null;
+  const maxPathCornerRadius = Math.max(1, Math.floor(Math.min(curW, curH) / 2));
 
   const aspectRatioRef = useRef<number>(curH > 1e-4 ? curW / curH : 1);
 
@@ -166,6 +172,31 @@ export function InspectorTransform({
           }
         />
       </div>
+
+      {layer.type === 'path' && pathCornerState && (
+        pathCornerState.blockedBy ? (
+          <div className="rounded-lg bg-ui-control px-2.5 py-1.5 text-[11px] text-paper-muted">
+            Скругление недоступно, пока активен другой эффект искажения
+          </div>
+        ) : (
+          <ScrubPill
+            label="Скругление"
+            value={pathCornerState.radius}
+            min={0}
+            max={maxPathCornerRadius}
+            step={1}
+            unit="px"
+            defaultValue={0}
+            onChange={(radius) =>
+              onUpdateLayers([layer.id], (current) =>
+                current.type === 'path'
+                  ? { ...current, ...applyPathCornerRadius(current, radius) }
+                  : current
+              )
+            }
+          />
+        )
+      )}
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Режим наложения</span>

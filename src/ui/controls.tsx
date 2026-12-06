@@ -192,7 +192,7 @@ export function Checkbox({
       <span
         className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors ${
           checked
-            ? 'border-paper-accent bg-paper-accent text-white'
+            ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
             : 'border-paper-border bg-paper-bg'
         }`}
       >

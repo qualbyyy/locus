@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { UI_SCREEN_PRESETS, type Artboard, type Layer } from '../core/types';
 import { findLayerById, flattenLayers, isContainerLayer } from '../core/layerTree';
+import { HintTooltip } from './HintTooltip';
 
 interface LayersPanelProps {
   layers: Layer[];
@@ -582,6 +583,100 @@ export function LayersPanel({
         </div>
       )}
 
+      <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] px-2">
+        <div className="flex items-center gap-1">
+          {onGroupSelected && (
+            <HintTooltip
+              title="Сгруппировать"
+              shortcut="Ctrl+G"
+              description="Объединяет выбранные слои в одну папку"
+              disabled={selectedIds.length < 2}
+              disabledReason="Выделите 2 или больше слоёв (Shift + клик)"
+            >
+              <button
+                type="button"
+                disabled={selectedIds.length < 2}
+                onClick={onGroupSelected}
+                className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+              >
+                <Group className="h-3 w-3" strokeWidth={1.75} />
+                <span>Группа</span>
+              </button>
+            </HintTooltip>
+          )}
+          {onCreateClipMask && (
+            <HintTooltip
+              title="Маска по форме"
+              description="Обрезает нижний слой по форме верхней фигуры (обтравочная маска)"
+              disabled={selectedIds.length < 2}
+              disabledReason="Выделите фигуру и слой под ней (2+ слоя)"
+            >
+              <button
+                type="button"
+                disabled={selectedIds.length < 2}
+                onClick={onCreateClipMask}
+                className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+              >
+                <Scissors className="h-3 w-3" strokeWidth={1.75} />
+                <span>Маска</span>
+              </button>
+            </HintTooltip>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5">
+          <HintTooltip
+            title="Выше"
+            shortcut="]"
+            description="Поднимает слой ближе к зрителю"
+            disabled={!primarySelectedId}
+            disabledReason="Сначала выберите слой"
+          >
+            <button
+              type="button"
+              disabled={!primarySelectedId}
+              onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'up', false)}
+              aria-label="Выше (])"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </HintTooltip>
+          <HintTooltip
+            title="Ниже"
+            shortcut="["
+            description="Опускает слой под другие"
+            disabled={!primarySelectedId}
+            disabledReason="Сначала выберите слой"
+          >
+            <button
+              type="button"
+              disabled={!primarySelectedId}
+              onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'down', false)}
+              aria-label="Ниже ([)"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </HintTooltip>
+          <HintTooltip
+            title="Удалить слой"
+            shortcut="Delete"
+            disabled={!primarySelectedId}
+            disabledReason="Сначала выберите слой"
+          >
+            <button
+              type="button"
+              disabled={!primarySelectedId}
+              onClick={() => primarySelectedId && onDeleteLayer(primarySelectedId)}
+              aria-label="Удалить (Delete)"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-danger disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </HintTooltip>
+        </div>
+      </div>
+
       {layers.length === 0 ? (
         <div
           data-tour="layers.list"
@@ -591,70 +686,20 @@ export function LayersPanel({
           <p className="mt-1 text-[11px] text-paper-muted/80">
             Выберите B, P, T или I, чтобы добавить фигуру, текст или картинку
           </p>
+          <p className="mt-2 text-[10.5px] text-paper-muted/70">
+            Слои выше в списке перекрывают слои ниже
+          </p>
         </div>
       ) : (
         <ul data-tour="layers.list" className="panel-scroll flex-1 py-1 pr-1.5">
           {renderRows(layers, 0)}
+          {layers.length <= 2 && (
+            <li className="px-3 pt-2 text-[10.5px] text-paper-muted/70">
+              Слои выше в списке перекрывают слои ниже
+            </li>
+          )}
         </ul>
       )}
-
-      <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-t border-ui-border-soft px-2">
-        <div className="flex items-center gap-1">
-          {onGroupSelected && (
-            <button
-              type="button"
-              disabled={selectedIds.length < 2}
-              onClick={onGroupSelected}
-              title="Сгруппировать (Ctrl+G)"
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
-            >
-              <Group className="h-3 w-3" strokeWidth={1.75} />
-              <span>Группа</span>
-            </button>
-          )}
-          {onCreateClipMask && (
-            <button
-              type="button"
-              disabled={selectedIds.length < 2}
-              onClick={onCreateClipMask}
-              title="Обтравочная маска"
-              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
-            >
-              <Scissors className="h-3 w-3" strokeWidth={1.75} />
-              <span>Маска</span>
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            disabled={!primarySelectedId}
-            onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'up', false)}
-            title="Выше (])"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            disabled={!primarySelectedId}
-            onClick={() => primarySelectedId && onMoveLayer(primarySelectedId, 'down', false)}
-            title="Ниже ([)"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            disabled={!primarySelectedId}
-            onClick={() => primarySelectedId && onDeleteLayer(primarySelectedId)}
-            title="Удалить (Delete)"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-danger disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        </div>
-      </div>
     </section>
   );
 }

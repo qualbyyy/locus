@@ -240,7 +240,7 @@ export function GlobalSwatchesSection({
                 setEditingId(null);
               }
             }}
-            className="flex h-6 items-center justify-center gap-1 rounded-lg bg-paper-accent px-2 text-[10px] font-medium text-white hover:opacity-90"
+            className="flex h-6 items-center justify-center gap-1 rounded-lg ui-cta px-2 text-[10px] font-medium  hover:opacity-90"
           >
             <Check className="h-3 w-3" strokeWidth={2} />
             <span>Обновить везде</span>

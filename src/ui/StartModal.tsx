@@ -38,6 +38,7 @@ import { openLocusFromBytes } from '../export/projectFile';
 import { pickOpenFile, saveFileBytes } from '../platform/io';
 import { NumberField } from './InspectorControls';
 import { ColorField, Select } from './controls';
+import { LocusMark } from './LocusMark';
 
 export type StartTabId = 'digital' | 'print' | 'practicum' | 'demo';
 
@@ -312,7 +313,7 @@ export function StartModal({
       <div className="animate-modal-in flex h-[min(640px,88vh)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
-            <img src="/icon.svg" alt="Locus" className="h-5 w-5 rounded-lg" />
+            <LocusMark variant="flat" size={20} className="text-[var(--text-primary)]" />
             <h2 className="text-[14px] font-semibold text-paper-ink">
               Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
             </h2>
@@ -327,7 +328,7 @@ export function StartModal({
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-ui-border-soft bg-ui-control/40 px-4 py-2">
+        <div className="ui-seg-track mx-4 mt-2.5 grid grid-cols-4 gap-1 rounded-xl p-1">
           {START_TABS.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -335,14 +336,14 @@ export function StartModal({
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
                   active
-                    ? 'bg-paper-accent text-white shadow-xs'
-                    : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+                    ? 'ui-seg-active'
+                    : 'text-paper-muted hover:text-paper-ink'
                 }`}
               >
                 <Icon
-                  className={`h-3.5 w-3.5 ${active ? 'text-white' : 'text-paper-muted'}`}
+                  className={`h-3.5 w-3.5 ${active ? 'text-paper-ink' : 'text-paper-muted'}`}
                   strokeWidth={1.75}
                 />
                 <span>{label}</span>
@@ -374,7 +375,7 @@ export function StartModal({
               <button
                 type="button"
                 onClick={() => onRestoreDraft(draft.scene)}
-                className="h-7 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                className="h-7 rounded-lg ui-cta px-2.5 text-[11px] font-medium  hover:opacity-90"
               >
                 Восстановить
               </button>
@@ -600,7 +601,7 @@ export function StartModal({
               </div>
               <button
                 type="submit"
-                className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-paper-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover"
+                className="ui-cta h-9 shrink-0 whitespace-nowrap rounded-xl px-4 text-[12px] font-medium transition-opacity"
               >
                 Создать документ
               </button>
@@ -770,7 +771,7 @@ export function StartModal({
               </button>
               <button
                 type="submit"
-                className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-paper-accent px-4 text-[12px] font-medium text-white transition-colors hover:bg-paper-accent-hover"
+                className="h-9 shrink-0 whitespace-nowrap rounded-xl ui-cta px-4 text-[12px] font-medium  transition-colors hover:opacity-90"
               >
                 Создать печатный макет
               </button>
@@ -783,14 +784,14 @@ export function StartModal({
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[12px] text-paper-muted">
-                  Учебные задания с автопроверкой и сборкой `.zip`-архива для преподавателя.
+                  Учебные задания с автопроверкой и сдачей в `.locus` для преподавателя.
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {onCreateTaskInBuilder && (
                     <button
                       type="button"
                       onClick={onCreateTaskInBuilder}
-                      className="flex h-7 items-center gap-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                      className="flex h-7 items-center gap-1 rounded-lg ui-cta px-2.5 text-[11px] font-medium  hover:opacity-90"
                     >
                       <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                       <span>Создать</span>
@@ -894,7 +895,7 @@ export function StartModal({
                                   setRenamingTaskId(null);
                                   onNotice?.('Задание обновлено');
                                 }}
-                                className="flex h-6 items-center gap-1 rounded-md bg-paper-accent px-2 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                                className="flex h-6 items-center gap-1 rounded-md ui-cta px-2 text-[10px] font-medium  hover:opacity-90"
                               >
                                 <Check className="h-3 w-3" strokeWidth={2} />
                                 <span>Сохранить</span>
@@ -949,7 +950,7 @@ export function StartModal({
                                 <button
                                   type="button"
                                   onClick={() => onOpenTask?.(task)}
-                                  className="h-7 flex-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                                  className="h-7 flex-1 rounded-lg ui-cta px-2.5 text-[11px] font-medium  hover:opacity-90"
                                 >
                                   Начать задание
                                 </button>
@@ -1065,7 +1066,7 @@ export function StartModal({
                         setNewDemoSubtitle('Демонстрация макета из редактора');
                         setNewDemoBadges('Демо, Макет');
                       }}
-                      className="flex h-7 items-center gap-1 rounded-lg bg-paper-accent px-2.5 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                      className="flex h-7 items-center gap-1 rounded-lg ui-cta px-2.5 text-[11px] font-medium  hover:opacity-90"
                     >
                       <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                       <span>Из текущего макета</span>
@@ -1163,7 +1164,7 @@ export function StartModal({
                         setCreatingDemoFromScene(false);
                         onNotice?.(`Демо «${created.title}» сохранено`);
                       }}
-                      className="h-7 rounded-lg bg-paper-accent px-3 text-[11px] font-medium text-white hover:bg-paper-accent-hover"
+                      className="h-7 rounded-lg ui-cta px-3 text-[11px] font-medium  hover:opacity-90"
                     >
                       Добавить в демо
                     </button>
@@ -1227,7 +1228,7 @@ export function StartModal({
                                 setEditingDemoId(null);
                                 onNotice?.('Демо обновлено');
                               }}
-                              className="flex h-6 items-center gap-1 rounded-md bg-paper-accent px-2 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                              className="flex h-6 items-center gap-1 rounded-md ui-cta px-2 text-[10px] font-medium  hover:opacity-90"
                             >
                               <Check className="h-3 w-3" strokeWidth={2} />
                               <span>Сохранить</span>
@@ -1287,7 +1288,7 @@ export function StartModal({
                                     onOpenDemoScene?.(item.scene);
                                   }
                                 }}
-                                className="flex h-8 items-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+                                className="flex h-8 items-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90"
                               >
                                 <Play className="h-3.5 w-3.5" strokeWidth={1.75} />
                                 <span>Открыть</span>

@@ -390,7 +390,7 @@ export function RasterExportModal({
             type="button"
             disabled={isExporting}
             onClick={() => void handleConfirm()}
-            className="h-7 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="h-7 rounded-lg ui-cta px-3.5 text-[12px] font-medium  hover:opacity-90 disabled:opacity-50"
           >
             {isExporting ? 'Сохранение…' : `Экспортировать ${format.toUpperCase()}`}
           </button>

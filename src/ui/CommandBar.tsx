@@ -692,7 +692,7 @@ export function CommandBar({
                 type="button"
                 onClick={submit}
                 disabled={!prompt.trim()}
-                className="flex items-center gap-1.5 rounded-lg bg-paper-accent px-3 py-1 text-[12px] font-medium text-white hover:bg-paper-accent-hover disabled:cursor-default disabled:opacity-40"
+                className="flex items-center gap-1.5 rounded-lg ui-cta px-3 py-1 text-[12px] font-medium  hover:opacity-90 disabled:cursor-default disabled:opacity-40"
               >
                 <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
                 Выполнить

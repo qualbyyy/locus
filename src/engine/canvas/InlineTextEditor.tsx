@@ -288,7 +288,7 @@ export function InlineTextEditor({
               color: getPrimaryColor(editingLayer.fill, '#1c1b1a'),
               transformOrigin: `${originX}px 0px`,
               transform: `rotate(${worldTransform.rotation}deg) scale(${worldTransform.scaleX}, ${worldTransform.scaleY})`,
-              outline: '1px dashed var(--color-paper-accent)',
+              outline: '1px dashed var(--canvas-selection)',
               outlineOffset: '2px',
             }
       }

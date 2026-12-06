@@ -51,7 +51,7 @@ export function InspectorVectorOps({
   return (
     <div data-tour="inspector.vectorOps">
       <CollapsibleSection
-        title="Операции с контуром"
+        title="Работа с формой"
         badge={`Узлов: ${anchorCount}`}
         defaultOpen={false}
       >
@@ -105,7 +105,7 @@ export function InspectorVectorOps({
             onClick={() => setOffsetCopyBehind((v) => !v)}
             className={`rounded-lg border px-1.5 py-0.5 text-[10px] ${
               offsetCopyBehind
-                ? 'border-paper-accent bg-paper-accent text-white'
+                ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                 : 'border-paper-border bg-paper-bg text-paper-muted'
             }`}
           >

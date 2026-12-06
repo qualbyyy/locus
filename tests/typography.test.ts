@@ -16,7 +16,6 @@ import {
 } from '../src/core/fonts';
 import {
   DEFAULT_AI_CONFIG,
-  DEFAULT_SETTINGS,
   sanitizeSettings,
   useSettingsStore,
 } from '../src/core/settings';
@@ -47,30 +46,15 @@ describe('UI typography presets', () => {
     expect(getFontStacks('custom', null).ui).toContain('Locus Custom');
   });
 
-  it('defaults AI to OpenAI and applies font settings to the DOM', () => {
+  it('defaults AI to OpenAI and applies studio theme tokens to the DOM', () => {
     expect(DEFAULT_AI_CONFIG.provider).toBe('openai');
-
-    const settings = sanitizeSettings({
-      fontPreset: 'editorial',
-      customFontFamily: '  My Font  ',
-    });
-    expect(settings.fontPreset).toBe('editorial');
-    expect(settings.customFontFamily).toBe('My Font');
-    expect(sanitizeSettings({ fontPreset: 'unknown' }).fontPreset).toBe(
-      DEFAULT_SETTINGS.fontPreset
-    );
 
     applyThemeToDom({
       themeId: 'paper',
-      fontPreset: 'editorial',
-      customFontFamily: null,
     });
     const root = document.documentElement;
-    expect(root.dataset.fontPreset).toBe('editorial');
-    expect(root.style.getPropertyValue('--font-ui')).toContain('Golos Text');
-    expect(root.style.getPropertyValue('--font-display')).toContain(
-      'Playfair Display'
-    );
+    expect(root.dataset.theme).toBe('studio');
+    expect(root.style.getPropertyValue('--canvas-selection')).toBe('#0284c7');
   });
 
   it('toggles interface animations through settings', () => {

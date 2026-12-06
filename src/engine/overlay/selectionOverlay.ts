@@ -1,3 +1,7 @@
+import {
+  canShowPathCornerHandles,
+  getPathCornerRadius,
+} from '../../core/cornerRadius';
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
 import { detectSmartSelection } from '../../core/smartSelection';
 import { hexToRgb } from '../../core/themes';
@@ -219,6 +223,29 @@ export function renderSelectOverlay(
         ch.strokeWidth = strokeW;
         ch.data = { cornerRadiusHandle: c.idx, layerId: layer.id };
         overlayLayer.addChild(ch);
+      }
+    } else if (layer.type === 'path' && canShowPathCornerHandles(layer)) {
+      const baseBox = resolveLayerLocalBBox(layer, scene.layers, { effectivePath: false });
+      const screenW = Math.abs(baseBox.width * layer.scaleX) * zoom;
+      const screenH = Math.abs(baseBox.height * layer.scaleY) * zoom;
+      if (screenW >= 28 && screenH >= 28) {
+        const currentR = getPathCornerRadius(layer).radius;
+        const maxR = Math.min(baseBox.width, baseBox.height) / 2;
+        const off = Math.min(Math.max(10 / zoom, currentR), maxR);
+        const cornerPts: Array<{ idx: 0 | 1 | 2 | 3; pt: Point2D }> = [
+          { idx: 0, pt: applyMatrixToPoint(worldM, { x: baseBox.x + off, y: baseBox.y + off }) },
+          { idx: 1, pt: applyMatrixToPoint(worldM, { x: baseBox.x + baseBox.width - off, y: baseBox.y + off }) },
+          { idx: 2, pt: applyMatrixToPoint(worldM, { x: baseBox.x + baseBox.width - off, y: baseBox.y + baseBox.height - off }) },
+          { idx: 3, pt: applyMatrixToPoint(worldM, { x: baseBox.x + off, y: baseBox.y + baseBox.height - off }) },
+        ];
+        for (const c of cornerPts) {
+          const ch = new scope.Path.Circle(new scope.Point(c.pt.x, c.pt.y), 3.5 / zoom);
+          ch.fillColor = new scope.Color(WHITE_HEX);
+          ch.strokeColor = new scope.Color(accentHex);
+          ch.strokeWidth = strokeW;
+          ch.data = { cornerRadiusHandle: c.idx, layerId: layer.id };
+          overlayLayer.addChild(ch);
+        }
       }
     }
     return;

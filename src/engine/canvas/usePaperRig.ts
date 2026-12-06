@@ -5,6 +5,7 @@ import { subscribeAssets } from '../../core/assets';
 import { subscribeFonts } from '../../core/fonts';
 import { findLayerById } from '../../core/layerTree';
 import { useSettingsStore } from '../../core/settings';
+import { getCanvasSelectionColor } from '../../core/themes';
 import type { Scene, SelectedNodeRef, ToolType } from '../../core/types';
 import { renderOverlay } from '../overlay';
 import { syncSceneToPaper } from '../sync';
@@ -65,7 +66,7 @@ export function usePaperRig({
   const gridOpacity = useSettingsStore((s) => s.settings.gridOpacity);
   const showGuides = useSettingsStore((s) => s.settings.showGuides);
   const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
-  const accentColor = useSettingsStore((s) => s.settings.accentColor);
+  const themeId = useSettingsStore((s) => s.settings.themeId);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -125,7 +126,7 @@ export function usePaperRig({
         hoveredMaskId: overlayExtrasRef.current.hoveredMaskId,
         hoveredTextPathId: overlayExtrasRef.current.hoveredTextPathId,
         editingTextCaret: overlayExtrasRef.current.editingTextCaret,
-        accentColor: settings.accentColor,
+        accentColor: getCanvasSelectionColor(settings.themeId),
         grid: {
           show: settings.showGrid,
           size: settings.gridSize,
@@ -164,7 +165,7 @@ export function usePaperRig({
       artboardLayer.removeChildren();
 
       const zoom = Math.max(0.05, scope.view.zoom);
-      const accentHex = useSettingsStore.getState().settings.accentColor || '#da7756';
+      const accentHex = getCanvasSelectionColor(useSettingsStore.getState().settings.themeId);
       const artboards = getSceneArtboards(targetScene);
       const rects: paper.Path.Rectangle[] = [];
       const labels: paper.PointText[] = [];
@@ -346,7 +347,7 @@ export function usePaperRig({
     drawArtboard(rig, sceneRef.current, activeArtboardId);
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
-  }, [accentColor, activeArtboardId, drawArtboard, redrawOverlayFromRefs]);
+  }, [themeId, activeArtboardId, drawArtboard, redrawOverlayFromRefs]);
 
   useEffect(() => {
     const rig = rigRef.current;
@@ -354,7 +355,7 @@ export function usePaperRig({
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
   }, [
-    accentColor,
+    themeId,
     activeGradientTarget,
     gridOpacity,
     gridSize,

@@ -340,7 +340,7 @@
         state.shapes.forEach((s, i) => {
           s.fill = palette[i % palette.length];
         });
-        showFeedback("Применена палитра «Терракота»");
+        showFeedback("Применена палитра Locus");
       } else if (preset === "center") {
         state.shapes.forEach((s) => {
           s.x = Math.round((480 - s.w) / 2);

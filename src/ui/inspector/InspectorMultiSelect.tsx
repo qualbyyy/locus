@@ -230,17 +230,18 @@ export function InspectorMultiSelect({
       />
 
       <CollapsibleSection
-        title="Обтравочная маска"
+        title="Маска по форме"
         defaultOpen={hasSelectedMaskOrMasked}
       >
         <button
           type="button"
           disabled={selectedPathIds.length === 0}
           onClick={() => onCreateClipMask(selectedIds)}
+          title="Обрезает нижний слой по контуру верхней фигуры (обтравочная маска)"
           className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-ui-border-soft bg-ui-control text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
         >
           <Crop className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-          <span>Создать обтравочную маску</span>
+          <span>Сделать маску по форме</span>
         </button>
         {hasSelectedMaskOrMasked && (
           <button

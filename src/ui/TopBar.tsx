@@ -8,10 +8,13 @@ import {
   AlignStartVertical,
   ClipboardCheck,
   Combine,
+  Copy,
+  Download,
   GraduationCap,
   Group,
   LayoutGrid,
   LayoutList,
+  Minus,
   PanelLeft,
   Redo2,
   RotateCcw,
@@ -21,20 +24,24 @@ import {
   SlidersHorizontal,
   Sparkles,
   Spline,
+  Square,
   SquaresIntersect,
   SquaresSubtract,
   SquaresUnite,
   Undo2,
   Ungroup,
+  X,
 } from 'lucide-react';
 import type { AlignMode } from '../core/commands';
-import type {
-  PanelArrangement,
-  ToolbarPosition,
-  UiScale,
-  WorkspaceLayout,
-} from '../core/settings';
+import type { PanelArrangement, UiScale } from '../core/settings';
 import type { BooleanOp } from '../engine/booleans';
+import { isTauri } from '../platform/io';
+import {
+  closeAppWindow,
+  minimizeAppWindow,
+  subscribeWindowMaximized,
+  toggleMaximizeAppWindow,
+} from '../platform/windowControls';
 import { MenuBar, type MenuBarActions, type MenuBarState } from './MenuBar';
 
 export interface ActiveTaskSummary {
@@ -63,14 +70,10 @@ interface TopBarProps {
   classroomMode?: boolean;
   courseLabel?: string | null;
   onFitArtboard: () => void;
+  onExportDocument?: () => void;
   onOpenSettings: () => void;
-  workspaceLayout?: WorkspaceLayout;
-  onChangeWorkspaceLayout?: (layout: WorkspaceLayout) => void;
-  onToggleWorkspaceLayout?: () => void;
   panelArrangement?: PanelArrangement;
   onChangePanelArrangement?: (arrangement: PanelArrangement) => void;
-  toolbarPosition?: ToolbarPosition;
-  onChangeToolbarPosition?: (pos: ToolbarPosition) => void;
   uiScale?: UiScale;
   onChangeUiScale?: (scale: UiScale) => void;
   showToolbar?: boolean;
@@ -99,70 +102,10 @@ interface TopBarProps {
 }
 
 const CAPSULE_CLS =
-  'pointer-events-auto flex h-10 items-center gap-1 rounded-xl border border-ui-border-soft bg-paper-panel px-1.5 shadow-sm';
+  'flex h-8 items-center gap-1';
 
 const ICON_BTN_CLS =
   'flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
-
-function WorkspaceLayoutIcon({
-  layout,
-  className = 'h-3.5 w-3.5',
-}: {
-  layout: WorkspaceLayout;
-  className?: string;
-}) {
-  if (layout === 'island') {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={className}
-        aria-hidden="true"
-      >
-        <rect x="1.5" y="2.5" width="3.5" height="11" rx="1.2" />
-        <rect x="11" y="2.5" width="3.5" height="11" rx="1.2" />
-        <rect x="6.5" y="10.5" width="3" height="2.8" rx="0.9" />
-      </svg>
-    );
-  }
-  if (layout === 'free') {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={className}
-        aria-hidden="true"
-      >
-        <rect x="1.75" y="2" width="6" height="7" rx="1.5" />
-        <rect x="8.25" y="6.5" width="6" height="7.5" rx="1.5" />
-        <path d="M11.25 2v3M9.75 3.5h3" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect x="1.5" y="2" width="13" height="12" rx="2" />
-      <path d="M5.25 2v12M10.75 2v12" />
-    </svg>
-  );
-}
 
 export function TopBar({
   documentName,
@@ -183,15 +126,11 @@ export function TopBar({
   classroomMode = false,
   courseLabel = null,
   onFitArtboard,
+  onExportDocument,
   onOpenSettings,
-  workspaceLayout = 'dock',
-  onChangeWorkspaceLayout,
-  onToggleWorkspaceLayout,
   panelArrangement = 'standard',
   onChangePanelArrangement,
-  toolbarPosition = 'left',
-  onChangeToolbarPosition,
-  uiScale = 'normal',
+  uiScale = 100,
   onChangeUiScale,
   showToolbar = true,
   onToggleToolbar,
@@ -218,8 +157,29 @@ export function TopBar({
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(documentName);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+  const desktopWindow = isTauri();
+
+  useEffect(() => {
+    if (!desktopWindow) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void subscribeWindowMaximized((max) => {
+      if (active) setIsMaximized(max);
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [desktopWindow]);
 
   useEffect(() => {
     if (!layoutMenuOpen) return;
@@ -263,18 +223,9 @@ export function TopBar({
     setIsEditingName(false);
   };
 
-  const isFloatingChrome = workspaceLayout === 'island' || workspaceLayout === 'free';
-  const isFreeLayout = workspaceLayout === 'free';
-
   return (
-    <header
-      className={
-        isFloatingChrome
-          ? 'pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-2.5'
-          : 'flex h-11 shrink-0 items-center justify-between gap-2 bg-ui-shell px-1.5 pt-1.5'
-      }
-    >
-      {/* Left Capsule: Locus Menu + Document Name + Undo/Redo */}
+    <header className="flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
+      {/* Left: Locus Menu + Document Name + Undo/Redo */}
       <div className={CAPSULE_CLS}>
         <MenuBar state={menuState} actions={menuActions} compact />
 
@@ -342,9 +293,16 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Center Contextual Capsule: shown only when layers are selected */}
-      {selectedCount > 0 && (
-        <div className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}>
+      {/* Center: Draggable window spacer + optional selection quick bar */}
+      <div
+        data-tauri-drag-region={desktopWindow ? true : undefined}
+        onDoubleClick={() => {
+          if (desktopWindow) void toggleMaximizeAppWindow();
+        }}
+        className="flex min-w-6 flex-1 items-center justify-center self-stretch"
+      >
+        {selectedCount > 0 && (
+          <div className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}>
           <div className="flex items-center gap-0.5">
             {selectedCount >= 2 && onGroup && (
               <button
@@ -503,9 +461,10 @@ export function TopBar({
             )}
           </div>
         </div>
-      )}
+        )}
+      </div>
 
-      {/* Right Capsule: Classroom, Task, Preflight, AI, Zoom, Dock/Island, Settings */}
+      {/* Right: Task, Preflight, AI, Zoom, Layout, Export CTA, Settings, Window Controls */}
       <div className={CAPSULE_CLS}>
         {classroomMode && (
           <span
@@ -524,7 +483,7 @@ export function TopBar({
             title={`Задание: ${activeTaskSummary.title}`}
             className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${
               activeTaskSummary.isPanelOpen
-                ? 'bg-paper-accent text-white'
+                ? 'ui-seg-active'
                 : 'bg-ui-control text-paper-ink hover:bg-paper-hover'
             }`}
           >
@@ -540,9 +499,9 @@ export function TopBar({
             type="button"
             onClick={onRunPreflight}
             title="Проверка макета перед печатью (Preflight)"
-            className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control px-2 text-[12px] text-paper-ink transition-colors hover:bg-paper-hover"
+            className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
           </button>
         )}
@@ -553,49 +512,48 @@ export function TopBar({
             data-tour="topbar.commandBar"
             onClick={onOpenCommandBar}
             title="Командная строка и ИИ (Ctrl+K)"
-            className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control px-2 text-[12px] text-paper-ink transition-colors hover:bg-paper-hover"
+            className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
           >
-            <Sparkles className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span className="hidden whitespace-nowrap text-paper-muted lg:inline">
-              ИИ…
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span className="hidden whitespace-nowrap lg:inline">
+              ИИ
             </span>
-            <kbd className="rounded-lg bg-paper-panel px-1 py-0.2 font-display text-[10px] text-paper-muted">
+            <kbd className="rounded bg-ui-control px-1 py-0.2 font-display text-[10px] text-paper-muted">
               Ctrl+K
             </kbd>
           </button>
         )}
 
-        <span className="h-4 w-px bg-ui-border-soft" />
+        <span className="h-4 w-px bg-[var(--border-subtle)]" />
 
         <button
           type="button"
           data-tour="topbar.zoom"
           onClick={onFitArtboard}
           title="Вписать артборд (Ctrl+0)"
-          className="flex h-7 min-w-12 items-center justify-center rounded-lg bg-ui-control px-2 font-display text-[12px] text-paper-ink tabular-nums transition-colors hover:bg-paper-hover"
+          className="flex h-7 min-w-11 items-center justify-center rounded-lg px-2 font-display text-[12px] text-[var(--text-secondary)] tabular-nums transition-colors hover:bg-ui-control hover:text-paper-ink"
         >
           {zoomPercent}%
         </button>
 
-        {(onChangeWorkspaceLayout || onToggleWorkspaceLayout || onChangePanelArrangement) && (
+        {(onChangePanelArrangement || onChangeUiScale) && (
           <div ref={layoutMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setLayoutMenuOpen((v) => !v)}
-              title="Расстановка интерфейса и панелей"
+              title="Расстановка панелей и масштаб"
               aria-haspopup="true"
               aria-expanded={layoutMenuOpen}
-              className={`${ICON_BTN_CLS} ${layoutMenuOpen || isFloatingChrome ? 'text-paper-accent' : ''}`}
+              className={`${ICON_BTN_CLS} ${layoutMenuOpen ? 'bg-ui-control text-paper-ink' : ''}`}
             >
-              <WorkspaceLayoutIcon layout={workspaceLayout} className="h-3.5 w-3.5" />
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
 
             {layoutMenuOpen && (
-              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[320px] rounded-xl border border-ui-border-soft bg-paper-panel p-2.5 text-[11px] text-paper-ink ui-surface-shadow">
+              <div className="animate-menu-in absolute right-0 top-full z-50 mt-1.5 w-[276px] rounded-xl border border-paper-border bg-paper-panel p-2.5 text-[11px] text-paper-ink">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-                    <span>Расстановка интерфейса</span>
+                  <span className="font-semibold text-paper-ink">
+                    Вид и панели
                   </span>
                   {onResetLayout && (
                     <button
@@ -614,127 +572,66 @@ export function TopBar({
                 </div>
 
                 <div className="space-y-2.5">
-                  <div>
-                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                      Режим
-                    </div>
-                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
-                      {([
-                        { id: 'dock' as const, label: 'Dock' },
-                        { id: 'island' as const, label: 'Island' },
-                        { id: 'free' as const, label: 'Свободный' },
-                      ]).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            onChangeWorkspaceLayout
-                              ? onChangeWorkspaceLayout(opt.id)
-                              : opt.id !== workspaceLayout && onToggleWorkspaceLayout?.()
-                          }
-                          className={`flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1 text-[10.5px] font-medium transition-colors ${
-                            workspaceLayout === opt.id
-                              ? 'bg-paper-panel text-paper-ink shadow-xs'
-                              : 'text-paper-muted hover:text-paper-ink'
-                          }`}
-                        >
-                          <WorkspaceLayoutIcon layout={opt.id} className="h-3 w-3 shrink-0" />
-                          <span>{opt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {isFreeLayout ? (
-                    <div className="rounded-lg border border-ui-border-soft bg-ui-control/50 px-2.5 py-2 text-[11px] leading-snug text-paper-muted">
-                      Свободный режим: тяните любую панель за капсулу в любую точку экрана, а край — для изменения размера.
-                    </div>
-                  ) : (
-                    <>
-                      {onChangePanelArrangement && (
-                        <div>
-                          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                            Панели
-                          </div>
-                          <div className="grid grid-cols-2 gap-1">
-                            {([
-                              { id: 'standard' as const, label: 'Классика' },
-                              { id: 'swapped' as const, label: 'Зеркало' },
-                              { id: 'right-stack' as const, label: 'Обе справа' },
-                              { id: 'left-stack' as const, label: 'Обе слева' },
-                            ]).map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => onChangePanelArrangement(opt.id)}
-                                className={`rounded-lg border px-2 py-1 text-left transition-colors ${
-                                  panelArrangement === opt.id
-                                    ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                                    : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {onChangeToolbarPosition && (
-                        <div>
-                          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                            Инструменты
-                          </div>
-                          <div className="grid grid-cols-2 gap-1">
-                            {([
-                              { id: 'left' as const, label: 'Слева' },
-                              { id: 'right' as const, label: 'Справа' },
-                              { id: 'bottom' as const, label: 'Снизу' },
-                              { id: 'floating' as const, label: 'Плавающая' },
-                            ]).map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => onChangeToolbarPosition(opt.id)}
-                                className={`rounded-lg border px-2 py-1 text-left transition-colors ${
-                                  toolbarPosition === opt.id
-                                    ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                                    : 'border-ui-border-soft bg-ui-control/60 text-paper-muted hover:text-paper-ink'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {onChangeUiScale && (
+                  {onChangePanelArrangement && (
                     <div>
                       <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-paper-muted">
-                        Размер интерфейса
+                        Сторона панелей
                       </div>
-                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-ui-control p-0.5">
+                      <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
                         {([
-                          { id: 'compact' as const, label: 'Комп.' },
-                          { id: 'normal' as const, label: 'Обычн.' },
-                          { id: 'large' as const, label: 'Крупн.' },
+                          { id: 'standard' as const, label: 'Классика' },
+                          { id: 'swapped' as const, label: 'Зеркало' },
                         ]).map((opt) => (
                           <button
                             key={opt.id}
                             type="button"
-                            onClick={() => onChangeUiScale(opt.id)}
-                            className={`rounded-md py-1 font-medium transition-colors ${
-                              uiScale === opt.id
-                                ? 'bg-paper-panel text-paper-ink shadow-xs'
+                            onClick={() => onChangePanelArrangement(opt.id)}
+                            className={`rounded-md px-2 py-1 text-center transition-colors ${
+                              panelArrangement === opt.id
+                                ? 'ui-seg-active font-medium'
                                 : 'text-paper-muted hover:text-paper-ink'
                             }`}
                           >
                             {opt.label}
                           </button>
                         ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {onChangeUiScale && (
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-paper-muted">
+                        <span>Размер интерфейса</span>
+                        <div className="flex items-center gap-2">
+                          {uiScale !== 100 && (
+                            <button
+                              type="button"
+                              onClick={() => onChangeUiScale(100)}
+                              className="text-[10px] font-medium normal-case tracking-normal text-paper-ink underline-offset-2 hover:underline"
+                            >
+                              Сброс
+                            </button>
+                          )}
+                          <span className="text-paper-ink tabular-nums">{uiScale}%</span>
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-ui-control px-2.5 py-2">
+                        <input
+                          type="range"
+                          min={85}
+                          max={125}
+                          step={5}
+                          value={uiScale}
+                          aria-label="Размер интерфейса"
+                          onChange={(e) => onChangeUiScale(Number(e.target.value))}
+                          className="h-1.5 w-full cursor-pointer accent-[var(--color-paper-accent)]"
+                        />
+                        <div className="mt-1 flex justify-between text-[9.5px] text-paper-muted tabular-nums">
+                          <span>85%</span>
+                          <span>100%</span>
+                          <span>125%</span>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -804,6 +701,18 @@ export function TopBar({
           </button>
         )}
 
+        {onExportDocument && (
+          <button
+            type="button"
+            onClick={onExportDocument}
+            title="Экспорт макета (PNG, SVG, PDF)"
+            className="ui-cta flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-opacity"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Экспорт</span>
+          </button>
+        )}
+
         <button
           type="button"
           data-tour="topbar.settings"
@@ -813,6 +722,47 @@ export function TopBar({
         >
           <Settings className="h-4 w-4" strokeWidth={1.75} />
         </button>
+
+        {desktopWindow && (
+          <>
+            <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Свернуть окно"
+                title="Свернуть"
+                onClick={() => void minimizeAppWindow()}
+                className={ICON_BTN_CLS}
+              >
+                <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                aria-label={isMaximized ? 'Восстановить окно' : 'Развернуть окно'}
+                title={isMaximized ? 'Восстановить' : 'Развернуть'}
+                onClick={() => {
+                  void toggleMaximizeAppWindow().then(setIsMaximized);
+                }}
+                className={ICON_BTN_CLS}
+              >
+                {isMaximized ? (
+                  <Copy className="h-3 w-3" strokeWidth={1.75} />
+                ) : (
+                  <Square className="h-3 w-3" strokeWidth={1.75} />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Закрыть окно"
+                title="Закрыть"
+                onClick={() => void closeAppWindow()}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-paper-danger/20 hover:text-paper-danger"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </header>
   );

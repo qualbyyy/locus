@@ -285,7 +285,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           <button
             type="button"
             onClick={handleConfirm}
-            className="h-7 rounded-lg bg-paper-accent px-3.5 text-[12px] font-medium text-white hover:bg-paper-accent-hover"
+            className="h-7 rounded-lg ui-cta px-3.5 text-[12px] font-medium  hover:opacity-90"
           >
             Применить
           </button>

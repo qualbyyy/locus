@@ -29,6 +29,7 @@ import { useSettingsStore } from '../core/settings';
 import { matchShortcut } from '../core/shortcuts';
 import { useEditorStore } from '../core/store';
 import type { SelectedNodeRef, ToolType } from '../core/types';
+import { useReviewStore } from '../education/reviewStore';
 import type { PaperCanvasHandle } from '../engine/PaperCanvas';
 import { useTutorialStore } from '../tutorial/store';
 import type { EffectTarget } from '../ui/inspector/EffectControls';
@@ -264,6 +265,28 @@ export function useGlobalShortcuts({
       }
 
       if (action) {
+        const readOnlyBlocked = new Set([
+          'edit.undo',
+          'edit.redo',
+          'edit.delete',
+          'edit.duplicate',
+          'edit.paste',
+          'edit.pasteInPlace',
+          'edit.pasteStyle',
+          'vector.textToOutlines',
+          'vector.combineCompound',
+          'vector.splitCompound',
+          'layer.backward',
+          'layer.forward',
+          'layer.back',
+          'layer.front',
+          'layer.group',
+          'layer.ungroup',
+        ]);
+        if (useReviewStore.getState().isReviewReadOnly && readOnlyBlocked.has(action)) {
+          event.preventDefault();
+          return;
+        }
         event.preventDefault();
         const st = useEditorStore.getState();
         switch (action) {

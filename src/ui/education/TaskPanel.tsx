@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Circle,
   ClipboardCheck,
   Download,
+  HelpCircle,
   PanelLeftClose,
   ShieldCheck,
   SlidersHorizontal,
@@ -11,8 +13,13 @@ import {
 } from 'lucide-react';
 import { documentFileBaseName } from '../../core/documentFile';
 import type { Scene } from '../../core/types';
-import { buildTaskSubmissionZip, evaluateTask } from '../../education/taskEvaluator';
+import {
+  buildTaskSubmissionLocus,
+  evaluateTask,
+  getCriterionGuidance,
+} from '../../education/taskEvaluator';
 import { useTaskStore } from '../../education/taskStore';
+import type { TaskCriterionActionTarget } from '../../education/taskTypes';
 import { saveFileBytes } from '../../platform/io';
 
 interface TaskPanelProps {
@@ -20,6 +27,8 @@ interface TaskPanelProps {
   embedded?: boolean;
   onRunPreflight: () => void;
   onOpenDocSetup: () => void;
+  onOpenInspector?: () => void;
+  onOpenLayers?: () => void;
   onNotice: (message: string) => void;
 }
 
@@ -28,6 +37,8 @@ export function TaskPanel({
   embedded = false,
   onRunPreflight,
   onOpenDocSetup,
+  onOpenInspector,
+  onOpenLayers,
   onNotice,
 }: TaskPanelProps) {
   const activeTask = useTaskStore((s) => s.activeTask);
@@ -41,6 +52,14 @@ export function TaskPanel({
   const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
 
   const [isExporting, setIsExporting] = useState(false);
+  const [expandedHintId, setExpandedHintId] = useState<string | null>(null);
+
+  const handleCriterionTarget = (target: TaskCriterionActionTarget) => {
+    if (target === 'doc_setup') onOpenDocSetup();
+    else if (target === 'preflight') onRunPreflight();
+    else if (target === 'inspector') (onOpenInspector ?? onOpenDocSetup)();
+    else if (target === 'layers') onOpenLayers?.();
+  };
 
   const manualSet = useMemo(() => new Set(manualCheckedIds), [manualCheckedIds]);
 
@@ -66,7 +85,7 @@ export function TaskPanel({
 
     setIsExporting(true);
     try {
-      const zipBytes = await buildTaskSubmissionZip(
+      const locusBytes = await buildTaskSubmissionLocus(
         activeTask,
         scene,
         { name: trimmedName, group: trimmedGroup || 'Без группы' },
@@ -74,16 +93,16 @@ export function TaskPanel({
       );
       const base = documentFileBaseName(activeTask.title);
       const who = documentFileBaseName(trimmedName);
-      const target = await saveFileBytes(zipBytes, {
-        defaultName: `${base}_${who}.zip`,
-        filters: [{ name: 'Архив сдачи работы', extensions: ['zip'] }],
+      const target = await saveFileBytes(locusBytes, {
+        defaultName: `${base}_${who}.locus`,
+        filters: [{ name: 'Файл сдачи Locus', extensions: ['locus'] }],
       });
       if (target !== null) {
-        onNotice(`Работа упакована: ${target}`);
+        onNotice(`Файл сдачи сохранён: ${target}`);
       }
     } catch (err) {
       onNotice(
-        err instanceof Error ? err.message : 'Не удалось собрать архив работы'
+        err instanceof Error ? err.message : 'Не удалось сохранить файл сдачи'
       );
     } finally {
       setIsExporting(false);
@@ -181,6 +200,9 @@ export function TaskPanel({
                 </div>
               );
 
+              const isHintOpen = !passed && expandedHintId === criterion.id;
+              const guidance = !passed ? getCriterionGuidance(criterion) : null;
+
               return (
                 <li
                   key={criterion.id}
@@ -200,6 +222,40 @@ export function TaskPanel({
                     </button>
                   ) : (
                     content
+                  )}
+                  {!passed && guidance && (
+                    <div className="mt-1.5 pl-5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedHintId((prev) =>
+                            prev === criterion.id ? null : criterion.id
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-[10.5px] font-medium text-paper-muted hover:text-paper-ink"
+                      >
+                        <HelpCircle className="h-3 w-3" strokeWidth={1.75} />
+                        <span>Как сделать?</span>
+                        <ChevronDown
+                          className={`h-3 w-3 transition-transform ${
+                            isHintOpen ? 'rotate-180' : ''
+                          }`}
+                          strokeWidth={1.75}
+                        />
+                      </button>
+                      {isHintOpen && (
+                        <div className="mt-1.5 space-y-1.5 rounded-lg border border-ui-border-soft bg-ui-control/60 p-2 text-[10.5px] leading-relaxed text-paper-muted">
+                          <p>{guidance.hint}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleCriterionTarget(guidance.actionTarget)}
+                            className="inline-flex items-center rounded-md border border-paper-border bg-paper-panel px-2 py-0.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+                          >
+                            {guidance.actionLabel}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </li>
               );
@@ -229,7 +285,7 @@ export function TaskPanel({
 
         <div className="space-y-2 border-t border-paper-border pt-3">
           <div className="text-[11px] font-medium text-paper-muted">
-            Сдача работы преподавателю (.zip)
+            Сдача работы преподавателю (.locus)
           </div>
           <input
             type="text"
@@ -249,13 +305,13 @@ export function TaskPanel({
             type="button"
             disabled={isExporting}
             onClick={() => void handleSubmit()}
-            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-paper-accent px-3 text-[12px] font-medium text-white hover:opacity-95 disabled:opacity-50"
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-95 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-            {isExporting ? 'Упаковка работы…' : 'Сдать работу (.zip)'}
+            {isExporting ? 'Сохранение…' : 'Сдать работу (.locus)'}
           </button>
           <p className="text-[10px] leading-snug text-paper-muted">
-            Внутри архива: макет .locus, печатный PDF, превью PNG и HTML-отчёт по критериям.
+            Сохраняет единый файл .locus с макетом, вашими данными и критериями для режима проверки преподавателя.
           </p>
         </div>
       </div>

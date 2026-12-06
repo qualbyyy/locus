@@ -23,6 +23,7 @@ import { hasItalicFont, subscribeFonts } from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
 import { Checkbox, ScrubPill, Select, Slider } from '../controls';
+import { HintTooltip } from '../HintTooltip';
 import {
   FontFamilySelect,
   NumberField,
@@ -356,7 +357,7 @@ export function InspectorText({
                 onClick={() => onUpdateLayers([layer.id], { align: id })}
                 className={`flex h-7 flex-1 items-center justify-center rounded-lg border transition-colors ${
                   active
-                    ? 'border-paper-accent bg-paper-accent text-white'
+                    ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                     : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
                 }`}
               >
@@ -617,15 +618,21 @@ export function InspectorText({
             </button>
           </div>
         )}
-        <button
-          type="button"
-          onClick={() => onConvertToOutlines([layer.id])}
-          title="Перевести текст в кривые Безье (Ctrl+Shift+O)"
-          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] font-medium text-paper-ink hover:bg-paper-hover"
+        <HintTooltip
+          title="Перевести текст в фигуры"
+          shortcut="Ctrl+Shift+O"
+          description="Для типографии: буквы станут векторными фигурами (в кривые). Редактировать текст уже не получится"
+          className="flex w-full"
         >
-          <Spline className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-          <span>В кривые (Ctrl+Shift+O)</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onConvertToOutlines([layer.id])}
+            className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] font-medium text-paper-ink hover:bg-paper-hover"
+          >
+            <Spline className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+            <span>Перевести текст в фигуры</span>
+          </button>
+        </HintTooltip>
       </div>
     </div>
   );

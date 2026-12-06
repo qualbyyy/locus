@@ -123,7 +123,7 @@ describe('Phase 1 regressions: Undo/Redo, SVG/AI/PSD export, SVG import, .locus'
     const rectG = doc.querySelector('g[data-name="Rect"]')!;
     const pathEl = rectG.querySelector('path')!;
     const d = pathEl.getAttribute('d')!;
-    expect(d).toContain('M-20 -20');
+    expect(d).toContain('M-40 -20');
     expect(rectG.innerHTML).toContain('matrix(');
 
     // Gradient coordinates must match local path coords (-40..40), not world ~200

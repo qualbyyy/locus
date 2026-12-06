@@ -35,55 +35,41 @@ function makeDummyScene(name = 'Тестовый макет'): Scene {
 }
 
 describe('Customizable interface layout settings', () => {
-  it('validates panelArrangement and toolbarPosition with safe fallbacks', () => {
+  it('validates panelArrangement and migrates legacy stack modes', () => {
     expect(DEFAULT_SETTINGS.panelArrangement).toBe('standard');
-    expect(DEFAULT_SETTINGS.toolbarPosition).toBe('left');
-    expect(DEFAULT_SETTINGS.fontPreset).toBe('lytkin');
 
     expect(
       sanitizeSettings({
         panelArrangement: 'swapped',
-        toolbarPosition: 'bottom',
       })
     ).toMatchObject({
       panelArrangement: 'swapped',
-      toolbarPosition: 'bottom',
     });
 
     expect(
       sanitizeSettings({
         panelArrangement: 'right-stack',
-        toolbarPosition: 'right',
       })
     ).toMatchObject({
-      panelArrangement: 'right-stack',
-      toolbarPosition: 'right',
+      panelArrangement: 'swapped',
     });
 
     expect(
       sanitizeSettings({
         panelArrangement: 'invalid-mode',
-        toolbarPosition: 'top',
       })
     ).toMatchObject({
       panelArrangement: 'standard',
-      toolbarPosition: 'left',
     });
 
     expect(
       sanitizeSettings({
-        uiScale: 'large',
-        toolbarPosition: 'floating',
-        toolbarFloatingPos: { x: 120, y: 84 },
-        toolbarFloatingOrientation: 'horizontal',
+        uiScale: 112,
         layersWidth: 999,
         inspectorWidth: 10,
       })
     ).toMatchObject({
-      uiScale: 'large',
-      toolbarPosition: 'floating',
-      toolbarFloatingPos: { x: 120, y: 84 },
-      toolbarFloatingOrientation: 'horizontal',
+      uiScale: 112,
       layersWidth: 380,
       inspectorWidth: 240,
     });
