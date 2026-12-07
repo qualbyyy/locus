@@ -36,6 +36,7 @@ import {
   Ungroup,
   X,
 } from 'lucide-react';
+import { useAiTaskStore } from '../ai/taskStore';
 import type { AlignMode } from '../core/commands';
 import type { PanelArrangement, UiScale } from '../core/settings';
 import type { Layer, SmartShapePreset, ToolType } from '../core/types';
@@ -115,7 +116,7 @@ const CAPSULE_CLS =
   'flex h-8 items-center gap-1';
 
 const ICON_BTN_CLS =
-  'flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
+  'ui-press flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
 
 const SHAPE_PRESET_LABELS: Record<SmartShapePreset, string> = {
   ellipse: 'Круг / Эллипс',
@@ -225,6 +226,7 @@ export function TopBar({
   onTogglePanelsCollapse,
 }: TopBarProps) {
   const showMultiSelectionBar = selectedCount >= 2;
+  const aiRunning = useAiTaskStore((s) => s.status === 'running');
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(documentName);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
@@ -295,9 +297,10 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
+    <header className="grid h-[44px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
       {/* Left: Locus Menu + Document Name + Undo/Redo */}
-      <div className={CAPSULE_CLS}>
+      <div className="flex min-w-0 items-center justify-start self-stretch">
+        <div className={`${CAPSULE_CLS} min-w-0 max-w-full`}>
         <MenuBar state={menuState} actions={menuActions} compact />
 
         <span className="h-4 w-px shrink-0 bg-ui-border-soft" />
@@ -362,15 +365,23 @@ export function TopBar({
             <Redo2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
+        </div>
+        <div
+          data-tauri-drag-region={desktopWindow ? true : undefined}
+          onDoubleClick={() => {
+            if (desktopWindow) void toggleMaximizeAppWindow();
+          }}
+          className="min-w-2 flex-1 self-stretch"
+        />
       </div>
 
-      {/* Center: Draggable window spacer + selection name/actions or active tool/artboard status */}
+      {/* Center: selection name/actions or active tool/artboard status */}
       <div
         data-tauri-drag-region={desktopWindow ? true : undefined}
         onDoubleClick={() => {
           if (desktopWindow) void toggleMaximizeAppWindow();
         }}
-        className="flex min-w-6 flex-1 items-center justify-center self-stretch"
+        className="flex items-center justify-center self-stretch"
       >
         {showMultiSelectionBar ? (
           <div
@@ -571,7 +582,15 @@ export function TopBar({
       </div>
 
       {/* Right: Task, Preflight, AI, Zoom, Layout, Export CTA, Settings, Window Controls */}
-      <div className={CAPSULE_CLS}>
+      <div className="flex min-w-0 items-center justify-end self-stretch">
+        <div
+          data-tauri-drag-region={desktopWindow ? true : undefined}
+          onDoubleClick={() => {
+            if (desktopWindow) void toggleMaximizeAppWindow();
+          }}
+          className="min-w-2 flex-1 self-stretch"
+        />
+        <div className={CAPSULE_CLS}>
         {classroomMode && (
           <span
             title="Включён учебный режим (без ИИ)"
@@ -619,11 +638,16 @@ export function TopBar({
             data-tour="topbar.commandBar"
             onClick={onOpenCommandBar}
             title="Командная строка и ИИ (Ctrl+K)"
-            className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
+            className={`ui-press relative flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors hover:bg-ui-control hover:text-paper-ink ${
+              aiRunning ? 'bg-ui-control text-paper-ink' : 'text-[var(--text-secondary)]'
+            }`}
           >
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <Sparkles
+              className={`h-3.5 w-3.5 ${aiRunning ? 'animate-ai-pulse text-paper-accent' : ''}`}
+              strokeWidth={1.75}
+            />
             <span className="hidden whitespace-nowrap lg:inline">
-              ИИ
+              {aiRunning ? 'ИИ работает' : 'ИИ'}
             </span>
             <kbd className="rounded bg-ui-control px-1 py-0.2 font-display text-[10px] text-paper-muted">
               Ctrl+K
@@ -871,6 +895,7 @@ export function TopBar({
             </div>
           </>
         )}
+      </div>
       </div>
     </header>
   );

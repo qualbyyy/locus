@@ -1,6 +1,7 @@
 import type { ToolDefinition } from '../types';
 import { CREATE_TOOLS } from './createTools';
 import { DOCUMENT_TOOLS } from './documentTools';
+import { EFFECTS_TOOLS } from './effectsTools';
 import { LAYER_TOOLS } from './layerTools';
 import { TRANSFORM_TOOLS } from './transformTools';
 import { type ToolHandler, type ToolSpec, isRecord, normalizeHexColor } from './validation';
@@ -12,6 +13,7 @@ export { normalizeHexColor };
 const ALL_TOOLS: ToolSpec[] = [
   ...DOCUMENT_TOOLS,
   ...CREATE_TOOLS,
+  ...EFFECTS_TOOLS,
   ...LAYER_TOOLS,
   ...TRANSFORM_TOOLS,
   ...VECTOR_TOOLS,

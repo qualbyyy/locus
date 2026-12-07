@@ -11,11 +11,12 @@ export interface AiToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  thoughtSignature?: string;
 }
 
 export type AiConversationMessage =
   | { role: 'user'; text: string; images?: AiImageAttachment[] }
-  | { role: 'assistant'; text: string; toolCalls: AiToolCall[] }
+  | { role: 'assistant'; text: string; toolCalls: AiToolCall[]; rawModelParts?: unknown[] }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
 export interface ToolParameterProperty {
@@ -48,6 +49,7 @@ export interface AiChatRequest {
 export interface AiProviderReply {
   text: string;
   toolCalls: AiToolCall[];
+  rawModelParts?: unknown[];
 }
 
 export type AiSendChat = (request: AiChatRequest) => Promise<AiProviderReply>;

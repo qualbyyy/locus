@@ -17,6 +17,9 @@ import {
 
 interface GeminiPart {
   text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  thought_signature?: string;
   inlineData?: { mimeType: string; data: string };
   functionCall?: { name: string; args: Record<string, unknown> };
   functionResponse?: { name: string; response: Record<string, unknown> };
@@ -39,10 +42,17 @@ function contentFromMessage(message: AiConversationMessage): GeminiContent {
     return { role: 'user', parts };
   }
   if (message.role === 'assistant') {
+    if (Array.isArray(message.rawModelParts) && message.rawModelParts.length > 0) {
+      return { role: 'model', parts: message.rawModelParts as GeminiPart[] };
+    }
     const parts: GeminiPart[] = [];
     if (message.text.trim()) parts.push({ text: message.text });
     for (const call of message.toolCalls) {
-      parts.push({ functionCall: { name: call.name, args: call.args } });
+      const part: GeminiPart = { functionCall: { name: call.name, args: call.args } };
+      if (call.thoughtSignature) {
+        part.thoughtSignature = call.thoughtSignature;
+      }
+      parts.push(part);
     }
     if (parts.length === 0) parts.push({ text: ' ' });
     return { role: 'model', parts };
@@ -143,15 +153,22 @@ export function createGeminiSend(
     const toolCalls: AiToolCall[] = [];
     parts.forEach((rawPart, index) => {
       if (!isRecord(rawPart)) return;
-      if (typeof rawPart.text === 'string') {
+      if (typeof rawPart.text === 'string' && rawPart.thought !== true) {
         text += rawPart.text;
       }
       const call = rawPart.functionCall;
       if (isRecord(call) && typeof call.name === 'string') {
+        const thoughtSignature =
+          typeof rawPart.thoughtSignature === 'string'
+            ? rawPart.thoughtSignature
+            : typeof rawPart.thought_signature === 'string'
+              ? rawPart.thought_signature
+              : undefined;
         toolCalls.push({
           id: `gemini_call_${index}`,
           name: call.name,
           args: parseArgsObject(call.args, call.name),
+          ...(thoughtSignature ? { thoughtSignature } : {}),
         });
       }
     });
@@ -167,6 +184,10 @@ export function createGeminiSend(
       throw new Error(reason);
     }
 
-    return { text: text.trim(), toolCalls } satisfies AiProviderReply;
+    return {
+      text: text.trim(),
+      toolCalls,
+      ...(parts.length > 0 ? { rawModelParts: parts } : {}),
+    } satisfies AiProviderReply;
   };
 }

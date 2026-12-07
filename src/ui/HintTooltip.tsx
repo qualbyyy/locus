@@ -123,7 +123,9 @@ export function HintTooltip({
               left: coords ? `${coords.left}px` : '-9999px',
               top: coords ? `${coords.top}px` : '-9999px',
             }}
-            className="pointer-events-none fixed z-[100] max-w-[230px] rounded-lg border border-paper-border bg-paper-panel px-2.5 py-1.5 text-[11px] leading-snug text-paper-ink"
+            className={`pointer-events-none fixed z-[100] max-w-[230px] rounded-lg border border-paper-border bg-paper-panel px-2.5 py-1.5 text-[11px] leading-snug text-paper-ink ui-surface-shadow ${
+              coords ? 'animate-tooltip-in' : 'opacity-0'
+            }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-paper-ink">{title}</span>

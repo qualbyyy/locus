@@ -1,11 +1,18 @@
 import {
+  applyTextPathArc,
+  attachTextToPath,
   booleanLayers,
   combineCompoundPathLayers,
+  detachTextFromPath,
+  divideLayers,
+  expandLayerAppearance,
   offsetPathLayers,
   outlineStrokeLayers,
   roundCornersLayers,
   simplifyPathLayers,
+  smoothLayers,
   splitCompoundPathLayers,
+  traceImageLayer,
   updatePathSubpaths,
 } from '../../core/commands';
 import { findLayerById, flattenLayers } from '../../core/layerTree';
@@ -27,7 +34,7 @@ import {
   selectedOrGivenLayerIds,
 } from './validation';
 
-const BOOLEAN_OPS: BooleanOp[] = ['unite', 'subtract', 'intersect', 'exclude'];
+const BOOLEAN_OPS = ['unite', 'subtract', 'intersect', 'exclude', 'divide'] as const;
 
 function randomizeAnchorsTool(args: Record<string, unknown>): Record<string, unknown> {
   const ids = resolveLayerIds(args.layerIds);
@@ -64,7 +71,17 @@ function booleanOpTool(args: Record<string, unknown>): Record<string, unknown> {
     fail('boolean_op: нужно минимум 2 слоя');
   }
   const operation = requiredEnum(args, 'operation', BOOLEAN_OPS);
-  const result = booleanLayers(ids, operation);
+  if (operation === 'divide') {
+    const parts = divideLayers(ids);
+    if (parts.length === 0) {
+      fail('Разделение (divide) не дало результата: фигуры не пересекаются или среди слоёв нет векторов');
+    }
+    return {
+      summary: `Контуры разделены на части: ${parts.length}`,
+      createdLayerIds: parts.map((p) => p.id),
+    };
+  }
+  const result = booleanLayers(ids, operation as BooleanOp);
   if (!result) {
     fail('Булева операция не дала результата: фигуры не пересекаются или среди слоёв нет векторов');
   }
@@ -168,6 +185,95 @@ function roundCornersTool(args: Record<string, unknown>): Record<string, unknown
   };
 }
 
+function smoothPathTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const factor = optionalNumber(args, 'factor', 0.1, 1, 1);
+  const layers = useEditorStore.getState().scene.layers;
+  const unlockedIds = ids.filter((id) => {
+    const layer = findLayerById(layers, id);
+    return layer && layer.type === 'path' && !isLayerEffectivelyLocked(layers, id);
+  });
+  if (unlockedIds.length === 0) {
+    fail('smooth_path: среди выбранных слоёв нет разблокированных контуров');
+  }
+  smoothLayers(unlockedIds, factor);
+  return {
+    summary: `Сглажены контуры: ${unlockedIds.length} (factor ${factor})`,
+    layerIds: unlockedIds,
+  };
+}
+
+function expandAppearanceTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const created = expandLayerAppearance(ids);
+  if (created.length === 0) {
+    fail('expand_appearance: нет слоёв с эффектами деформации (warp/distort)');
+  }
+  return {
+    summary: `Оформление разобрано в кривые: ${created.length}`,
+    layerIds: created.map((l) => l.id),
+  };
+}
+
+function textOnPathTool(args: Record<string, unknown>): Record<string, unknown> {
+  const textLayerId =
+    typeof args.textLayerId === 'string' ? args.textLayerId.trim() : '';
+  if (!textLayerId) {
+    fail('textLayerId: укажите id текстового слоя');
+  }
+  const detach = optionalBoolean(args, 'detach', false);
+  if (detach) {
+    const res = detachTextFromPath(textLayerId);
+    if (!res) fail('Не удалось отвязать текст от контура');
+    return describeLayer(res, 'Текст отвязан от контура');
+  }
+  const pathLayerId =
+    typeof args.pathLayerId === 'string' ? args.pathLayerId.trim() : '';
+  if (pathLayerId) {
+    const attached = attachTextToPath(textLayerId, pathLayerId);
+    if (!attached) {
+      fail('Не удалось привязать текст к контуру (проверьте id и блокировку слоёв)');
+    }
+  }
+  const arc = optionalEnum(args, 'arc', ['top', 'bottom'] as const);
+  if (arc) {
+    const arced = applyTextPathArc(textLayerId, arc);
+    if (!arced) {
+      fail('Не удалось расположить текст по дуге (сначала привяжите текст к pathLayerId)');
+    }
+    return describeLayer(arced, `Текст по контуру (${arc})`);
+  }
+  const finalLayer = findLayerById(useEditorStore.getState().scene.layers, textLayerId);
+  if (!finalLayer) fail('Текстовый слой не найден');
+  return describeLayer(finalLayer, 'Текст привязан к контуру');
+}
+
+function traceImageTool(args: Record<string, unknown>): Record<string, unknown> {
+  const layerId =
+    typeof args.layerId === 'string' ? args.layerId.trim() : '';
+  if (!layerId) {
+    fail('layerId: укажите id растрового слоя (ImageLayer)');
+  }
+  const mode = optionalEnum(args, 'mode', ['bw', 'color'] as const) ?? 'color';
+  const colors = optionalNumber(args, 'colors', 2, 8, 4);
+  const threshold = optionalNumber(args, 'threshold', 0, 255, 140);
+  const simplify = optionalNumber(args, 'simplify', 0.3, 8, 1.8);
+  const invert = optionalBoolean(args, 'invert', false);
+  const ignoreWhite = optionalBoolean(args, 'ignoreWhite', true);
+  const traced = traceImageLayer(layerId, {
+    mode,
+    colors: Math.round(colors),
+    threshold: Math.round(threshold),
+    simplify,
+    invert,
+    ignoreWhite,
+  });
+  if (!traced) {
+    fail('Не удалось трассировать изображение (проверьте layerId и наличие пиксельных данных)');
+  }
+  return describeLayer(traced, 'Изображение трассировано в вектор');
+}
+
 export const VECTOR_TOOLS: ToolSpec[] = [
   {
     label: 'Искажение узлов',
@@ -196,7 +302,7 @@ export const VECTOR_TOOLS: ToolSpec[] = [
         type: 'object',
         properties: {
           layerIds: { type: 'array', items: { type: 'string' } },
-          operation: { type: 'string', enum: BOOLEAN_OPS },
+          operation: { type: 'string', enum: [...BOOLEAN_OPS] },
         },
         required: ['layerIds', 'operation'],
       },
@@ -319,6 +425,76 @@ export const VECTOR_TOOLS: ToolSpec[] = [
           radius: { type: 'number', description: 'Радиус скругления в px, 0.5..2000' },
         },
         required: ['radius'],
+      },
+    },
+  },
+  {
+    label: 'Сглаживание контура',
+    handler: smoothPathTool,
+    definition: {
+      name: 'smooth_path',
+      description: 'Сгладить углы и кривые векторного контура.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+          factor: { type: 'number', description: 'Степень сглаживания, 0.1..1' },
+        },
+      },
+    },
+  },
+  {
+    label: 'Разбор оформления',
+    handler: expandAppearanceTool,
+    definition: {
+      name: 'expand_appearance',
+      description:
+        'Запечь эффекты деформации (warp, distort) в реальную геометрию векторных кривых.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+        },
+      },
+    },
+  },
+  {
+    label: 'Текст по контуру',
+    handler: textOnPathTool,
+    definition: {
+      name: 'text_on_path',
+      description:
+        'Привязать текст к векторному контуру (pathLayerId), расположить по дуге (arc: top/bottom) или отвязать (detach: true).',
+      parameters: {
+        type: 'object',
+        properties: {
+          textLayerId: { type: 'string', description: 'id текстового слоя' },
+          pathLayerId: { type: 'string', description: 'id контура, по которому пустить текст' },
+          arc: { type: 'string', enum: ['top', 'bottom'] },
+          detach: { type: 'boolean', description: 'true — отвязать текст от контура' },
+        },
+        required: ['textLayerId'],
+      },
+    },
+  },
+  {
+    label: 'Трассировка растра',
+    handler: traceImageTool,
+    definition: {
+      name: 'trace_image',
+      description: 'Векторизовать растровое изображение (ImageLayer) на холсте в векторные контуры.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerId: { type: 'string', description: 'id растрового слоя' },
+          mode: { type: 'string', enum: ['bw', 'color'] },
+          colors: { type: 'integer', description: 'Число цветов для mode=color, 2..8' },
+          threshold: { type: 'number', description: 'Порог для mode=bw, 0..255' },
+          simplify: { type: 'number', description: 'Упрощение кривых, 0.3..8' },
+          invert: { type: 'boolean' },
+          ignoreWhite: { type: 'boolean' },
+        },
+        required: ['layerId'],
       },
     },
   },

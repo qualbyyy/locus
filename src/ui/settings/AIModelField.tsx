@@ -73,7 +73,10 @@ export function AIModelField({
               title="Выбрать из загруженных моделей"
               className="absolute right-1 flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
             >
-              <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${dropdownOpen ? 'rotate-180' : ''}`}
+                strokeWidth={1.75}
+              />
             </button>
           )}
         </div>
@@ -96,7 +99,7 @@ export function AIModelField({
         </button>
 
         {dropdownOpen && fetchedModels.length > 0 && (
-          <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-lg border border-paper-border bg-paper-panel py-1">
+          <div className="animate-menu-in absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow">
             {fetchedModels.map((modelId) => {
               const active = modelId === value;
               return (

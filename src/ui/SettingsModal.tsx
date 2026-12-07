@@ -8,10 +8,11 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { useAiModelsStore } from '../ai/modelsStore';
 import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
-import type { AIProviderType, Scene } from '../core/types';
+import type { Scene } from '../core/types';
 import { AboutTab } from './settings/AboutTab';
 import { AiTab } from './settings/AiTab';
 import { AppearanceTab } from './settings/AppearanceTab';
@@ -70,9 +71,8 @@ export function SettingsModal({
     null
   );
   const [shortcutConflict, setShortcutConflict] = useState<string | null>(null);
-  const [fetchedModelsMap, setFetchedModelsMap] = useState<
-    Partial<Record<AIProviderType, string[]>>
-  >({});
+  const fetchedModelsMap = useAiModelsStore((s) => s.fetchedModelsMap);
+  const setFetchedModelsMap = useAiModelsStore((s) => s.setFetchedModelsMap);
 
   useEffect(() => {
     if (!isOpen) {
@@ -145,7 +145,7 @@ export function SettingsModal({
         e.preventDefault();
         handleApplyAndClose();
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:items-center"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:items-center"
     >
       <div className="animate-modal-in my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
@@ -194,6 +194,7 @@ export function SettingsModal({
           </nav>
 
           <div ref={contentScrollRef} className="panel-scroll min-h-0 flex-1 p-4 pr-5">
+            <div key={activeTab} className="animate-fade-in">
             {activeTab === 'appearance' && (
               <AppearanceTab
                 settings={settings}
@@ -236,6 +237,7 @@ export function SettingsModal({
             )}
 
             {activeTab === 'about' && <AboutTab />}
+            </div>
           </div>
         </div>
 

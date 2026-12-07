@@ -128,7 +128,7 @@ export function Select({
       >
         <span className="truncate">{selected?.label ?? '—'}</span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-paper-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`h-3.5 w-3.5 shrink-0 text-paper-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
           strokeWidth={1.75}
         />
       </button>
@@ -137,7 +137,7 @@ export function Select({
         <div
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
+          className="animate-menu-in absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
         >
           {options.map((option, index) => {
             const active = option.value === value;

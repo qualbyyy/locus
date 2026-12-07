@@ -97,7 +97,7 @@ export function PreflightModal({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
       <div className="animate-modal-in flex h-[min(520px,84vh)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
         <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">

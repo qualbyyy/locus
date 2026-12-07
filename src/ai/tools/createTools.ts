@@ -1,13 +1,20 @@
 import {
   addLayer,
+  createFrameLayer,
   createLayerId,
   createShapeLayer,
   createTextLayer,
   updateLayers,
 } from '../../core/commands';
+import { DEFAULT_AUTO_LAYOUT } from '../../core/autoLayout';
 import { flattenLayers } from '../../core/layerTree';
 import { useEditorStore } from '../../core/store';
-import type { PathLayer, SmartShapeOptions, SmartShapePreset } from '../../core/types';
+import type {
+  AutoLayoutConfig,
+  PathLayer,
+  SmartShapeOptions,
+  SmartShapePreset,
+} from '../../core/types';
 import {
   STROKE_SCHEMA,
   type ToolSpec,
@@ -148,9 +155,15 @@ function createText(args: Record<string, unknown>): Record<string, unknown> {
         ? readFontFamily(args.fontFamily, 'fontFamily')
         : undefined,
     fontWeight: optionalFontWeight(args, 'fontWeight'),
+    fontStyle: optionalEnum(args, 'fontStyle', ['normal', 'italic'] as const),
     lineHeight: optionalNumber(args, 'lineHeight', 0.6, 4, 1.2),
     letterSpacing: optionalNumber(args, 'letterSpacing', -20, 200, 0),
     align: optionalEnum(args, 'align', ['left', 'center', 'right', 'justify'] as const),
+    textTransform: optionalEnum(args, 'textTransform', [
+      'none',
+      'uppercase',
+      'lowercase',
+    ] as const),
     fill: (() => {
       const color = optionalColor(args, 'fill');
       return color === null ? undefined : color;
@@ -202,6 +215,83 @@ function createLine(args: Record<string, unknown>): Record<string, unknown> {
   return describeLayer(prepared, closed ? 'Создан замкнутый контур' : 'Создана линия');
 }
 
+function createFrameTool(args: Record<string, unknown>): Record<string, unknown> {
+  const x = requiredNumber(args, 'x', -100000, 100000);
+  const y = requiredNumber(args, 'y', -100000, 100000);
+  const width = requiredNumber(args, 'width', 1, 100000);
+  const height = requiredNumber(args, 'height', 1, 100000);
+  const cornerRadius = optionalNumber(args, 'cornerRadius', 0, 10000, 0);
+  const clipContent = optionalBoolean(args, 'clipContent', true);
+
+  const frame = createFrameLayer({
+    x,
+    y,
+    width,
+    height,
+    name: optionalString(args, 'name', 200),
+    fill: optionalColor(args, 'fill'),
+    stroke: optionalStroke(args, 'stroke'),
+    cornerRadius,
+    clipContent,
+  });
+
+  if (args.autoLayout !== undefined && args.autoLayout !== null) {
+    const rec = asRecord(args.autoLayout, 'autoLayout');
+    const padAll =
+      rec.padding !== undefined ? optionalNumber(rec, 'padding', 0, 2000, 16) : undefined;
+    const autoLayout: AutoLayoutConfig = {
+      enabled: true,
+      direction:
+        optionalEnum(rec, 'direction', ['horizontal', 'vertical'] as const) ??
+        DEFAULT_AUTO_LAYOUT.direction,
+      gap: optionalNumber(rec, 'gap', 0, 2000, DEFAULT_AUTO_LAYOUT.gap),
+      paddingTop: optionalNumber(
+        rec,
+        'paddingTop',
+        0,
+        2000,
+        padAll ?? DEFAULT_AUTO_LAYOUT.paddingTop
+      ),
+      paddingRight: optionalNumber(
+        rec,
+        'paddingRight',
+        0,
+        2000,
+        padAll ?? DEFAULT_AUTO_LAYOUT.paddingRight
+      ),
+      paddingBottom: optionalNumber(
+        rec,
+        'paddingBottom',
+        0,
+        2000,
+        padAll ?? DEFAULT_AUTO_LAYOUT.paddingBottom
+      ),
+      paddingLeft: optionalNumber(
+        rec,
+        'paddingLeft',
+        0,
+        2000,
+        padAll ?? DEFAULT_AUTO_LAYOUT.paddingLeft
+      ),
+      alignItems:
+        optionalEnum(rec, 'alignItems', ['start', 'center', 'end'] as const) ??
+        DEFAULT_AUTO_LAYOUT.alignItems,
+      justifyContent:
+        optionalEnum(rec, 'justifyContent', [
+          'start',
+          'center',
+          'end',
+          'space-between',
+        ] as const) ?? DEFAULT_AUTO_LAYOUT.justifyContent,
+      wrap: optionalBoolean(rec, 'wrap', false),
+    };
+    updateLayers([frame.id], { autoLayout });
+  }
+
+  applyLayerExtras(frame.id, args);
+  return describeLayer(frame, 'Создан фрейм');
+}
+
 export const CREATE_TOOLS: ToolSpec[] = [
   {
     label: 'Клякса',
@@ -233,7 +323,7 @@ export const CREATE_TOOLS: ToolSpec[] = [
     definition: {
       name: 'create_shape',
       description:
-        'Создать геометрический примитив: ellipse, rect, polygon или star. x и y — центр фигуры.',
+        'Создать геометрический примитив: ellipse, rect, polygon, star или capsule. x и y — центр фигуры.',
       parameters: {
         type: 'object',
         properties: {
@@ -279,9 +369,11 @@ export const CREATE_TOOLS: ToolSpec[] = [
               'Семейство шрифта (встроенное: Lytkin, Inter, Manrope, Golos Text, Playfair Display, JetBrains Mono, Unbounded или загруженное в проект)',
           },
           fontWeight: { type: 'integer', description: 'Жирность: 400 или 700' },
+          fontStyle: { type: 'string', enum: ['normal', 'italic'] },
           lineHeight: { type: 'number', description: 'Межстрочный интервал, 0.6..4' },
           letterSpacing: { type: 'number', description: 'Трекинг, px' },
           align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
+          textTransform: { type: 'string', enum: ['none', 'uppercase', 'lowercase'] },
           fill: { type: 'string', description: 'Цвет текста hex #rrggbb' },
           rotation: { type: 'number', description: 'Поворот в градусах' },
           opacity: { type: 'number', description: 'Прозрачность, 0..1' },
@@ -320,6 +412,47 @@ export const CREATE_TOOLS: ToolSpec[] = [
           fill: { type: 'string', description: 'Обычно "none"; hex — только для замкнутых' },
         },
         required: ['points', 'stroke'],
+      },
+    },
+  },
+  {
+    label: 'Фрейм',
+    handler: createFrameTool,
+    definition: {
+      name: 'create_frame',
+      description:
+        'Создать фрейм-контейнер (FrameLayer) для карточки, экрана или секции. Поддерживает скругление, обрезку и Auto-Layout.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Имя фрейма' },
+          x: { type: 'number', description: 'Левый верхний угол X, px' },
+          y: { type: 'number', description: 'Левый верхний угол Y, px' },
+          width: { type: 'number', description: 'Ширина, px' },
+          height: { type: 'number', description: 'Высота, px' },
+          cornerRadius: { type: 'number', description: 'Скругление углов, px' },
+          clipContent: { type: 'boolean', description: 'Обрезать содержимое по границам фрейма' },
+          fill: { type: 'string', description: 'Заливка hex #rrggbb или "none"' },
+          stroke: STROKE_SCHEMA,
+          rotation: { type: 'number' },
+          opacity: { type: 'number' },
+          autoLayout: {
+            type: 'object',
+            description: 'Если задан — включает Auto-Layout',
+            properties: {
+              direction: { type: 'string', enum: ['horizontal', 'vertical'] },
+              gap: { type: 'number' },
+              padding: { type: 'number' },
+              alignItems: { type: 'string', enum: ['start', 'center', 'end'] },
+              justifyContent: {
+                type: 'string',
+                enum: ['start', 'center', 'end', 'space-between'],
+              },
+              wrap: { type: 'boolean' },
+            },
+          },
+        },
+        required: ['x', 'y', 'width', 'height'],
       },
     },
   },

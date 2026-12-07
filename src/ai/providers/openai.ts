@@ -136,13 +136,17 @@ function parseOpenAIJsonPayload(
   return { text: trimmed, toolCalls } satisfies AiProviderReply;
 }
 
+const STREAM_CHUNK_TIMEOUT_MS = 90_000;
+
 async function readOpenAIStream(
   response: Response,
-  onToken: (delta: string) => void
+  onToken: (delta: string) => void,
+  signal?: AbortSignal
 ): Promise<AiProviderReply> {
   const textParts: string[] = [];
   const calls = new Map<number, { id: string; name: string; args: string }>();
   let sawSseData = false;
+  let sawDone = false;
   const nonSseLines: string[] = [];
   let finishReason: string | null = null;
 
@@ -157,7 +161,11 @@ async function readOpenAIStream(
     }
     sawSseData = true;
     const data = trimmed.slice(5).trim();
-    if (!data || data === '[DONE]') return;
+    if (!data) return;
+    if (data === '[DONE]') {
+      sawDone = true;
+      return;
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(data);
@@ -205,9 +213,33 @@ async function readOpenAIStream(
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const onAbort = () => {
+      void reader.cancel().catch(() => {});
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        if (signal?.aborted) {
+          const err = new Error('Запрос отменён');
+          err.name = 'AbortError';
+          throw err;
+        }
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        const readPromise = reader.read();
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timerId = setTimeout(() => {
+            void readPromise.catch(() => {});
+            void reader.cancel().catch(() => {});
+            reject(
+              new Error(
+                'Модель перестала отвечать (таймаут потока). Попробуйте повторить или сменить модель.'
+              )
+            );
+          }, STREAM_CHUNK_TIMEOUT_MS);
+        });
+        const { done, value } = await Promise.race([readPromise, timeoutPromise]).finally(() => {
+          if (timerId !== undefined) clearTimeout(timerId);
+        });
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         let newline = buffer.indexOf('\n');
@@ -215,16 +247,22 @@ async function readOpenAIStream(
           const line = buffer.slice(0, newline).replace(/\r$/, '');
           buffer = buffer.slice(newline + 1);
           consumeLine(line);
+          if (sawDone) break;
           newline = buffer.indexOf('\n');
         }
+        if (sawDone) break;
       }
-      buffer += decoder.decode();
-      if (buffer) {
-        for (const line of buffer.split(/\r?\n/)) {
-          consumeLine(line);
+      if (!sawDone) {
+        buffer += decoder.decode();
+        if (buffer) {
+          for (const line of buffer.split(/\r?\n/)) {
+            consumeLine(line);
+            if (sawDone) break;
+          }
         }
       }
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       await reader.cancel().catch(() => {});
     }
   } else {
@@ -317,7 +355,7 @@ export function createOpenAISend(
         const payload = await readJsonResponse(response, 'Провайдер');
         return parseOpenAIJsonPayload(payload, onToken);
       }
-      return readOpenAIStream(response, onToken);
+      return readOpenAIStream(response, onToken, signal);
     }
 
     const payload = await readJsonResponse(response, 'Провайдер');

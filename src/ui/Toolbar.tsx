@@ -588,7 +588,7 @@ export function Toolbar({
         title={title}
         aria-haspopup={hasFlyout ? 'menu' : undefined}
         aria-expanded={hasFlyout ? flyoutTool === id : undefined}
-        className={`relative flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+        className={`ui-press relative flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
           active
             ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
             : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'

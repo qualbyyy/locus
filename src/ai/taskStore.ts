@@ -21,6 +21,8 @@ interface AiTaskState {
   answer: string;
   streamText: string;
   error: string | null;
+  errorRetryable: boolean;
+  promptHistory: string[];
   step: AiTaskStep | null;
   minimized: boolean;
   canUndo: boolean;
@@ -30,7 +32,9 @@ interface AiTaskState {
   removeAttachment: (id: string) => void;
   clearAttachments: () => void;
   start: (rawPrompt: string) => Promise<void>;
+  retry: () => Promise<void>;
   stop: () => void;
+  clearResult: () => void;
   revertLastRun: () => void;
   minimize: () => void;
   restore: () => void;
@@ -62,6 +66,8 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
   answer: '',
   streamText: '',
   error: null,
+  errorRetryable: false,
+  promptHistory: [],
   step: null,
   minimized: false,
   canUndo: false,
@@ -100,14 +106,16 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const sessionBefore = initialEditorState.documentSessionId;
     const issue = getAiProviderIssue(ai);
     if (issue) {
-      set({
+      set((state) => ({
         status: 'error',
         prompt,
         error: issue,
+        errorRetryable: false,
+        promptHistory: pushPromptHistory(state.promptHistory, prompt),
         step: null,
         minimized: false,
         canUndo: false,
-      });
+      }));
       return;
     }
     runId += 1;
@@ -134,18 +142,20 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       return ok;
     };
 
-    set({
+    set((state) => ({
       status: 'running',
       prompt,
+      promptHistory: pushPromptHistory(state.promptHistory, prompt),
       log: [],
       answer: '',
       streamText: '',
       error: null,
+      errorRetryable: false,
       step: null,
       minimized: false,
       canUndo: false,
       attachments: [],
-    });
+    }));
 
     try {
       const result = await runAiCommand({
@@ -207,19 +217,28 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     } catch (err) {
       if (runId !== id) return;
       if (controller.signal.aborted || isAbortError(err)) {
-        set({
+        set((state) => ({
           status: 'stopped',
           error: null,
+          errorRetryable: false,
           step: null,
           streamText: '',
           canUndo: computeCanUndo(),
-        });
+          attachments:
+            state.attachments.length === 0 &&
+            attachments.length > 0 &&
+            state.log.length === 0
+              ? attachments
+              : state.attachments,
+        }));
       } else {
+        const described = describeAiError(
+          err instanceof Error ? err.message : 'Не удалось выполнить команду'
+        );
         set((state) => ({
           status: 'error',
-          error: describeAiError(
-            err instanceof Error ? err.message : 'Не удалось выполнить команду'
-          ),
+          error: described.message,
+          errorRetryable: described.retryable,
           step: null,
           streamText: '',
           canUndo: computeCanUndo(),
@@ -239,8 +258,30 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     }
   },
 
+  retry: async () => {
+    const { prompt, status, start } = get();
+    if (status === 'running' || !prompt.trim()) return;
+    await start(prompt);
+  },
+
   stop: () => {
     currentController?.abort();
+  },
+
+  clearResult: () => {
+    if (get().status === 'running') return;
+    lastAiResultScene = null;
+    lastAiSessionId = null;
+    set({
+      status: 'idle',
+      log: [],
+      answer: '',
+      streamText: '',
+      error: null,
+      errorRetryable: false,
+      step: null,
+      canUndo: false,
+    });
   },
 
   revertLastRun: () => {
@@ -279,6 +320,7 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
       answer: '',
       streamText: '',
       error: null,
+      errorRetryable: false,
       step: null,
       minimized: false,
       canUndo: false,
@@ -287,11 +329,47 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
   },
 }));
 
-function describeAiError(message: string): string {
+const MAX_PROMPT_HISTORY = 15;
+
+function pushPromptHistory(history: string[], prompt: string): string[] {
+  if (history[0] === prompt) return history;
+  return [prompt, ...history.filter((item) => item !== prompt)].slice(
+    0,
+    MAX_PROMPT_HISTORY
+  );
+}
+
+function describeAiError(message: string): {
+  message: string;
+  retryable: boolean;
+} {
   if (/(image|vision|multimodal|inlineData|inline_data)/i.test(message)) {
-    return `Модель не приняла изображение: ${message}`;
+    return {
+      message: `Модель не приняла изображение: ${message}`,
+      retryable: false,
+    };
   }
-  return message;
+  if (
+    /(high demand|overloaded|temporarily|rate limit|quota|429|503|502|529|504|service unavailable|upstream|could not be dispatched|bad gateway|таймаут потока)/i.test(
+      message
+    )
+  ) {
+    return {
+      message: `Модель временно перегружена — попробуйте повторить или переключить модель. (${message})`,
+      retryable: true,
+    };
+  }
+  if (/(failed to fetch|network|timeout|timed out|econnrefused|enotfound)/i.test(message)) {
+    return {
+      message: `Нет связи с сервером модели — проверьте сеть и повторите. (${message})`,
+      retryable: true,
+    };
+  }
+  const isConfigError = /(api-?ключ|настройк|не выбран)/i.test(message);
+  return {
+    message,
+    retryable: !isConfigError,
+  };
 }
 
 export function isAiTaskRunning(): boolean {

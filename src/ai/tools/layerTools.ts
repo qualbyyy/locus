@@ -2,14 +2,20 @@ import {
   deleteLayers,
   deselectAllLayers,
   duplicateLayers,
+  groupLayers,
   invertSelection,
   reorderLayer,
+  resizeFrameLayer,
   selectAllLayers,
   selectSimilarLayers,
   setClipMask,
+  splitTextLayers,
   transformTextCase,
+  ungroupLayers,
   updateLayers,
+  wrapSelectionInFrame,
 } from '../../core/commands';
+import { DEFAULT_AUTO_LAYOUT } from '../../core/autoLayout';
 import {
   findLayerById,
   flattenLayers,
@@ -25,21 +31,29 @@ import {
 import { BLEND_MODE_OPTIONS, isBlendMode } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
 import type {
+  AutoLayoutConfig,
   BlendMode,
   FontFamily,
+  FontStyle,
+  FrameLayer,
   Layer,
   PathLayer,
   StrokeStyle,
+  TextTransform,
 } from '../../core/types';
 import {
   LAYER_IDS_SCHEMA,
   STROKE_SCHEMA,
   type ToolSpec,
   asRecord,
+  describeLayer,
   fail,
   isLayerEffectivelyLocked,
   normalizeHexColor,
+  optionalBoolean,
+  optionalEnum,
   optionalNumber,
+  optionalString,
   optionalStroke,
   readFontFamily,
   readFontWeight,
@@ -70,9 +84,15 @@ interface LayerPatch {
   fontSize?: number;
   fontFamily?: FontFamily;
   fontWeight?: 400 | 700;
+  fontStyle?: FontStyle;
   lineHeight?: number;
   letterSpacing?: number;
   align?: 'left' | 'center' | 'right' | 'justify';
+  textTransform?: TextTransform;
+  cornerRadius?: number;
+  clipContent?: boolean;
+  width?: number;
+  height?: number;
 }
 
 function parseLayerPatch(raw: unknown): LayerPatch {
@@ -145,6 +165,31 @@ function parseLayerPatch(raw: unknown): LayerPatch {
   if (obj.align !== undefined) {
     patch.align = requiredEnum(obj, 'align', ['left', 'center', 'right', 'justify'] as const);
   }
+  if (obj.fontStyle !== undefined) {
+    patch.fontStyle = requiredEnum(obj, 'fontStyle', ['normal', 'italic'] as const);
+  }
+  if (obj.textTransform !== undefined) {
+    patch.textTransform = requiredEnum(obj, 'textTransform', [
+      'none',
+      'uppercase',
+      'lowercase',
+    ] as const);
+  }
+  if (obj.cornerRadius !== undefined) {
+    patch.cornerRadius = readNumberValue(obj.cornerRadius, 'patch.cornerRadius', 0, 10000);
+  }
+  if (obj.clipContent !== undefined) {
+    if (typeof obj.clipContent !== 'boolean') {
+      fail('patch.clipContent: ожидается true или false');
+    }
+    patch.clipContent = obj.clipContent;
+  }
+  if (obj.width !== undefined) {
+    patch.width = readNumberValue(obj.width, 'patch.width', 1, 100000);
+  }
+  if (obj.height !== undefined) {
+    patch.height = readNumberValue(obj.height, 'patch.height', 1, 100000);
+  }
 
   return patch;
 }
@@ -165,6 +210,7 @@ function applyLayerPatch(layer: Layer, patch: LayerPatch): Layer {
     if (patch.fill !== undefined) next.fill = patch.fill;
     if (patch.stroke !== undefined) next.stroke = patch.stroke;
     if (patch.fillRule !== undefined) next.fillRule = patch.fillRule;
+    if (patch.cornerRadius !== undefined) next.cornerRadius = patch.cornerRadius;
     return next;
   }
 
@@ -185,9 +231,30 @@ function applyLayerPatch(layer: Layer, patch: LayerPatch): Layer {
     if (patch.fontSize !== undefined) next.fontSize = patch.fontSize;
     if (patch.fontFamily !== undefined) next.fontFamily = patch.fontFamily;
     if (patch.fontWeight !== undefined) next.fontWeight = patch.fontWeight;
+    if (patch.fontStyle !== undefined) next.fontStyle = patch.fontStyle;
     if (patch.lineHeight !== undefined) next.lineHeight = patch.lineHeight;
     if (patch.letterSpacing !== undefined) next.letterSpacing = patch.letterSpacing;
     if (patch.align !== undefined) next.align = patch.align;
+    if (patch.textTransform !== undefined) next.textTransform = patch.textTransform;
+    return next;
+  }
+
+  if (layer.type === 'frame') {
+    const next: FrameLayer = { ...layer };
+    if (patch.name !== undefined) next.name = patch.name;
+    if (patch.visible !== undefined) next.visible = patch.visible;
+    if (patch.locked !== undefined) next.locked = patch.locked;
+    if (patch.x !== undefined) next.x = patch.x;
+    if (patch.y !== undefined) next.y = patch.y;
+    if (patch.rotation !== undefined) next.rotation = patch.rotation;
+    if (patch.scaleX !== undefined) next.scaleX = patch.scaleX;
+    if (patch.scaleY !== undefined) next.scaleY = patch.scaleY;
+    if (patch.opacity !== undefined) next.opacity = patch.opacity;
+    if (patch.blendMode !== undefined) next.blendMode = patch.blendMode;
+    if (patch.fill !== undefined) next.fill = patch.fill;
+    if (patch.stroke !== undefined) next.stroke = patch.stroke;
+    if (patch.cornerRadius !== undefined) next.cornerRadius = patch.cornerRadius;
+    if (patch.clipContent !== undefined) next.clipContent = patch.clipContent;
     return next;
   }
 
@@ -216,6 +283,17 @@ function updateLayersTool(args: Record<string, unknown>): Record<string, unknown
     fail('patch.fill: для текстового слоя нельзя задать пустую заливку (null)');
   }
   updateLayers(ids, (layer) => applyLayerPatch(layer, patch));
+  if (patch.width !== undefined || patch.height !== undefined) {
+    for (const target of targets) {
+      if (target.type === 'frame' && !target.locked) {
+        resizeFrameLayer(
+          target.id,
+          patch.width ?? target.width,
+          patch.height ?? target.height
+        );
+      }
+    }
+  }
   const names = flattenLayers(useEditorStore.getState().scene.layers)
     .filter((layer) => idSet.has(layer.id))
     .map((layer) => layer.name);
@@ -501,6 +579,105 @@ function getLayerGeometryTool(args: Record<string, unknown>): Record<string, unk
   };
 }
 
+function groupLayersTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const group = groupLayers(ids);
+  if (!group) {
+    fail('Не удалось сгруппировать слои (нужен хотя бы 1 разблокированный слой)');
+  }
+  const name = optionalString(args, 'name', 200);
+  if (name) {
+    updateLayers([group.id], { name });
+  }
+  return describeLayer(
+    { ...group, ...(name ? { name } : {}) },
+    'Слои сгруппированы'
+  );
+}
+
+function ungroupLayersTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const released = ungroupLayers(ids);
+  if (released.length === 0) {
+    fail('Нет групп для разгруппировки');
+  }
+  return {
+    summary: `Разгруппировано слоёв: ${released.length}`,
+    layerIds: released.map((l) => l.id),
+  };
+}
+
+function setAutoLayoutTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const enabled = optionalBoolean(args, 'enabled', true);
+  const scene = useEditorStore.getState().scene;
+
+  let frame: FrameLayer | null = null;
+  if (ids.length === 1) {
+    const candidate = findLayerById(scene.layers, ids[0]);
+    if (candidate?.type === 'frame') {
+      frame = candidate;
+    }
+  }
+
+  if (!frame) {
+    if (!enabled) {
+      fail('Для отключения Auto-Layout передайте id фрейма');
+    }
+    frame = wrapSelectionInFrame(ids);
+    if (!frame) {
+      fail('Не удалось обернуть слои во фрейм с Auto-Layout');
+    }
+  }
+
+  const base = frame.autoLayout ?? DEFAULT_AUTO_LAYOUT;
+  const padAll =
+    args.padding !== undefined ? optionalNumber(args, 'padding', 0, 2000, base.paddingTop) : undefined;
+  const nextAutoLayout: AutoLayoutConfig = {
+    enabled,
+    direction:
+      optionalEnum(args, 'direction', ['horizontal', 'vertical'] as const) ?? base.direction,
+    gap: optionalNumber(args, 'gap', 0, 2000, base.gap),
+    paddingTop: optionalNumber(args, 'paddingTop', 0, 2000, padAll ?? base.paddingTop),
+    paddingRight: optionalNumber(args, 'paddingRight', 0, 2000, padAll ?? base.paddingRight),
+    paddingBottom: optionalNumber(args, 'paddingBottom', 0, 2000, padAll ?? base.paddingBottom),
+    paddingLeft: optionalNumber(args, 'paddingLeft', 0, 2000, padAll ?? base.paddingLeft),
+    alignItems:
+      optionalEnum(args, 'alignItems', ['start', 'center', 'end'] as const) ?? base.alignItems,
+    justifyContent:
+      optionalEnum(args, 'justifyContent', [
+        'start',
+        'center',
+        'end',
+        'space-between',
+      ] as const) ?? base.justifyContent,
+    wrap: optionalBoolean(args, 'wrap', base.wrap ?? false),
+  };
+
+  updateLayers([frame.id], { autoLayout: nextAutoLayout });
+  return {
+    id: frame.id,
+    name: frame.name,
+    enabled,
+    summary: enabled
+      ? `Auto-Layout настроен для «${frame.name}»`
+      : `Auto-Layout отключён для «${frame.name}»`,
+  };
+}
+
+function splitTextTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  const mode = requiredEnum(args, 'mode', ['lines', 'chars'] as const);
+  const groups = splitTextLayers(ids, mode);
+  if (groups.length === 0) {
+    fail('Не удалось разбить текст (выберите текстовый слой с несколькими частями)');
+  }
+  return {
+    summary: `Текст разбит (${mode}): ${groups.length} групп(ы)`,
+    groupIds: groups.map((g) => g.id),
+  };
+}
+
 export const LAYER_TOOLS: ToolSpec[] = [
   {
     label: 'Изменение слоёв',
@@ -540,9 +717,15 @@ export const LAYER_TOOLS: ToolSpec[] = [
                 description: 'Семейство шрифта (встроенное или загруженное в проект)',
               },
               fontWeight: { type: 'integer', description: 'Жирность: 400 или 700' },
+              fontStyle: { type: 'string', enum: ['normal', 'italic'] },
               lineHeight: { type: 'number' },
               letterSpacing: { type: 'number' },
               align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
+              textTransform: { type: 'string', enum: ['none', 'uppercase', 'lowercase'] },
+              cornerRadius: { type: 'number', description: 'Скругление углов (frame/path), px' },
+              clipContent: { type: 'boolean', description: 'Обрезка содержимого фрейма' },
+              width: { type: 'number', description: 'Ширина фрейма, px' },
+              height: { type: 'number', description: 'Высота фрейма, px' },
             },
           },
         },
@@ -684,6 +867,80 @@ export const LAYER_TOOLS: ToolSpec[] = [
             description: 'id слоёв; без него — текущее выделение',
           },
         },
+      },
+    },
+  },
+  {
+    label: 'Группировка',
+    handler: groupLayersTool,
+    definition: {
+      name: 'group_layers',
+      description: 'Объединить указанные (или выделенные) слои в группу.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+          name: { type: 'string', description: 'Имя новой группы' },
+        },
+      },
+    },
+  },
+  {
+    label: 'Разгруппировка',
+    handler: ungroupLayersTool,
+    definition: {
+      name: 'ungroup_layers',
+      description: 'Разгруппировать указанные группы.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+        },
+      },
+    },
+  },
+  {
+    label: 'Auto-Layout',
+    handler: setAutoLayoutTool,
+    definition: {
+      name: 'set_auto_layout',
+      description:
+        'Включить и настроить Auto-Layout у фрейма (или обернуть выбранные слои в новый фрейм с Auto-Layout).',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+          enabled: { type: 'boolean' },
+          direction: { type: 'string', enum: ['horizontal', 'vertical'] },
+          gap: { type: 'number', description: 'Отступ между элементами, px' },
+          padding: { type: 'number', description: 'Внутренний отступ со всех сторон, px' },
+          paddingTop: { type: 'number' },
+          paddingRight: { type: 'number' },
+          paddingBottom: { type: 'number' },
+          paddingLeft: { type: 'number' },
+          alignItems: { type: 'string', enum: ['start', 'center', 'end'] },
+          justifyContent: {
+            type: 'string',
+            enum: ['start', 'center', 'end', 'space-between'],
+          },
+          wrap: { type: 'boolean' },
+        },
+      },
+    },
+  },
+  {
+    label: 'Разбить текст',
+    handler: splitTextTool,
+    definition: {
+      name: 'split_text',
+      description: 'Разбить текстовый слой на отдельные строки или символы.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+          mode: { type: 'string', enum: ['lines', 'chars'] },
+        },
+        required: ['mode'],
       },
     },
   },

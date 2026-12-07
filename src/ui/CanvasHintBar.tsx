@@ -60,7 +60,10 @@ export function CanvasHintBar({
 }: CanvasHintBarProps) {
   const hint = getToolHint(activeTool, smartShapePreset, selectedCount);
   return (
-    <span className="hidden truncate text-[10.5px] text-paper-muted/90 md:inline">
+    <span
+      key={hint}
+      className="animate-fade-in hidden truncate text-[10.5px] text-paper-muted/90 md:inline"
+    >
       {hint}
     </span>
   );

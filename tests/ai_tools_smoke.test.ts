@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TOOL_DEFINITIONS, executeTool } from '../src/ai/registry';
-import { resetDocument } from '../src/core/commands';
+import { addLayer, createImageLayer, resetDocument } from '../src/core/commands';
 import { useEditorStore } from '../src/core/store';
 import type { PathLayer } from '../src/core/types';
 
@@ -236,6 +236,108 @@ describe('AI tools smoke scenario', () => {
     run('simplify_path', { layerIds: [id(spark)], tolerance: 1 });
 
     run('text_case', { layerIds: [id(label)], mode: 'title' });
+    const multiText = run('create_text', {
+      content: 'Строка 1\nСтрока 2',
+      x: 540,
+      y: 260,
+      fontSize: 28,
+      fill: '#1e293b',
+    });
+    run('split_text', { layerIds: [id(multiText)], mode: 'lines' });
+
+    const frame = run('create_frame', {
+      name: 'Карточка',
+      x: 100,
+      y: 100,
+      width: 280,
+      height: 180,
+      cornerRadius: 16,
+      fill: '#ffffff',
+    });
+    run('set_gradient', {
+      layerIds: [id(frame)],
+      kind: 'linear',
+      angle: 90,
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 1, color: '#f1f5f9' },
+      ],
+    });
+    run('set_effects', {
+      layerIds: [id(frame)],
+      dropShadow: { color: '#000000', opacity: 0.2, offsetX: 0, offsetY: 8, blur: 24 },
+      warp: { style: 'wave', bend: 10 },
+    });
+    run('set_auto_layout', {
+      layerIds: [id(frame)],
+      direction: 'vertical',
+      gap: 12,
+      padding: 16,
+    });
+
+    const groupTargets = sceneLayers().slice(0, 2).map((l) => l.id);
+    const grouped = run('group_layers', {
+      layerIds: groupTargets,
+      name: 'Группа',
+    });
+    run('ungroup_layers', { layerIds: [id(grouped)] });
+
+    const arcShape = run('create_shape', {
+      preset: 'ellipse',
+      x: 540,
+      y: 540,
+      width: 300,
+      height: 300,
+      fill: 'none',
+      stroke: { color: '#1e293b', width: 2 },
+    });
+    const arcText = run('create_text', {
+      content: 'ПО ДУГЕ',
+      x: 540,
+      y: 540,
+      fontSize: 24,
+      fill: '#1e293b',
+    });
+    run('text_on_path', {
+      textLayerId: id(arcText),
+      pathLayerId: id(arcShape),
+      arc: 'top',
+    });
+    run('smooth_path', { layerIds: [id(spark)], factor: 0.5 });
+
+    const warpTarget = run('create_shape', {
+      preset: 'rect',
+      x: 200,
+      y: 200,
+      width: 80,
+      height: 40,
+      fill: '#da7756',
+    });
+    run('set_effects', {
+      layerIds: [id(warpTarget)],
+      warp: { style: 'arc', bend: 20 },
+    });
+    run('expand_appearance', { layerIds: [id(warpTarget)] });
+
+    const imgLayer = createImageLayer({
+      name: 'Растр',
+      assetId: 'missing_smoke_asset',
+      width: 40,
+      height: 40,
+      x: 40,
+      y: 40,
+    });
+    addLayer(imgLayer);
+    // trace_image проверяем через executeTool (ожидаем корректный отказ без пиксельных данных в headless-среде)
+    const traceRes = executeTool('trace_image', { layerId: imgLayer.id });
+    expect(traceRes.ok).toBe(false);
+    executed.add('trace_image');
+
+    const ab = run('manage_artboards', { action: 'add', name: 'Слайд 2', width: 1080, height: 1080 });
+    run('manage_artboards', { action: 'delete', artboardId: String(ab.id) });
+    run('manage_guides', { action: 'grid', columns: 3, rows: 2 });
+    run('manage_swatches', { action: 'add', colors: ['#fdf8ec', '#1e293b'] });
+
     run('set_artboard', { background: '#fdf8ec', width: 1200, height: 1200 });
     run('recolor_palette', {
       palette: ['#fdf8ec', '#1e293b', '#da7756'],

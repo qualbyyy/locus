@@ -1,5 +1,18 @@
 import { getActiveArtboard } from '../../core/artboards';
-import { updateArtboard, updateLayers } from '../../core/commands';
+import {
+  addArtboard,
+  addColorSwatch,
+  addGuide,
+  clearGuides,
+  deleteArtboard,
+  duplicateArtboard,
+  removeColorSwatch,
+  runCommandBatch,
+  updateArtboard,
+  updateArtboardById,
+  updateGlobalSwatch,
+  updateLayers,
+} from '../../core/commands';
 import { flattenLayers } from '../../core/layerTree';
 import { useEditorStore } from '../../core/store';
 import { recolorSceneWithPalette } from '../palette';
@@ -14,6 +27,7 @@ import {
   optionalNumber,
   optionalString,
   readStringValue,
+  requiredEnum,
   requiredNumber,
   resolveLayerIds,
 } from './validation';
@@ -171,6 +185,166 @@ function preflightCheckTool(args: Record<string, unknown>): Record<string, unkno
   };
 }
 
+function manageArtboardsTool(args: Record<string, unknown>): Record<string, unknown> {
+  const action = requiredEnum(args, 'action', ['add', 'duplicate', 'update', 'delete'] as const);
+  const name = optionalString(args, 'name', 200);
+  const background =
+    args.background !== undefined ? normalizeHexColor(args.background, 'background') : undefined;
+  const width = args.width !== undefined ? requiredNumber(args, 'width', 64, 16000) : undefined;
+  const height = args.height !== undefined ? requiredNumber(args, 'height', 64, 16000) : undefined;
+  const x = args.x !== undefined ? requiredNumber(args, 'x', -100000, 100000) : undefined;
+  const y = args.y !== undefined ? requiredNumber(args, 'y', -100000, 100000) : undefined;
+  const artboardId = optionalString(args, 'artboardId', 200);
+
+  if (action === 'add') {
+    const ab = addArtboard({
+      ...(name ? { name } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(background ? { background } : {}),
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+    });
+    return {
+      id: ab.id,
+      name: ab.name,
+      width: ab.width,
+      height: ab.height,
+      summary: `Добавлен артборд «${ab.name}» (${ab.width}×${ab.height})`,
+    };
+  }
+
+  const targetId = artboardId ?? useEditorStore.getState().activeArtboardId;
+  if (action === 'duplicate') {
+    const copy = duplicateArtboard(targetId, optionalBoolean(args, 'includeLayers', true));
+    if (!copy) fail('Не удалось продублировать артборд');
+    return {
+      id: copy.id,
+      name: copy.name,
+      summary: `Продублирован артборд «${copy.name}»`,
+    };
+  }
+  if (action === 'update') {
+    updateArtboardById(targetId, {
+      ...(name ? { name } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(background ? { background } : {}),
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+    });
+    return { id: targetId, summary: `Артборд обновлён` };
+  }
+  if (!deleteArtboard(targetId)) {
+    fail('Нельзя удалить единственный или несуществующий артборд');
+  }
+  return { deletedId: targetId, summary: 'Артборд удалён' };
+}
+
+function manageGuidesTool(args: Record<string, unknown>): Record<string, unknown> {
+  const action = requiredEnum(args, 'action', ['add', 'grid', 'clear'] as const);
+  if (action === 'clear') {
+    clearGuides();
+    return { summary: 'Направляющие очищены' };
+  }
+  if (action === 'add') {
+    const orientation = requiredEnum(args, 'orientation', ['horizontal', 'vertical'] as const);
+    const position = requiredNumber(args, 'position', -50000, 50000);
+    const guide = addGuide(orientation, position);
+    return {
+      id: guide.id,
+      summary: `Добавлена ${orientation === 'vertical' ? 'вертикальная' : 'горизонтальная'} направляющая (${position} px)`,
+    };
+  }
+
+  const state = useEditorStore.getState();
+  const ab = getActiveArtboard(state.scene, state.activeArtboardId);
+  const columns = Math.round(optionalNumber(args, 'columns', 0, 24, 3));
+  const rows = Math.round(optionalNumber(args, 'rows', 0, 24, 0));
+  const margin = optionalNumber(args, 'margin', 0, 2000, Math.round(Math.min(ab.width, ab.height) * 0.06));
+  const gutter = optionalNumber(args, 'gutter', 0, 500, 24);
+  if (columns === 0 && rows === 0) {
+    fail('Укажите columns или rows > 0 для сетки');
+  }
+
+  let added = 0;
+  runCommandBatch(() => {
+    if (optionalBoolean(args, 'replace', true)) {
+      clearGuides();
+    }
+    if (columns > 0) {
+      const innerW = Math.max(10, ab.width - margin * 2 - gutter * Math.max(0, columns - 1));
+      const colW = innerW / columns;
+      for (let i = 0; i < columns; i += 1) {
+        const left = Math.round(ab.x + margin + i * (colW + gutter));
+        const right = Math.round(left + colW);
+        addGuide('vertical', left);
+        addGuide('vertical', right);
+        added += 2;
+      }
+    }
+    if (rows > 0) {
+      const innerH = Math.max(10, ab.height - margin * 2 - gutter * Math.max(0, rows - 1));
+      const rowH = innerH / rows;
+      for (let i = 0; i < rows; i += 1) {
+        const top = Math.round(ab.y + margin + i * (rowH + gutter));
+        const bottom = Math.round(top + rowH);
+        addGuide('horizontal', top);
+        addGuide('horizontal', bottom);
+        added += 2;
+      }
+    }
+  });
+
+  return {
+    added,
+    summary: `Построена модульная сетка (${columns} кол., ${rows} стр., направляющих: ${added})`,
+  };
+}
+
+function manageSwatchesTool(args: Record<string, unknown>): Record<string, unknown> {
+  const action = requiredEnum(args, 'action', ['add', 'update', 'remove'] as const);
+  if (action === 'add') {
+    const colors: string[] = [];
+    if (Array.isArray(args.colors)) {
+      for (let i = 0; i < Math.min(args.colors.length, 16); i += 1) {
+        colors.push(normalizeHexColor(args.colors[i], `colors[${i}]`));
+      }
+    } else if (args.color !== undefined) {
+      colors.push(normalizeHexColor(args.color, 'color'));
+    } else {
+      fail('Укажите color или colors для добавления свотчей');
+    }
+    const baseName = optionalString(args, 'name', 120);
+    const isGlobal = optionalBoolean(args, 'global', true);
+    const createdIds: string[] = [];
+    for (let i = 0; i < colors.length; i += 1) {
+      const sw = addColorSwatch({
+        color: colors[i],
+        name: baseName && colors.length === 1 ? baseName : undefined,
+        global: isGlobal,
+      });
+      if (sw) createdIds.push(sw.id);
+    }
+    return {
+      added: createdIds.length,
+      swatchIds: createdIds,
+      summary: `Добавлено свотчей в палитру: ${createdIds.length}`,
+    };
+  }
+  const swatchId = readStringValue(args.swatchId, 'swatchId', 200);
+  if (action === 'remove') {
+    if (!removeColorSwatch(swatchId)) fail('Свотч не найден');
+    return { removedId: swatchId, summary: 'Свотч удалён' };
+  }
+  const nextColor = normalizeHexColor(args.color, 'color');
+  const nextName = optionalString(args, 'name', 120);
+  if (!updateGlobalSwatch(swatchId, nextColor, undefined, nextName)) {
+    fail('Не удалось обновить свотч');
+  }
+  return { id: swatchId, color: nextColor, summary: `Свотч обновлён (${nextColor})` };
+}
+
 export const DOCUMENT_TOOLS: ToolSpec[] = [
   {
     label: 'План',
@@ -273,6 +447,71 @@ export const DOCUMENT_TOOLS: ToolSpec[] = [
             description: 'Опциональный ID артборда для проверки',
           },
         },
+      },
+    },
+  },
+  {
+    label: 'Управление артбордами',
+    handler: manageArtboardsTool,
+    definition: {
+      name: 'manage_artboards',
+      description: 'Добавить (add), продублировать (duplicate), изменить (update) или удалить (delete) артборд.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'duplicate', 'update', 'delete'] },
+          artboardId: { type: 'string', description: 'id артборда (по умолчанию активный)' },
+          name: { type: 'string' },
+          width: { type: 'number', description: '64..16000 px' },
+          height: { type: 'number', description: '64..16000 px' },
+          background: { type: 'string', description: 'hex #rrggbb' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+          includeLayers: { type: 'boolean', description: 'Для duplicate: копировать ли слои' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    label: 'Направляющие и сетка',
+    handler: manageGuidesTool,
+    definition: {
+      name: 'manage_guides',
+      description: 'Добавить направляющую (add), построить модульную сетку (grid) или очистить (clear).',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'grid', 'clear'] },
+          orientation: { type: 'string', enum: ['horizontal', 'vertical'] },
+          position: { type: 'number', description: 'Координата для action=add' },
+          columns: { type: 'integer', description: 'Число колонок для action=grid' },
+          rows: { type: 'integer', description: 'Число строк для action=grid' },
+          margin: { type: 'number', description: 'Отступ от краёв артборда, px' },
+          gutter: { type: 'number', description: 'Межколонник, px' },
+          replace: { type: 'boolean', description: 'Очистить старые перед сеткой (по умолчанию true)' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    label: 'Свотчи палитры',
+    handler: manageSwatchesTool,
+    definition: {
+      name: 'manage_swatches',
+      description: 'Добавить (add), обновить (update) или удалить (remove) цвета палитры документа.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'update', 'remove'] },
+          color: { type: 'string', description: 'hex #rrggbb' },
+          colors: { type: 'array', items: { type: 'string' }, description: 'Массив hex-цветов для add' },
+          name: { type: 'string' },
+          swatchId: { type: 'string' },
+          global: { type: 'boolean' },
+        },
+        required: ['action'],
       },
     },
   },

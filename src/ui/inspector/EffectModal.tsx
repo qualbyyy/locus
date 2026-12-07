@@ -186,7 +186,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) handleCancel();
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
       <div
         role="dialog"
