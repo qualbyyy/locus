@@ -578,7 +578,13 @@ export function MenuBar({
         id: 'help',
         label: 'Справка',
         items: [
-          { label: 'Обучение', shortcut: 'F1', onClick: actions.onOpenTutorial },
+          isTauri()
+            ? { label: 'Обучение', shortcut: 'F1', onClick: actions.onOpenTutorial }
+            : {
+                label: 'Обучение',
+                locked: true,
+                onClick: () => actions.onLockedFeature?.('Академия и обучение'),
+              },
           isTauri()
             ? { label: 'Горячие клавиши', onClick: actions.onOpenShortcuts }
             : {

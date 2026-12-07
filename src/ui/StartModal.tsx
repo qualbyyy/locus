@@ -656,10 +656,18 @@ export function StartModal({
                 {onOpenTutorial && (
                   <button
                     type="button"
-                    onClick={onOpenTutorial}
-                    className="text-[11px] text-paper-muted underline-offset-2 hover:text-paper-ink hover:underline"
+                    onClick={
+                      isTauri()
+                        ? onOpenTutorial
+                        : () => onLockedFeature?.('Академия и обучение')
+                    }
+                    title={isTauri() ? undefined : 'Недоступно в демо-версии'}
+                    className="inline-flex items-center gap-1 text-[11px] text-paper-muted underline-offset-2 hover:text-paper-ink hover:underline"
                   >
-                    Как это работает
+                    <span>Как это работает</span>
+                    {!isTauri() && (
+                      <Lock className="h-2.5 w-2.5 text-paper-muted/80" strokeWidth={1.8} />
+                    )}
                   </button>
                 )}
                 {!isTauri() && (

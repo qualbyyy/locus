@@ -261,12 +261,25 @@ export function SettingsModal({
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              onClick={onOpenTutorial}
-              disabled={!onOpenTutorial}
-              title="Открыть обучение (F1)"
-              className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60"
+              onClick={
+                isTauri()
+                  ? onOpenTutorial
+                  : () => onLockedFeature?.('Академия и обучение')
+              }
+              disabled={isTauri() && !onOpenTutorial}
+              title={
+                isTauri()
+                  ? 'Открыть обучение (F1)'
+                  : 'Академия и обучение — недоступно в демо-версии'
+              }
+              className={`flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60 ${
+                isTauri() ? 'text-paper-ink' : 'text-paper-muted'
+              }`}
             >
-              Обучение
+              <span>Обучение</span>
+              {!isTauri() && (
+                <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
+              )}
             </button>
             <span className="truncate text-[11px] text-paper-muted">
               Настройки сохраняются автоматически
