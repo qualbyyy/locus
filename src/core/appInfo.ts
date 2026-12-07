@@ -36,7 +36,7 @@ export interface AppInfo {
 
 const unavailable = 'Не указано';
 const packageMetadata = packageJson as { version?: string; license?: string };
-const repositoryUrl = 'https://github.com/qualbyy/locus';
+const repositoryUrl = 'https://github.com/qualbyyy/locus';
 
 export const APP_INFO: AppInfo = {
   name: 'Locus',

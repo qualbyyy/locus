@@ -17,7 +17,10 @@ export interface SaveFileOptions {
   currentPath?: string;
 }
 
+export const IS_WEB_DEMO: boolean = import.meta.env.VITE_WEB_DEMO === 'true';
+
 export function isTauri(): boolean {
+  if (IS_WEB_DEMO) return false;
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 

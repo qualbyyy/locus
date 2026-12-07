@@ -1,6 +1,6 @@
 import * as fontkitModule from '@pdf-lib/fontkit';
 import type { Font } from '@pdf-lib/fontkit';
-import { isTauri } from '../platform/io';
+import { IS_WEB_DEMO, isTauri } from '../platform/io';
 import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
 
 export interface BuiltinFontDescriptor {
@@ -134,6 +134,9 @@ function notifyFontListeners(): void {
 }
 
 export function createFontkitFont(bytes: Uint8Array): Font {
+  if (IS_WEB_DEMO) {
+    throw new Error('Функция недоступна в веб-демо');
+  }
   const mod = fontkitModule as unknown as {
     create?: (buf: Uint8Array) => Font;
     default?: { create: (buf: Uint8Array) => Font };

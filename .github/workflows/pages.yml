@@ -46,6 +46,7 @@ jobs:
       - name: Build web demo
         env:
           VITE_BASE: /locus/
+          VITE_WEB_DEMO: "true"
         run: npm run build
 
       - name: Upload artifact

@@ -3,18 +3,15 @@ import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
-import { pickOpenFile, saveFileBytes } from '../platform/io';
+import { IS_WEB_DEMO, pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
 import { useReviewStore } from '../education/reviewStore';
 import type { LocusTask } from '../education/taskTypes';
-import { importAiBytes } from '../export/importAi';
-import { importFigBytes } from '../export/importFig';
 import { parseSvgToLayers } from '../export/importSvg';
 import { openLocusFromBytes, buildLocusArchive } from '../export/projectFile';
 import { extractSelectionScene } from '../export/selectionScene';
 import { sceneToSvg } from '../export/toSvg';
-import { sceneToAiBytes, type AiExportOptions } from '../export/toAi';
-import { sceneToPsdBytes } from '../export/toPsd';
+import type { AiExportOptions } from '../export/toAi';
 import {
   rasterizeSceneToBytes,
   type RasterExportOptions,
@@ -87,6 +84,10 @@ export async function openWorkspaceBytes(
     return { kind: 'scene', scene: loaded, warnings: parsed.warnings };
   }
   if (/\.ai$/i.test(fileName)) {
+    if (IS_WEB_DEMO) {
+      throw new Error('Импорт .ai недоступен в веб-демо');
+    }
+    const { importAiBytes } = await import('../export/importAi');
     const result = await importAiBytes(bytes, fileName);
     const loaded = commitImportedScene({
       ...result.scene,
@@ -95,6 +96,10 @@ export async function openWorkspaceBytes(
     return { kind: 'scene', scene: loaded, warnings: result.warnings };
   }
   if (/\.fig$/i.test(fileName)) {
+    if (IS_WEB_DEMO) {
+      throw new Error('Импорт .fig недоступен в веб-демо');
+    }
+    const { importFigBytes } = await import('../export/importFig');
     const result = await importFigBytes(bytes, fileName);
     const loaded = commitImportedScene({
       ...result.scene,
@@ -109,18 +114,26 @@ export async function openWorkspaceBytes(
 /** Единый диалог «Открыть» → `.locus`, `.svg`, `.ai`, `.fig`, `.locus-task`. */
 export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | null> {
   const file = await pickOpenFile({
-    title: 'Открыть файл (Locus, SVG, AI, Figma)',
-    filters: [
-      {
-        name: 'Все поддерживаемые (Locus, SVG, AI, Figma)',
-        extensions: ['locus', 'locus-task', 'svg', 'ai', 'fig'],
-      },
-      { name: 'Locus Project', extensions: ['locus'] },
-      { name: 'SVG Vector', extensions: ['svg'] },
-      { name: 'Adobe Illustrator', extensions: ['ai'] },
-      { name: 'Figma Design', extensions: ['fig'] },
-      { name: 'Locus Task', extensions: ['locus-task'] },
-    ],
+    title: IS_WEB_DEMO
+      ? 'Открыть файл (Locus, SVG)'
+      : 'Открыть файл (Locus, SVG, AI, Figma)',
+    filters: IS_WEB_DEMO
+      ? [
+          { name: 'Все поддерживаемые (Locus, SVG)', extensions: ['locus', 'svg'] },
+          { name: 'Locus Project', extensions: ['locus'] },
+          { name: 'SVG Vector', extensions: ['svg'] },
+        ]
+      : [
+          {
+            name: 'Все поддерживаемые (Locus, SVG, AI, Figma)',
+            extensions: ['locus', 'locus-task', 'svg', 'ai', 'fig'],
+          },
+          { name: 'Locus Project', extensions: ['locus'] },
+          { name: 'SVG Vector', extensions: ['svg'] },
+          { name: 'Adobe Illustrator', extensions: ['ai'] },
+          { name: 'Figma Design', extensions: ['fig'] },
+          { name: 'Locus Task', extensions: ['locus-task'] },
+        ],
   });
   if (!file) return null;
   return openWorkspaceBytes(file.name, file.bytes);
@@ -164,6 +177,10 @@ export async function exportDocumentDialog(
   let defaultBaseName = documentFileBaseName(scene.name);
 
   if (kind === 'ai') {
+    if (IS_WEB_DEMO) {
+      throw new Error('Экспорт в .ai недоступен в веб-демо');
+    }
+    const { sceneToAiBytes } = await import('../export/toAi');
     const resolvedId = artboardId ?? (artboards.length > 1 ? 'all' : undefined);
     bytes = await sceneToAiBytes(scene, resolvedId ? { artboardId: resolvedId } : {});
     if (resolvedId && resolvedId !== 'all' && artboards.length > 1) {
@@ -185,6 +202,10 @@ export async function exportDocumentDialog(
       );
       bytes = new TextEncoder().encode(svg);
     } else {
+      if (IS_WEB_DEMO) {
+        throw new Error('Экспорт в .psd недоступен в веб-демо');
+      }
+      const { sceneToPsdBytes } = await import('../export/toPsd');
       bytes = await sceneToPsdBytes(
         scene,
         resolvedAb ? { artboardId: resolvedAb.id } : {}
@@ -210,6 +231,10 @@ export async function exportDocumentDialog(
 export async function exportPrintPdfDialog(
   options: AiExportOptions
 ): Promise<string | null> {
+  if (IS_WEB_DEMO) {
+    throw new Error('Печатный PDF недоступен в веб-демо');
+  }
+  const { sceneToAiBytes } = await import('../export/toAi');
   const { scene, activeArtboardId } = useEditorStore.getState();
   const artboards = getSceneArtboards(scene);
   const resolvedId =
@@ -245,8 +270,16 @@ export async function exportSelectionDialog(
     const svg = await sceneToSvg(sub, { includeBackground: false });
     bytes = new TextEncoder().encode(svg);
   } else if (kind === 'ai') {
+    if (IS_WEB_DEMO) {
+      throw new Error('Экспорт в .ai недоступен в веб-демо');
+    }
+    const { sceneToAiBytes } = await import('../export/toAi');
     bytes = await sceneToAiBytes(sub);
   } else {
+    if (IS_WEB_DEMO) {
+      throw new Error('Экспорт в .psd недоступен в веб-демо');
+    }
+    const { sceneToPsdBytes } = await import('../export/toPsd');
     bytes = await sceneToPsdBytes(sub);
   }
 

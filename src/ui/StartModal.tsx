@@ -37,7 +37,7 @@ import {
 import { parseLocusTaskBytes, serializeLocusTask } from '../education/taskEvaluator';
 import type { LocusTask } from '../education/taskTypes';
 import { openLocusFromBytes } from '../export/projectFile';
-import { pickOpenFile, saveFileBytes, isTauri } from '../platform/io';
+import { IS_WEB_DEMO, pickOpenFile, saveFileBytes, isTauri } from '../platform/io';
 import { NumberField } from './InspectorControls';
 import { ColorField, Select } from './controls';
 import { LocusMark } from './LocusMark';
@@ -678,7 +678,7 @@ export function StartModal({
           </form>
         )}
 
-        {activeTab === 'print' && (
+        {!IS_WEB_DEMO && activeTab === 'print' && (
           <form
             key="print"
             onSubmit={handleSubmitPrint}
@@ -921,7 +921,7 @@ export function StartModal({
           </form>
         )}
 
-        {activeTab === 'practicum' && (
+        {!IS_WEB_DEMO && activeTab === 'practicum' && (
           <div key="practicum" className="animate-fade-in flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1191,7 +1191,7 @@ export function StartModal({
           </div>
         )}
 
-        {activeTab === 'demo' && (
+        {!IS_WEB_DEMO && activeTab === 'demo' && (
           <div key="demo" className="animate-fade-in flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -105,7 +105,7 @@ import { TopBar } from './ui/TopBar';
 import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
 import { DemoLockedModal } from './ui/DemoLockedModal';
 import { WebWelcomeModal } from './ui/WebWelcomeModal';
-import { isTauri } from './platform/io';
+import { IS_WEB_DEMO, isTauri } from './platform/io';
 import { SubmitWorkModal } from './ui/education/SubmitWorkModal';
 import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
 import { TaskPanel } from './ui/education/TaskPanel';
@@ -2243,18 +2243,20 @@ export function App() {
         </div>
       )}
 
-      <CommandBar
-        isOpen={!aiDisabled && isCommandBarOpen}
-        preflightTrigger={preflightTrigger}
-        onPreflightConsumed={() => setPreflightTrigger(0)}
-        onClose={closeCommandBar}
-        onOpenSettings={(tab) => {
-          setIsCommandBarOpen(false);
-          openSettingsTab(tab ?? null);
-        }}
-      />
+      {!IS_WEB_DEMO && (
+        <CommandBar
+          isOpen={!aiDisabled && isCommandBarOpen}
+          preflightTrigger={preflightTrigger}
+          onPreflightConsumed={() => setPreflightTrigger(0)}
+          onClose={closeCommandBar}
+          onOpenSettings={(tab) => {
+            setIsCommandBarOpen(false);
+            openSettingsTab(tab ?? null);
+          }}
+        />
+      )}
 
-      {!aiDisabled && <AiTaskIndicator onOpen={openCommandBar} />}
+      {!IS_WEB_DEMO && !aiDisabled && <AiTaskIndicator onOpen={openCommandBar} />}
 
       <StartModal
         isOpen={isStartModalOpen}
@@ -2360,60 +2362,64 @@ export function App() {
         onError={(msg) => showNotice(msg)}
       />
 
-      <PrintExportModal
-        isOpen={printExportOpen}
-        scene={scene}
-        activeArtboardId={activeArtboardId}
-        onClose={() => setPrintExportOpen(false)}
-        onExported={(target) => showNotice(`Экспортирован печатный PDF: ${target}`)}
-        onError={(msg) => showNotice(msg)}
-      />
+      {!IS_WEB_DEMO && (
+        <>
+          <PrintExportModal
+            isOpen={printExportOpen}
+            scene={scene}
+            activeArtboardId={activeArtboardId}
+            onClose={() => setPrintExportOpen(false)}
+            onExported={(target) => showNotice(`Экспортирован печатный PDF: ${target}`)}
+            onError={(msg) => showNotice(msg)}
+          />
 
-      <SubmitWorkModal
-        isOpen={submitWorkOpen}
-        scene={scene}
-        onClose={() => setSubmitWorkOpen(false)}
-        onNotice={showNotice}
-      />
+          <SubmitWorkModal
+            isOpen={submitWorkOpen}
+            scene={scene}
+            onClose={() => setSubmitWorkOpen(false)}
+            onNotice={showNotice}
+          />
 
-      <PreflightModal
-        isOpen={preflightOpen}
-        scene={scene}
-        activeArtboardId={activeArtboardId}
-        onClose={() => setPreflightOpen(false)}
-        onFocusLayer={(layerId) => {
-          setSelectedIds([layerId]);
-          setSelectedNode(null);
-          requestAnimationFrame(() => {
-            canvasRef.current?.zoomToSelection();
-          });
-        }}
-        onFixPureBlack={(layerId) => {
-          updateLayers([layerId], { fill: '#000000' });
-          showNotice('Применён чистый чёрный 100% Black (0/0/0/100)');
-        }}
-        onOutlineAllText={async (ids) => {
-          await handleConvertToOutlines(ids);
-          showNotice('Текст переведён в кривые');
-        }}
-        onOpenPrintExport={openPrintExport}
-      />
+          <PreflightModal
+            isOpen={preflightOpen}
+            scene={scene}
+            activeArtboardId={activeArtboardId}
+            onClose={() => setPreflightOpen(false)}
+            onFocusLayer={(layerId) => {
+              setSelectedIds([layerId]);
+              setSelectedNode(null);
+              requestAnimationFrame(() => {
+                canvasRef.current?.zoomToSelection();
+              });
+            }}
+            onFixPureBlack={(layerId) => {
+              updateLayers([layerId], { fill: '#000000' });
+              showNotice('Применён чистый чёрный 100% Black (0/0/0/100)');
+            }}
+            onOutlineAllText={async (ids) => {
+              await handleConvertToOutlines(ids);
+              showNotice('Текст переведён в кривые');
+            }}
+            onOpenPrintExport={openPrintExport}
+          />
 
-      <TaskBuilderModal
-        isOpen={taskBuilderOpen}
-        currentScene={scene}
-        editingTask={editingTaskForBuilder}
-        onClose={() => {
-          setTaskBuilderOpen(false);
-          setEditingTaskForBuilder(null);
-        }}
-        onSaveToLibrary={(task) => {
-          const saved = useEducationLibraryStore.getState().saveTask(task);
-          showNotice(`Задание «${saved.title}» сохранено в практикум`);
-        }}
-        onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
-        onError={showNotice}
-      />
+          <TaskBuilderModal
+            isOpen={taskBuilderOpen}
+            currentScene={scene}
+            editingTask={editingTaskForBuilder}
+            onClose={() => {
+              setTaskBuilderOpen(false);
+              setEditingTaskForBuilder(null);
+            }}
+            onSaveToLibrary={(task) => {
+              const saved = useEducationLibraryStore.getState().saveTask(task);
+              showNotice(`Задание «${saved.title}» сохранено в практикум`);
+            }}
+            onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
+            onError={showNotice}
+          />
+        </>
+      )}
 
       <UnsavedChangesModal
         isOpen={isUnsavedOpen}

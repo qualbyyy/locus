@@ -14,7 +14,7 @@ import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
 import type { Scene } from '../core/types';
-import { isTauri } from '../platform/io';
+import { IS_WEB_DEMO, isTauri } from '../platform/io';
 import { AboutTab } from './settings/AboutTab';
 import { AiTab } from './settings/AiTab';
 import { AppearanceTab } from './settings/AppearanceTab';
@@ -231,7 +231,7 @@ export function SettingsModal({
               />
             )}
 
-            {activeTab === 'shortcuts' && (
+            {!IS_WEB_DEMO && activeTab === 'shortcuts' && (
               <ShortcutsTab
                 customShortcuts={settings.customShortcuts}
                 recordingAction={recordingAction}
@@ -243,7 +243,7 @@ export function SettingsModal({
               />
             )}
 
-            {activeTab === 'ai' && !aiDisabled && (
+            {!IS_WEB_DEMO && activeTab === 'ai' && !aiDisabled && (
               <AiTab
                 ai={settings.ai}
                 updateAi={(aiPatch) => updateSettings({ ai: aiPatch })}
