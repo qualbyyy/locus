@@ -45,7 +45,7 @@ jobs:
 
       - name: Build web demo
         env:
-          VITE_BASE: /locus/
+          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
           VITE_WEB_DEMO: "true"
         run: npm run build
 
