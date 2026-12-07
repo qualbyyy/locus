@@ -16,7 +16,9 @@ import {
   Group,
   Image as ImageIcon,
   LayoutGrid,
+  Lock,
   Minus,
+  Monitor,
   PanelLeft,
   Redo2,
   RotateCcw,
@@ -37,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAiTaskStore } from '../ai/taskStore';
+import { APP_INFO } from '../core/appInfo';
 import type { AlignMode } from '../core/commands';
 import type { PanelArrangement, UiScale } from '../core/settings';
 import type { Layer, SmartShapePreset, ToolType } from '../core/types';
@@ -69,6 +72,7 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenCommandBar: () => void;
+  onLockedFeature?: (featureName: string) => void;
   onRunPreflight?: () => void;
   activeTaskSummary?: ActiveTaskSummary | null;
   onToggleTaskPanel?: () => void;
@@ -184,6 +188,7 @@ export function TopBar({
   onUndo,
   onRedo,
   onOpenCommandBar,
+  onLockedFeature,
   onRunPreflight,
   activeTaskSummary,
   onToggleTaskPanel,
@@ -632,7 +637,7 @@ export function TopBar({
           </button>
         )}
 
-        {!aiDisabled && (
+        {!aiDisabled ? (
           <button
             type="button"
             data-tour="topbar.commandBar"
@@ -653,6 +658,20 @@ export function TopBar({
               Ctrl+K
             </kbd>
           </button>
+        ) : (
+          !desktopWindow &&
+          onLockedFeature && (
+            <button
+              type="button"
+              onClick={() => onLockedFeature('ИИ-ассистент')}
+              title="ИИ-ассистент — недоступно в демо-версии"
+              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden whitespace-nowrap lg:inline">ИИ</span>
+              <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
+            </button>
+          )
         )}
 
         <span className="h-4 w-px bg-[var(--border-subtle)]" />
@@ -855,7 +874,7 @@ export function TopBar({
           </button>
         )}
 
-        {desktopWindow && (
+        {desktopWindow ? (
           <>
             <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
             <div className="flex items-center gap-0.5">
@@ -893,6 +912,20 @@ export function TopBar({
                 <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </div>
+          </>
+        ) : (
+          <>
+            <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+            <a
+              href={`${APP_INFO.repository}/releases`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Скачать полную версию Locus для ПК (с ИИ, автосейвом и системными шрифтами)"
+              className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-ui-control px-2.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
+            >
+              <Monitor className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+              <span>Скачать</span>
+            </a>
           </>
         )}
       </div>

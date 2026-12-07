@@ -58,7 +58,7 @@
   src: url("/fonts/Inter-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -66,7 +66,7 @@
   src: url("/fonts/Inter-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -74,7 +74,7 @@
   src: url("/fonts/Inter-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -82,7 +82,7 @@
   src: url("/fonts/Inter-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -90,7 +90,7 @@
   src: url("/fonts/Manrope-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -98,7 +98,7 @@
   src: url("/fonts/Manrope-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -106,7 +106,7 @@
   src: url("/fonts/GolosText-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -114,7 +114,7 @@
   src: url("/fonts/GolosText-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -122,7 +122,7 @@
   src: url("/fonts/PlayfairDisplay-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -130,7 +130,7 @@
   src: url("/fonts/PlayfairDisplay-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -138,7 +138,7 @@
   src: url("/fonts/PlayfairDisplay-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -146,7 +146,7 @@
   src: url("/fonts/PlayfairDisplay-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -154,7 +154,7 @@
   src: url("/fonts/JetBrainsMono-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -162,7 +162,7 @@
   src: url("/fonts/JetBrainsMono-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -170,7 +170,7 @@
   src: url("/fonts/JetBrainsMono-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -178,7 +178,7 @@
   src: url("/fonts/JetBrainsMono-BoldItalic.ttf") format("truetype");
   font-weight: 700;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -186,7 +186,7 @@
   src: url("/fonts/Lytkin-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -194,7 +194,7 @@
   src: url("/fonts/Lytkin-Medium.ttf") format("truetype");
   font-weight: 500;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -202,7 +202,7 @@
   src: url("/fonts/Lytkin-SemiBold.ttf") format("truetype");
   font-weight: 600;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -210,7 +210,7 @@
   src: url("/fonts/Lytkin-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -218,7 +218,7 @@
   src: url("/fonts/Unbounded-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @font-face {
@@ -226,7 +226,7 @@
   src: url("/fonts/Unbounded-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 
 @keyframes locus-rise {
@@ -458,6 +458,7 @@ html[data-motion="off"] *::after {
     font-size: calc(13px * var(--ui-scale, 1));
     line-height: 1.4;
     overflow: hidden;
+    overscroll-behavior: none;
     touch-action: pan-x pan-y;
     -webkit-user-select: none;
     user-select: none;

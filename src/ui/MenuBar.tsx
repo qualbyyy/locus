@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, Lock } from 'lucide-react';
 import type { TextCaseMode, TextSplitMode } from '../core/commands';
 import type { ExportKind } from '../core/documentFile';
 import { LocusMark } from './LocusMark';
+import { isTauri } from '../platform/io';
 import type { WarpStyle } from '../core/types';
 import type { BooleanOp } from '../engine/booleans';
 import type { EffectTarget } from './inspector/InspectorEffects';
@@ -111,6 +112,7 @@ export interface MenuBarActions {
   onOpenLibraryManager?: () => void;
   onToggleTaskPanel?: () => void;
   onOpenSubmitWork?: () => void;
+  onLockedFeature?: (featureName: string) => void;
 }
 
 type MenuItem =
@@ -120,6 +122,7 @@ type MenuItem =
       label: string;
       shortcut?: string;
       disabled?: boolean;
+      locked?: boolean;
       checked?: boolean;
       onClick?: () => void;
       submenu?: MenuItem[];
@@ -173,12 +176,15 @@ function MenuDropdown({
             <button
               type="button"
               disabled={item.disabled}
+              title={item.locked ? 'Недоступно в демо-версии' : undefined}
               onClick={() => {
                 if (hasSub || item.disabled) return;
                 item.onClick?.();
                 onSelectDone();
               }}
-              className="flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-paper-ink hover:bg-paper-hover disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+              className={`flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left hover:bg-paper-hover disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
+                item.locked ? 'text-paper-muted' : 'text-paper-ink'
+              }`}
             >
               <span className="flex items-center gap-2 whitespace-nowrap">
                 {item.checked !== undefined && (
@@ -190,6 +196,8 @@ function MenuDropdown({
               </span>
               {hasSub ? (
                 <ChevronRight className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+              ) : item.locked ? (
+                <Lock className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.8} />
               ) : (
                 item.shortcut && (
                   <span className="font-display text-[10px] text-paper-muted">
@@ -258,7 +266,7 @@ export function MenuBar({
         id: 'file',
         label: 'Файл',
         items: [
-          { label: 'Новый…', shortcut: 'Ctrl+N', onClick: actions.onNewDocument },
+          { label: 'Новый…', shortcut: isTauri() ? 'Ctrl+N' : undefined, onClick: actions.onNewDocument },
           { label: 'Открыть (.locus, .svg, .ai, .fig)…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
           { type: 'sep' },
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
@@ -279,9 +287,28 @@ export function MenuBar({
               },
               { type: 'sep' },
               { label: 'Вектор SVG (.svg)', onClick: () => actions.onExportDocument('svg') },
-              { label: 'Photoshop PSD (.psd)', onClick: () => actions.onExportDocument('psd') },
-              { label: 'Adobe Illustrator (.ai)', onClick: () => actions.onExportDocument('ai') },
-              { label: 'Печатный PDF (для типографии)…', onClick: actions.onOpenPrintExport },
+              isTauri()
+                ? { label: 'Photoshop PSD (.psd)', onClick: () => actions.onExportDocument('psd') }
+                : {
+                    label: 'Photoshop PSD (.psd)',
+                    locked: true,
+                    onClick: () => actions.onLockedFeature?.('Экспорт в Photoshop PSD'),
+                  },
+              isTauri()
+                ? { label: 'Adobe Illustrator (.ai)', onClick: () => actions.onExportDocument('ai') }
+                : {
+                    label: 'Adobe Illustrator (.ai)',
+                    locked: true,
+                    onClick: () => actions.onLockedFeature?.('Экспорт в Adobe Illustrator'),
+                  },
+              isTauri()
+                ? { label: 'Печатный PDF (для типографии)…', onClick: actions.onOpenPrintExport }
+                : {
+                    label: 'Печатный PDF (для типографии)…',
+                    locked: true,
+                    onClick: () =>
+                      actions.onLockedFeature?.('Печатный PDF (для типографии)'),
+                  },
               { type: 'sep' },
               {
                 label: 'Выделенное в SVG…',
@@ -298,14 +325,28 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Добавить артборд', onClick: actions.onAddArtboard },
           { label: 'Параметры документа…', onClick: actions.onOpenDocSetup },
-          { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
-          ...(actions.onOpenTaskBuilder || actions.onOpenLibraryManager
+          isTauri()
+            ? { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight }
+            : {
+                label: 'Проверка макета (Preflight)…',
+                locked: true,
+                onClick: () => actions.onLockedFeature?.('Проверка макета (Preflight)'),
+              },
+          ...(actions.onOpenTaskBuilder || (isTauri() && actions.onOpenLibraryManager)
             ? [
                 { type: 'sep' as const },
                 ...(actions.onOpenTaskBuilder
-                  ? [{ label: 'Создать задание (.locus-task)…', onClick: actions.onOpenTaskBuilder }]
+                  ? [
+                      isTauri()
+                        ? { label: 'Создать задание (.locus-task)…', onClick: actions.onOpenTaskBuilder }
+                        : {
+                            label: 'Создать задание (.locus-task)…',
+                            locked: true,
+                            onClick: () => actions.onLockedFeature?.('Конструктор заданий'),
+                          },
+                    ]
                   : []),
-                ...(actions.onOpenLibraryManager
+                ...(isTauri() && actions.onOpenLibraryManager
                   ? [{ label: 'Управление практикумами и демо…', onClick: actions.onOpenLibraryManager }]
                   : []),
               ]
@@ -538,7 +579,13 @@ export function MenuBar({
         label: 'Справка',
         items: [
           { label: 'Обучение', shortcut: 'F1', onClick: actions.onOpenTutorial },
-          { label: 'Горячие клавиши', onClick: actions.onOpenShortcuts },
+          isTauri()
+            ? { label: 'Горячие клавиши', onClick: actions.onOpenShortcuts }
+            : {
+                label: 'Горячие клавиши',
+                locked: true,
+                onClick: () => actions.onLockedFeature?.('Горячие клавиши'),
+              },
           { type: 'sep' },
           { label: 'О приложении', onClick: actions.onOpenAbout },
         ],
@@ -566,6 +613,14 @@ export function MenuBar({
         >
           <LocusMark variant="flat" size={17} className="text-[var(--text-primary)]" />
           <span className="hidden font-brand font-bold tracking-tight sm:inline">Locus</span>
+          {!isTauri() && (
+            <span
+              title="Демо в браузере: без ИИ, автосейва и системных шрифтов"
+              className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[#09090b]"
+            >
+              DEMO
+            </span>
+          )}
           <ChevronRight
             className={`h-3 w-3 text-paper-muted transition-transform ${compactOpen ? 'rotate-90' : ''}`}
             strokeWidth={1.75}

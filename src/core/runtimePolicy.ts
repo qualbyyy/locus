@@ -58,7 +58,7 @@ interface RuntimePolicyStoreState {
 let inFlightPolicyLoad: Promise<RuntimePolicy> | null = null;
 
 export const useRuntimePolicyStore = create<RuntimePolicyStoreState>((set, get) => ({
-  policy: { ...DEFAULT_RUNTIME_POLICY },
+  policy: { ...DEFAULT_RUNTIME_POLICY, aiEnabled: isTauri() },
   loaded: false,
 
   loadRuntimePolicy: async () => {
@@ -66,7 +66,7 @@ export const useRuntimePolicyStore = create<RuntimePolicyStoreState>((set, get) 
     if (inFlightPolicyLoad) return inFlightPolicyLoad;
 
     inFlightPolicyLoad = (async () => {
-      let next: RuntimePolicy = { ...DEFAULT_RUNTIME_POLICY };
+      let next: RuntimePolicy = { ...DEFAULT_RUNTIME_POLICY, aiEnabled: isTauri() };
       if (isTauri()) {
         try {
           const { invoke } = await import('@tauri-apps/api/core');

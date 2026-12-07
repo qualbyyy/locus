@@ -25,7 +25,7 @@ export function useAutosaveGuard({
   const pendingActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!autosaveEnabled) return;
+    if (!isTauri() || !autosaveEnabled) return;
     const intervalMs = Math.max(15, autosaveIntervalSec) * 1000;
     const timer = window.setInterval(() => {
       const st = useEditorStore.getState();
@@ -37,7 +37,7 @@ export function useAutosaveGuard({
   }, [autosaveEnabled, autosaveIntervalSec]);
 
   useEffect(() => {
-    if (!autosaveEnabled || !isDirty || scene.layers.length === 0) return;
+    if (!isTauri() || !autosaveEnabled || !isDirty || scene.layers.length === 0) return;
     const timer = window.setTimeout(() => {
       const st = useEditorStore.getState();
       if (st.isDirty && st.scene.layers.length > 0) {
@@ -48,6 +48,7 @@ export function useAutosaveGuard({
   }, [autosaveEnabled, isDirty, scene]);
 
   useEffect(() => {
+    if (!isTauri()) return;
     const flushDraft = () => {
       const currentAutosave = useSettingsStore.getState().settings.autosaveEnabled;
       if (!currentAutosave) return;
@@ -66,6 +67,16 @@ export function useAutosaveGuard({
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (isTauri() || !isDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
 
   const guardUnsaved = useCallback((action: () => void) => {
     const state = useEditorStore.getState();

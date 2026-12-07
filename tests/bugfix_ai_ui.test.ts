@@ -23,6 +23,7 @@ import { TOOL_DEFINITIONS, executeTool } from '../src/ai/registry';
 import { useAiTaskStore } from '../src/ai/taskStore';
 import type { AiProviderReply, AiSendChat } from '../src/ai/types';
 import { fetchProviderModels } from '../src/core/aiModels';
+import { DEFAULT_RUNTIME_POLICY, useRuntimePolicyStore } from '../src/core/runtimePolicy';
 import {
   addArtboard,
   createShapeLayer,
@@ -926,13 +927,20 @@ describe('Phase 4 regressions: AI providers, executor, registry, shortcuts, UI',
       },
     });
 
-    const { container, root } = mountUi(
-      createElement(SettingsModal, {
-        isOpen: true,
-        initialTab: 'ai',
-        onClose,
-      })
-    );
+    const prevPolicy = useRuntimePolicyStore.getState();
+    useRuntimePolicyStore.setState({
+      policy: { ...DEFAULT_RUNTIME_POLICY, aiEnabled: true },
+      loaded: true,
+    });
+
+    try {
+      const { container, root } = mountUi(
+        createElement(SettingsModal, {
+          isOpen: true,
+          initialTab: 'ai',
+          onClose,
+        })
+      );
 
     // Toggle API key visibility to text, then close modal -> resets back to password on reopen
     const keyInput = container.querySelector('input[placeholder="sk-..."]') as HTMLInputElement;
@@ -1015,6 +1023,12 @@ describe('Phase 4 regressions: AI providers, executor, registry, shortcuts, UI',
     ) as HTMLInputElement;
     expect(reopenedKey.type).toBe('password');
     act(() => root.unmount());
+    } finally {
+      useRuntimePolicyStore.setState({
+        policy: prevPolicy.policy,
+        loaded: prevPolicy.loaded,
+      });
+    }
   });
 
   it('consumes CommandBar preflightTrigger once and drops late handleAttach after run starts', async () => {

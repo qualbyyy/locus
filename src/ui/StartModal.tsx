@@ -7,6 +7,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  Lock,
   Pencil,
   Play,
   Plus,
@@ -36,7 +37,7 @@ import {
 import { parseLocusTaskBytes, serializeLocusTask } from '../education/taskEvaluator';
 import type { LocusTask } from '../education/taskTypes';
 import { openLocusFromBytes } from '../export/projectFile';
-import { pickOpenFile, saveFileBytes } from '../platform/io';
+import { pickOpenFile, saveFileBytes, isTauri } from '../platform/io';
 import { NumberField } from './InspectorControls';
 import { ColorField, Select } from './controls';
 import { LocusMark } from './LocusMark';
@@ -121,6 +122,7 @@ interface StartModalProps {
   onCreateTaskInBuilder?: () => void;
   onEditTaskInBuilder?: (task: LocusTask) => void;
   onNotice?: (message: string) => void;
+  onLockedFeature?: (featureName: string) => void;
 }
 
 const START_TABS: Array<{ id: StartTabId; label: string; Icon: typeof FilePlus2 }> = [
@@ -144,6 +146,7 @@ export function StartModal({
   onCreateTaskInBuilder,
   onEditTaskInBuilder,
   onNotice,
+  onLockedFeature,
 }: StartModalProps) {
   const digitalPresets = useMemo(
     () => DOCUMENT_PRESETS.filter((p) => p.category === 'digital'),
@@ -221,7 +224,7 @@ export function StartModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(initialTab);
+    setActiveTab(isTauri() ? initialTab : 'digital');
     setRenamingTaskId(null);
     setConfirmDeleteTaskId(null);
     setEditingDemoId(null);
@@ -231,7 +234,7 @@ export function StartModal({
   }, [isOpen, initialTab]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !isTauri()) return;
     let cancelled = false;
     void loadSceneDraft().then((found) => {
       if (!cancelled) setDraft(found);
@@ -347,8 +350,15 @@ export function StartModal({
         <div className="flex items-center justify-between border-b border-ui-border-soft px-4 py-3">
           <div className="flex items-center gap-2">
             <LocusMark variant="flat" size={20} className="text-[var(--text-primary)]" />
-            <h2 className="text-[14px] font-semibold text-paper-ink">
-              Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold text-paper-ink">
+              <span>
+                Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
+              </span>
+              {!isTauri() && (
+                <span className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[#09090b]">
+                  DEMO
+                </span>
+              )}
             </h2>
           </div>
           <button
@@ -361,28 +371,49 @@ export function StartModal({
           </button>
         </div>
 
-        <div className="ui-seg-track mx-4 mt-2.5 grid grid-cols-4 items-stretch gap-1 rounded-xl p-1">
-          {START_TABS.map(({ id, label, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
-                  active
-                    ? 'ui-seg-active'
-                    : 'text-paper-muted hover:text-paper-ink'
-                }`}
-              >
-                <Icon
-                  className={`h-3.5 w-3.5 ${active ? 'text-paper-ink' : 'text-paper-muted'}`}
-                  strokeWidth={1.75}
-                />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+        <div
+          className={`ui-seg-track mx-4 mt-2.5 grid items-stretch gap-1 rounded-xl p-1 ${
+            isTauri() ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
+          {(isTauri() ? START_TABS : START_TABS.filter((tab) => tab.id !== 'demo')).map(
+            ({ id, label, Icon }) => {
+              const locked = !isTauri() && (id === 'print' || id === 'practicum');
+              const active = !locked && activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={locked ? 'Недоступно в демо-версии' : undefined}
+                  onClick={() => {
+                    if (locked) {
+                      onLockedFeature?.(
+                        id === 'print'
+                          ? 'Полиграфия и предпечатная подготовка'
+                          : 'Практикум и задания'
+                      );
+                      return;
+                    }
+                    setActiveTab(id);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+                    active
+                      ? 'ui-seg-active'
+                      : locked
+                        ? 'text-paper-muted/70 hover:text-paper-muted'
+                        : 'text-paper-muted hover:text-paper-ink'
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 ${active ? 'text-paper-ink' : 'text-paper-muted'}`}
+                    strokeWidth={1.75}
+                  />
+                  <span>{label}</span>
+                  {locked && <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />}
+                </button>
+              );
+            }
+          )}
         </div>
 
         {draft && onRestoreDraft && (
@@ -630,6 +661,11 @@ export function StartModal({
                   >
                     Как это работает
                   </button>
+                )}
+                {!isTauri() && (
+                  <span className="text-[11px] text-paper-muted">
+                    Сохраняйте работу в .locus
+                  </span>
                 )}
               </div>
               <button
@@ -1444,7 +1480,9 @@ export function StartModal({
 
             <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ui-border-soft px-4 py-3">
               <span className="text-[11px] text-paper-muted">
-                Подходит для показа руководству колледжа за 3–5 минут
+                {isTauri()
+                  ? 'Подходит для показа руководству колледжа за 3–5 минут'
+                  : 'Онлайн-демо: сохраняйте работу через Файл → Сохранить (.locus)'}
               </span>
               <button
                 type="button"

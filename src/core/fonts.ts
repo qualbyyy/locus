@@ -30,73 +30,78 @@ export interface SystemFontVariant {
 
 export const PROJECT_FONT_MAX_BYTES = 10 * 1024 * 1024;
 
+const fontAsset = (file: string): string => {
+  const base = import.meta.env.BASE_URL || './';
+  return `${base.endsWith('/') ? base : `${base}/`}fonts/${file}`;
+};
+
 export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
   {
     family: 'Lytkin',
     label: 'Lytkin',
     files: {
-      400: '/fonts/Lytkin-Regular.ttf',
-      700: '/fonts/Lytkin-Bold.ttf',
+      400: fontAsset('Lytkin-Regular.ttf'),
+      700: fontAsset('Lytkin-Bold.ttf'),
     },
   },
   {
     family: 'Inter',
     label: 'Inter',
     files: {
-      400: '/fonts/Inter-Regular.ttf',
-      700: '/fonts/Inter-Bold.ttf',
+      400: fontAsset('Inter-Regular.ttf'),
+      700: fontAsset('Inter-Bold.ttf'),
     },
     italicFiles: {
-      400: '/fonts/Inter-Italic.ttf',
-      700: '/fonts/Inter-BoldItalic.ttf',
+      400: fontAsset('Inter-Italic.ttf'),
+      700: fontAsset('Inter-BoldItalic.ttf'),
     },
   },
   {
     family: 'Manrope',
     label: 'Manrope',
     files: {
-      400: '/fonts/Manrope-Regular.ttf',
-      700: '/fonts/Manrope-Bold.ttf',
+      400: fontAsset('Manrope-Regular.ttf'),
+      700: fontAsset('Manrope-Bold.ttf'),
     },
   },
   {
     family: 'Golos Text',
     label: 'Golos Text',
     files: {
-      400: '/fonts/GolosText-Regular.ttf',
-      700: '/fonts/GolosText-Bold.ttf',
+      400: fontAsset('GolosText-Regular.ttf'),
+      700: fontAsset('GolosText-Bold.ttf'),
     },
   },
   {
     family: 'Playfair Display',
     label: 'Playfair Display',
     files: {
-      400: '/fonts/PlayfairDisplay-Regular.ttf',
-      700: '/fonts/PlayfairDisplay-Bold.ttf',
+      400: fontAsset('PlayfairDisplay-Regular.ttf'),
+      700: fontAsset('PlayfairDisplay-Bold.ttf'),
     },
     italicFiles: {
-      400: '/fonts/PlayfairDisplay-Italic.ttf',
-      700: '/fonts/PlayfairDisplay-BoldItalic.ttf',
+      400: fontAsset('PlayfairDisplay-Italic.ttf'),
+      700: fontAsset('PlayfairDisplay-BoldItalic.ttf'),
     },
   },
   {
     family: 'JetBrains Mono',
     label: 'JetBrains Mono',
     files: {
-      400: '/fonts/JetBrainsMono-Regular.ttf',
-      700: '/fonts/JetBrainsMono-Bold.ttf',
+      400: fontAsset('JetBrainsMono-Regular.ttf'),
+      700: fontAsset('JetBrainsMono-Bold.ttf'),
     },
     italicFiles: {
-      400: '/fonts/JetBrainsMono-Italic.ttf',
-      700: '/fonts/JetBrainsMono-BoldItalic.ttf',
+      400: fontAsset('JetBrainsMono-Italic.ttf'),
+      700: fontAsset('JetBrainsMono-BoldItalic.ttf'),
     },
   },
   {
     family: 'Unbounded',
     label: 'Unbounded',
     files: {
-      400: '/fonts/Unbounded-Regular.ttf',
-      700: '/fonts/Unbounded-Bold.ttf',
+      400: fontAsset('Unbounded-Regular.ttf'),
+      700: fontAsset('Unbounded-Bold.ttf'),
     },
   },
 ];

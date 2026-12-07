@@ -103,6 +103,9 @@ import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
 import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
+import { DemoLockedModal } from './ui/DemoLockedModal';
+import { WebWelcomeModal } from './ui/WebWelcomeModal';
+import { isTauri } from './platform/io';
 import { SubmitWorkModal } from './ui/education/SubmitWorkModal';
 import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
 import { TaskPanel } from './ui/education/TaskPanel';
@@ -188,9 +191,11 @@ export function App() {
     };
   }, [activeTask, isTaskPanelOpen, manualCheckedIds, scene]);
 
-  const [isStartModalOpen, setIsStartModalOpen] = useState(true);
+  const [isStartModalOpen, setIsStartModalOpen] = useState(() => isTauri());
   const [startModalInitialTab, setStartModalInitialTab] =
     useState<'digital' | 'print' | 'practicum' | 'demo'>('digital');
+  const [isWebWelcomeOpen, setIsWebWelcomeOpen] = useState(() => !isTauri());
+  const [lockedFeatureName, setLockedFeatureName] = useState<string | null>(null);
   const [editingTaskForBuilder, setEditingTaskForBuilder] = useState<LocusTask | null>(null);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] =
@@ -1869,7 +1874,7 @@ export function App() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-shell)] text-paper-ink"
+      className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--bg-shell)] text-paper-ink"
     >
       <TopBar
         documentName={scene.name}
@@ -1878,11 +1883,12 @@ export function App() {
         canUndo={canUndo}
         canRedo={canRedo}
         menuState={menuState}
-        menuActions={menuActions}
+        menuActions={{ ...menuActions, onLockedFeature: setLockedFeatureName }}
         onRenameDocument={(name) => updateArtboard({ name })}
         onUndo={undoCommand}
         onRedo={redoCommand}
         onOpenCommandBar={openCommandBar}
+        onLockedFeature={setLockedFeatureName}
         onRunPreflight={handleRunPreflight}
         activeTaskSummary={activeTaskSummary}
         onToggleTaskPanel={handleToggleTaskPanel}
@@ -2291,6 +2297,33 @@ export function App() {
           setTaskBuilderOpen(true);
         }}
         onNotice={showNotice}
+        onLockedFeature={setLockedFeatureName}
+      />
+
+      <WebWelcomeModal
+        isOpen={isWebWelcomeOpen}
+        onStartNewDocument={() => {
+          setIsWebWelcomeOpen(false);
+          setStartModalInitialTab('digital');
+          setIsStartModalOpen(true);
+        }}
+        onOpenProject={() => {
+          setIsWebWelcomeOpen(false);
+          requestOpenProject();
+        }}
+        onQuickCreatePreset={(preset) => {
+          setIsWebWelcomeOpen(false);
+          handleCreateDocument({
+            name: preset.name,
+            width: preset.width,
+            height: preset.height,
+            dpi: 72,
+            background: '#ffffff',
+            unit: 'px',
+            screenCount: 1,
+          });
+        }}
+        onDismiss={() => setIsWebWelcomeOpen(false)}
       />
 
       <SettingsModal
@@ -2302,6 +2335,7 @@ export function App() {
         }}
         onRestoreDraft={handleRestoreDraft}
         onOpenTutorial={openTutorial}
+        onLockedFeature={setLockedFeatureName}
       />
 
       <TutorialModal />
@@ -2397,6 +2431,11 @@ export function App() {
         onApply={(ids, patch) => {
           updateLayerEffects(ids, patch);
         }}
+      />
+
+      <DemoLockedModal
+        featureName={lockedFeatureName}
+        onClose={() => setLockedFeatureName(null)}
       />
     </div>
   );

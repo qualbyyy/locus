@@ -9,7 +9,7 @@ import {
   type AppContactLink,
   type LegalDocument,
 } from '../../core/appInfo';
-import { openExternalUrl } from '../../platform/io';
+import { isTauri, openExternalUrl } from '../../platform/io';
 import { LocusMark } from '../LocusMark';
 
 const LEGAL_DOC_ICONS: Record<LegalDocument['id'], typeof FileText> = {
@@ -341,8 +341,11 @@ export function AboutTab() {
           </div>
         </div>
         <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5 text-[12px]">
-          <AboutRow label="Версия" value={`${APP_INFO.version} ${APP_INFO.codename}`} />
-          <AboutRow label="Сборка" value={APP_INFO.build} />
+          <AboutRow
+            label="Версия"
+            value={`${APP_INFO.version} ${isTauri() ? APP_INFO.codename : 'Baikal Demo'}`}
+          />
+          <AboutRow label="Сборка" value={isTauri() ? APP_INFO.build : 'Web Demo / React'} />
           <AboutRow label="Лицензия" value={APP_INFO.license} />
           <AboutRow label="Правообладатель" value={APP_INFO.copyright} />
           <AboutRow

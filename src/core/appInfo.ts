@@ -105,8 +105,9 @@ export function getRuntimeDiagnostics(): RuntimeDiagnostics {
 }
 
 export function formatDiagnostics(runtime: RuntimeDiagnostics): string {
+  const codename = runtime.mode === 'Tauri' ? APP_INFO.codename : 'Baikal Demo';
   return [
-    `Locus ${runtime.appVersion} ${APP_INFO.codename}`,
+    `Locus ${runtime.appVersion} ${codename}`,
     `Платформа: ${runtime.platform}`,
     `Режим: ${runtime.mode}`,
     `User agent: ${runtime.userAgent}`,

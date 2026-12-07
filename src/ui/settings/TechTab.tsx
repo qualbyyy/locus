@@ -12,7 +12,9 @@ import {
   loadSceneDraft,
   useSettingsStore,
 } from '../../core/settings';
+import { APP_INFO } from '../../core/appInfo';
 import type { Scene } from '../../core/types';
+import { isTauri } from '../../platform/io';
 import { NumberField } from '../InspectorControls';
 import { SettingNumberRow, ToggleRow } from './SettingsPrimitives';
 
@@ -114,21 +116,23 @@ export function TechTab({
             }
           />
 
-          <ToggleRow
-            label="Скрыть функции ИИ"
-            hint={
-              forcedNoAi
-                ? 'Учебный режим активирован политикой класса (classroom.json / --classroom)'
-                : isAiLocked
-                  ? 'ИИ заблокирован паролем — введите пароль ниже для разблокировки'
-                  : 'Убирает кнопку ИИ, командную строку и вкладку настроек ИИ — удобно на занятиях'
-            }
-            checked={forcedNoAi || isAiLocked ? true : settings.hideAi}
-            disabled={forcedNoAi || isAiLocked}
-            onChange={(hideAi) => updateSettings({ hideAi })}
-          />
+          {isTauri() && (
+            <>
+              <ToggleRow
+                label="Скрыть функции ИИ"
+                hint={
+                  forcedNoAi
+                    ? 'Учебный режим активирован политикой класса (classroom.json / --classroom)'
+                    : isAiLocked
+                      ? 'ИИ заблокирован паролем — введите пароль ниже для разблокировки'
+                      : 'Убирает кнопку ИИ, командную строку и вкладку настроек ИИ — удобно на занятиях'
+                }
+                checked={forcedNoAi || isAiLocked ? true : settings.hideAi}
+                disabled={forcedNoAi || isAiLocked}
+                onChange={(hideAi) => updateSettings({ hideAi })}
+              />
 
-          {!forcedNoAi && (
+              {!forcedNoAi && (
             <div
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.stopPropagation();
@@ -272,6 +276,8 @@ export function TechTab({
               )}
             </div>
           )}
+            </>
+          )}
 
           <ToggleRow
             label="Счётчик слоёв и узлов внизу холста"
@@ -279,18 +285,35 @@ export function TechTab({
             onChange={(showPerfStats) => updateSettings({ showPerfStats })}
           />
 
-          <ToggleRow
-            label="Автосохранение черновика"
-            hint="Сохраняет сцену локально для защиты от случайного закрытия"
-            checked={settings.autosaveEnabled}
-            onChange={(autosaveEnabled) =>
-              updateSettings({ autosaveEnabled })
-            }
-          />
+          {isTauri() ? (
+            <ToggleRow
+              label="Автосохранение черновика"
+              hint="Сохраняет сцену локально для защиты от случайного закрытия"
+              checked={settings.autosaveEnabled}
+              onChange={(autosaveEnabled) =>
+                updateSettings({ autosaveEnabled })
+              }
+            />
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 text-[11px] text-paper-muted">
+              <span className="flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-paper-muted/80" strokeWidth={1.8} />
+                <span>Автосохранение недоступно в демо-версии</span>
+              </span>
+              <a
+                href={`${APP_INFO.repository}/releases`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 font-medium text-paper-ink underline-offset-2 hover:underline"
+              >
+                Скачать
+              </a>
+            </div>
+          )}
         </div>
       </div>
 
-      {settings.autosaveEnabled && (
+      {isTauri() && settings.autosaveEnabled && (
         <div>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
             Интервал сохранения
@@ -308,35 +331,37 @@ export function TechTab({
         </div>
       )}
 
-      <div>
-        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
-          Черновик и восстановление
-        </div>
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
-          <div className="text-[11px] text-paper-muted">
-            {draftState
-              ? `Черновик: ${draftState.scene.name} (${new Date(
-                  draftState.savedAt
-                ).toLocaleTimeString('ru-RU', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}, слоёв: ${draftState.scene.layers.length})`
-              : 'Сохранённого черновика пока нет'}
+      {isTauri() && (
+        <div>
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+            Черновик и восстановление
           </div>
-          <button
-            type="button"
-            disabled={!draftState || !onRestoreDraft}
-            onClick={() => {
-              if (draftState && onRestoreDraft) {
-                onRestoreDraft(draftState.scene);
-              }
-            }}
-            className="h-7 shrink-0 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-40 transition-colors"
-          >
-            Восстановить
-          </button>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
+            <div className="text-[11px] text-paper-muted">
+              {draftState
+                ? `Черновик: ${draftState.scene.name} (${new Date(
+                    draftState.savedAt
+                  ).toLocaleTimeString('ru-RU', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}, слоёв: ${draftState.scene.layers.length})`
+                : 'Сохранённого черновика пока нет'}
+            </div>
+            <button
+              type="button"
+              disabled={!draftState || !onRestoreDraft}
+              onClick={() => {
+                if (draftState && onRestoreDraft) {
+                  onRestoreDraft(draftState.scene);
+                }
+              }}
+              className="h-7 shrink-0 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-40 transition-colors"
+            >
+              Восстановить
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="flex items-center justify-between border-t border-paper-border pt-4">
         <span className="text-[11px] text-paper-muted">

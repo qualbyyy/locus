@@ -3,6 +3,7 @@ import {
   Grid3x3,
   Info,
   Keyboard,
+  Lock,
   Palette,
   Sparkles,
   Wrench,
@@ -13,6 +14,7 @@ import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
 import type { Scene } from '../core/types';
+import { isTauri } from '../platform/io';
 import { AboutTab } from './settings/AboutTab';
 import { AiTab } from './settings/AiTab';
 import { AppearanceTab } from './settings/AppearanceTab';
@@ -34,6 +36,7 @@ interface SettingsModalProps {
   onRestoreDraft?: (scene: Scene) => void;
   initialTab?: SettingsTabId | null;
   onOpenTutorial?: () => void;
+  onLockedFeature?: (featureName: string) => void;
 }
 
 const TABS: Array<{
@@ -55,6 +58,7 @@ export function SettingsModal({
   onRestoreDraft,
   initialTab = null,
   onOpenTutorial,
+  onLockedFeature,
 }: SettingsModalProps) {
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
@@ -80,9 +84,10 @@ export function SettingsModal({
       setShortcutConflict(null);
       return;
     }
-    if (initialTab && !(aiDisabled && initialTab === 'ai')) {
+    const blockedShortcutsTab = !isTauri() && initialTab === 'shortcuts';
+    if (initialTab && !(aiDisabled && initialTab === 'ai') && !blockedShortcutsTab) {
       setActiveTab(initialTab);
-    } else if (aiDisabled && initialTab === 'ai') {
+    } else if ((aiDisabled && initialTab === 'ai') || blockedShortcutsTab) {
       setActiveTab('appearance');
     }
     if (contentScrollRef.current) {
@@ -165,12 +170,18 @@ export function SettingsModal({
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav className="flex w-48 shrink-0 flex-col gap-1 border-r border-paper-border bg-paper-bg/60 p-2">
             {visibleTabs.map(({ id, label, Icon }) => {
-              const active = activeTab === id;
+              const locked = !isTauri() && id === 'shortcuts';
+              const active = !locked && activeTab === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  title={locked ? 'Недоступно в демо-версии' : undefined}
                   onClick={() => {
+                    if (locked) {
+                      onLockedFeature?.('Горячие клавиши');
+                      return;
+                    }
                     setActiveTab(id);
                     setRecordingAction(null);
                     setShortcutConflict(null);
@@ -178,7 +189,9 @@ export function SettingsModal({
                   className={`flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] transition-colors ${
                     active
                       ? 'bg-paper-accent/15 font-medium text-paper-ink'
-                      : 'text-paper-ink hover:bg-paper-hover'
+                      : locked
+                        ? 'text-paper-muted/70 hover:bg-paper-hover hover:text-paper-muted'
+                        : 'text-paper-ink hover:bg-paper-hover'
                   }`}
                 >
                   <Icon
@@ -188,6 +201,9 @@ export function SettingsModal({
                     strokeWidth={1.75}
                   />
                   <span className="truncate">{label}</span>
+                  {locked && (
+                    <Lock className="ml-auto h-3 w-3 shrink-0 text-paper-muted/80" strokeWidth={1.8} />
+                  )}
                 </button>
               );
             })}
