@@ -130,7 +130,7 @@ export function WebMobileGate({ children }: { children: ReactNode }) {
             <span className="font-brand text-[18px] font-bold tracking-tight text-paper-ink">
               Locus
             </span>
-            <span className="rounded-full bg-paper-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[#09090b]">
+            <span className="rounded-full bg-paper-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--tool-active-fg)]">
               DEMO
             </span>
           </div>

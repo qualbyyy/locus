@@ -19,13 +19,10 @@ const WEB_DEMO_SRC_STUBS: Record<string, string> = {
   '/src/ui/CommandBar': 'export const CommandBar = () => null;',
   '/src/ui/AiTaskIndicator': 'export const AiTaskIndicator = () => null;',
   '/src/ui/settings/AiTab': 'export const AiTab = () => null;',
-  '/src/ui/settings/ShortcutsTab': 'export const ShortcutsTab = () => null;',
   '/src/ui/education/SubmitWorkModal': 'export const SubmitWorkModal = () => null;',
   '/src/ui/education/TaskBuilderModal': 'export const TaskBuilderModal = () => null;',
   '/src/ui/education/TaskPanel': 'export const TaskPanel = () => null;',
   '/src/ui/education/TeacherReviewPanel': 'export const TeacherReviewPanel = () => null;',
-  '/src/ui/tutorial/TutorialModal': 'export const TutorialModal = () => null;',
-  '/src/ui/tutorial/TutorialSpotlight': 'export const TutorialSpotlight = () => null;',
   '/src/ai/taskStore':
     'const s = { status: "idle", prompt: "", log: [], answer: "", streamText: "", error: null, errorRetryable: false, promptHistory: [], step: null, minimized: false, canUndo: false, attachments: [], addAttachment: () => {}, updateAttachmentPalette: () => {}, removeAttachment: () => {}, clearAttachments: () => {}, start: async () => {}, retry: async () => {}, stop: () => {}, clearResult: () => {}, revertLastRun: () => {}, minimize: () => {}, restore: () => {}, reset: () => {} }; export const useAiTaskStore = (sel) => (typeof sel === "function" ? sel(s) : s); useAiTaskStore.getState = () => s;',
   '/src/ai/modelsStore':

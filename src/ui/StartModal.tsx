@@ -355,7 +355,7 @@ export function StartModal({
                 Новый документ <span className="font-brand font-bold tracking-tight">Locus</span>
               </span>
               {!isTauri() && (
-                <span className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[#09090b]">
+                <span className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[var(--tool-active-fg)]">
                   DEMO
                 </span>
               )}
@@ -656,18 +656,10 @@ export function StartModal({
                 {onOpenTutorial && (
                   <button
                     type="button"
-                    onClick={
-                      isTauri()
-                        ? onOpenTutorial
-                        : () => onLockedFeature?.('Академия и обучение')
-                    }
-                    title={isTauri() ? undefined : 'Недоступно в демо-версии'}
-                    className="inline-flex items-center gap-1 text-[11px] text-paper-muted underline-offset-2 hover:text-paper-ink hover:underline"
+                    onClick={onOpenTutorial}
+                    className="text-[11px] text-paper-muted underline-offset-2 hover:text-paper-ink hover:underline"
                   >
-                    <span>Как это работает</span>
-                    {!isTauri() && (
-                      <Lock className="h-2.5 w-2.5 text-paper-muted/80" strokeWidth={1.8} />
-                    )}
+                    Как это работает
                   </button>
                 )}
                 {!isTauri() && (

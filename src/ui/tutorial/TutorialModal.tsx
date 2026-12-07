@@ -8,6 +8,7 @@ import {
   Eye,
   GraduationCap,
   Layers,
+  Lock,
   MousePointer2,
   Palette,
   PenTool,
@@ -21,7 +22,8 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { isAiDisabled, useRuntimePolicyStore } from '../../core/runtimePolicy';
+import { useRuntimePolicyStore } from '../../core/runtimePolicy';
+import { isTauri } from '../../platform/io';
 import { useSettingsStore } from '../../core/settings';
 import { formatShortcutCombo, getEffectiveShortcut } from '../../core/shortcuts';
 import {
@@ -61,6 +63,21 @@ const CHAPTER_ICONS: Record<
   education: GraduationCap,
 };
 
+const WEB_LOCKED_CHAPTERS: Record<string, string> = {
+  ai: 'ИИ-ассистент и проверка макета',
+  education: 'Практикум и проверка работ',
+};
+
+const WEB_LOCKED_LESSONS: Record<string, string> = {
+  'start.drafts': 'Автосохранение и черновики',
+  'start.printSetup': 'Полиграфия и печатный PDF',
+};
+
+const WEB_LOCKED_STEPS: Record<string, string> = {
+  'export.vector.ai': 'Экспорт в Adobe Illustrator',
+  'export.raster.psd': 'Экспорт в Photoshop PSD',
+};
+
 function ProgressBar({ percent }: { percent: number }) {
   return (
     <span className="block h-1 w-full overflow-hidden rounded-full bg-paper-border/70">
@@ -77,6 +94,8 @@ function LessonView({
   lesson,
   progress,
   customShortcuts,
+  isWebDemo,
+  onLockedFeature,
   onBack,
   onComplete,
   onHighlightTarget,
@@ -85,6 +104,8 @@ function LessonView({
   lesson: TutorialLesson;
   progress: TutorialProgress;
   customShortcuts: Record<string, string>;
+  isWebDemo: boolean;
+  onLockedFeature?: (featureName: string) => void;
   onBack: () => void;
   onComplete: () => void;
   onHighlightTarget: (targetId: TutorialTargetId, stepId: string) => void;
@@ -125,6 +146,7 @@ function LessonView({
       <ol className="flex flex-col gap-2">
         {lesson.steps.map((step, index) => {
           const done = progress.completedStepIds.includes(step.id);
+          const lockedFeature = isWebDemo ? WEB_LOCKED_STEPS[step.id] : undefined;
           const combo = step.shortcutActionId
             ? formatShortcutCombo(
                 getEffectiveShortcut(step.shortcutActionId, customShortcuts)
@@ -134,7 +156,9 @@ function LessonView({
           return (
             <li
               key={step.id}
-              className="flex gap-2.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5"
+              className={`flex gap-2.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5 ${
+                lockedFeature ? 'opacity-75' : ''
+              }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-medium ${
@@ -157,15 +181,27 @@ function LessonView({
                       </kbd>
                     )}
                   </div>
-                  {step.target && (
+                  {lockedFeature ? (
                     <button
                       type="button"
-                      onClick={() => onHighlightTarget(step.target!, step.id)}
-                      className="flex h-6 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-ink hover:border-paper-accent hover:text-paper-accent"
+                      onClick={() => onLockedFeature?.(lockedFeature)}
+                      title="Недоступно в демо-версии"
+                      className="flex h-6 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
                     >
-                      <Eye className="h-3 w-3" strokeWidth={1.75} />
-                      <span>Показать</span>
+                      <Lock className="h-3 w-3" strokeWidth={1.8} />
+                      <span>Только на ПК</span>
                     </button>
+                  ) : (
+                    step.target && (
+                      <button
+                        type="button"
+                        onClick={() => onHighlightTarget(step.target!, step.id)}
+                        className="flex h-6 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[11px] text-paper-ink hover:border-paper-accent hover:text-paper-accent"
+                      >
+                        <Eye className="h-3 w-3" strokeWidth={1.75} />
+                        <span>Показать</span>
+                      </button>
+                    )
                   )}
                 </div>
                 <p className="mt-0.5 text-[12px] leading-relaxed text-paper-muted">
@@ -208,10 +244,14 @@ function LessonView({
 function ChapterView({
   chapter,
   progress,
+  isWebDemo,
+  onLockedFeature,
   onOpenLesson,
 }: {
   chapter: TutorialChapter;
   progress: TutorialProgress;
+  isWebDemo: boolean;
+  onLockedFeature?: (featureName: string) => void;
   onOpenLesson: (lessonId: string) => void;
 }) {
   return (
@@ -223,20 +263,39 @@ function ChapterView({
 
       <div className="flex flex-col gap-2">
         {chapter.lessons.map((lesson) => {
+          const lockedFeature = isWebDemo ? WEB_LOCKED_LESSONS[lesson.id] : undefined;
           const stats = getLessonStats(progress, lesson);
           return (
             <button
               key={lesson.id}
               type="button"
-              onClick={() => onOpenLesson(lesson.id)}
-              className="flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover"
+              onClick={() => {
+                if (lockedFeature) {
+                  onLockedFeature?.(lockedFeature);
+                  return;
+                }
+                onOpenLesson(lesson.id);
+              }}
+              title={lockedFeature ? 'Недоступно в демо-версии' : undefined}
+              className={`flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5 text-left transition-colors hover:bg-paper-hover ${
+                lockedFeature ? 'opacity-75' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12px] font-medium text-paper-ink">
+                <span
+                  className={`text-[12px] font-medium ${
+                    lockedFeature ? 'text-paper-muted' : 'text-paper-ink'
+                  }`}
+                >
                   {lesson.title}
                 </span>
                 <span className="shrink-0 text-[11px] text-paper-muted">
-                  {stats.completed ? (
+                  {lockedFeature ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
+                      <span>Только на ПК</span>
+                    </span>
+                  ) : stats.completed ? (
                     <Check className="h-3.5 w-3.5 text-paper-accent" strokeWidth={2} />
                   ) : (
                     `${stats.completedSteps}/${stats.totalSteps}`
@@ -244,7 +303,7 @@ function ChapterView({
                 </span>
               </div>
               <span className="text-[11px] text-paper-muted">{lesson.summary}</span>
-              <ProgressBar percent={stats.percent} />
+              {!lockedFeature && <ProgressBar percent={stats.percent} />}
             </button>
           );
         })}
@@ -253,7 +312,12 @@ function ChapterView({
   );
 }
 
-export function TutorialModal() {
+export function TutorialModal({
+  onLockedFeature,
+}: {
+  onLockedFeature?: (featureName: string) => void;
+} = {}) {
+  const isWebDemo = !isTauri();
   const isOpen = useTutorialStore((state) => state.isAcademyOpen);
   const activeChapterId = useTutorialStore((state) => state.activeChapterId);
   const activeLessonId = useTutorialStore((state) => state.activeLessonId);
@@ -268,10 +332,27 @@ export function TutorialModal() {
   const settings = useSettingsStore((state) => state.settings);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
   const runtimePolicy = useRuntimePolicyStore((state) => state.policy);
-  const aiDisabled = isAiDisabled(runtimePolicy, settings.hideAi, settings.aiLockHash);
+  const aiHiddenByPolicy =
+    runtimePolicy.classroomMode || settings.hideAi || Boolean(settings.aiLockHash);
   const chapters = useMemo(
-    () => (aiDisabled ? TUTORIAL_CHAPTERS.filter((c) => c.id !== 'ai') : TUTORIAL_CHAPTERS),
-    [aiDisabled]
+    () => (aiHiddenByPolicy ? TUTORIAL_CHAPTERS.filter((c) => c.id !== 'ai') : TUTORIAL_CHAPTERS),
+    [aiHiddenByPolicy]
+  );
+  const unlockedChapters = useMemo(
+    () =>
+      isWebDemo
+        ? chapters
+            .filter((chapter) => !(chapter.id in WEB_LOCKED_CHAPTERS))
+            .map((chapter) => ({
+              ...chapter,
+              lessons: chapter.lessons.filter((lesson) => !(lesson.id in WEB_LOCKED_LESSONS)),
+            }))
+        : chapters,
+    [chapters, isWebDemo]
+  );
+  const unlockedChapterMap = useMemo(
+    () => new Map(unlockedChapters.map((chapter) => [chapter.id, chapter])),
+    [unlockedChapters]
   );
   const progress = settings.tutorial;
 
@@ -301,26 +382,30 @@ export function TutorialModal() {
   }, [isOpen]);
 
   const chapterStats = useMemo(
-    () => chapters.map((chapter) => getChapterStats(progress, chapter)),
-    [chapters, progress]
+    () => unlockedChapters.map((chapter) => getChapterStats(progress, chapter)),
+    [unlockedChapters, progress]
   );
   const completedChapters = chapterStats.filter(
     (stats) => stats.totalLessons > 0 && stats.completedLessons === stats.totalLessons
   ).length;
   const chapterPercent =
-    chapters.length === 0
+    unlockedChapters.length === 0
       ? 100
-      : Math.round((completedChapters / chapters.length) * 100);
-  const results = useMemo(() => searchTutorial(chapters, search), [chapters, search]);
+      : Math.round((completedChapters / unlockedChapters.length) * 100);
+  const results = useMemo(() => searchTutorial(unlockedChapters, search), [unlockedChapters, search]);
 
   if (!isOpen) return null;
 
   const activeChapter =
-    (activeChapterId && chapters.find((item) => item.id === activeChapterId)) ||
+    (activeChapterId &&
+      !(isWebDemo && activeChapterId in WEB_LOCKED_CHAPTERS) &&
+      chapters.find((item) => item.id === activeChapterId)) ||
+    unlockedChapters[0] ||
     chapters[0];
-  const activeLesson = activeLessonId
-    ? TUTORIAL_LESSON_BY_ID[activeLessonId] ?? null
-    : null;
+  const activeLesson =
+    activeLessonId && !(isWebDemo && activeLessonId in WEB_LOCKED_LESSONS)
+      ? TUTORIAL_LESSON_BY_ID[activeLessonId] ?? null
+      : null;
   const isSearching = search.trim().length > 0;
 
   const handleCompleteLesson = (lesson: TutorialLesson) => {
@@ -349,7 +434,7 @@ export function TutorialModal() {
           </div>
           <div className="flex items-center gap-3">
             <span className="text-[11px] text-paper-muted">
-              {completedChapters} из {chapters.length} глав · {chapterPercent}%
+              {completedChapters} из {unlockedChapters.length} глав · {chapterPercent}%
             </span>
             <button
               type="button"
@@ -379,18 +464,29 @@ export function TutorialModal() {
 
             <div className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
               {chapters.map((chapter) => {
-                const stats = getChapterStats(progress, chapter);
-                const active = chapter.id === activeChapter?.id;
+                const lockedFeature = isWebDemo ? WEB_LOCKED_CHAPTERS[chapter.id] : undefined;
+                const effectiveChapter = unlockedChapterMap.get(chapter.id) ?? chapter;
+                const stats = getChapterStats(progress, effectiveChapter);
+                const active = !lockedFeature && chapter.id === activeChapter?.id;
                 const Icon = CHAPTER_ICONS[chapter.icon];
                 return (
                   <button
                     key={chapter.id}
                     type="button"
-                    onClick={() => selectChapter(chapter.id)}
+                    title={lockedFeature ? 'Недоступно в демо-версии' : undefined}
+                    onClick={() => {
+                      if (lockedFeature) {
+                        onLockedFeature?.(lockedFeature);
+                        return;
+                      }
+                      selectChapter(chapter.id);
+                    }}
                     className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
                       active
                         ? 'bg-paper-accent/15 text-paper-ink'
-                        : 'text-paper-ink hover:bg-paper-hover'
+                        : lockedFeature
+                          ? 'text-paper-muted/70 hover:bg-paper-hover hover:text-paper-muted'
+                          : 'text-paper-ink hover:bg-paper-hover'
                     }`}
                   >
                     <Icon
@@ -404,11 +500,17 @@ export function TutorialModal() {
                         {chapter.title}
                       </span>
                       <span className="block text-[10px] text-paper-muted">
-                        {stats.completedLessons}/{stats.totalLessons} уроков
+                        {lockedFeature
+                          ? 'Только на ПК'
+                          : `${stats.completedLessons}/${stats.totalLessons} уроков`}
                       </span>
                     </span>
-                    {stats.completedLessons === stats.totalLessons && (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
+                    {lockedFeature ? (
+                      <Lock className="h-3 w-3 shrink-0 text-paper-muted/80" strokeWidth={1.8} />
+                    ) : (
+                      stats.completedLessons === stats.totalLessons && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
+                      )
                     )}
                   </button>
                 );
@@ -461,6 +563,8 @@ export function TutorialModal() {
                 lesson={activeLesson}
                 progress={progress}
                 customShortcuts={settings.customShortcuts}
+                isWebDemo={isWebDemo}
+                onLockedFeature={onLockedFeature}
                 onBack={backToChapter}
                 onComplete={() => handleCompleteLesson(activeLesson)}
                 onHighlightTarget={(targetId, stepId) =>
@@ -471,6 +575,8 @@ export function TutorialModal() {
               <ChapterView
                 chapter={activeChapter}
                 progress={progress}
+                isWebDemo={isWebDemo}
+                onLockedFeature={onLockedFeature}
                 onOpenLesson={openLesson}
               />
             ) : null}

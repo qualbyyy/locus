@@ -624,18 +624,35 @@ export function TopBar({
           </button>
         )}
 
-        {onRunPreflight && (
-          <button
-            type="button"
-            data-tour="topbar.preflight"
-            onClick={onRunPreflight}
-            title="Проверка макета перед печатью (Preflight)"
-            className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
-          </button>
-        )}
+        {onRunPreflight &&
+          (desktopWindow ? (
+            <button
+              type="button"
+              data-tour="topbar.preflight"
+              onClick={onRunPreflight}
+              title="Проверка макета перед печатью (Preflight)"
+              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-tour="topbar.preflight"
+              onClick={() =>
+                onLockedFeature
+                  ? onLockedFeature('Проверка макета (Preflight)')
+                  : onRunPreflight()
+              }
+              title="Проверка макета (Preflight) — недоступно в демо-версии"
+              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
+              <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
+            </button>
+          ))}
 
         {!aiDisabled ? (
           <button

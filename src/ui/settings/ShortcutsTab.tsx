@@ -1,5 +1,5 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Lock, RotateCcw } from 'lucide-react';
 import {
   eventToShortcutCombo,
   findShortcutConflict,
@@ -27,6 +27,8 @@ interface ShortcutsTabProps {
   onSetShortcutConflict: (msg: string | null) => void;
   onSetShortcutOverride: (actionId: string, combo: string | null) => void;
   onResetShortcuts: () => void;
+  readOnly?: boolean;
+  onLockedFeature?: (featureName: string) => void;
 }
 
 export function ShortcutsTab({
@@ -37,9 +39,11 @@ export function ShortcutsTab({
   onSetShortcutConflict,
   onSetShortcutOverride,
   onResetShortcuts,
+  readOnly = false,
+  onLockedFeature,
 }: ShortcutsTabProps) {
   useEffect(() => {
-    if (!recordingAction) return;
+    if (!recordingAction || readOnly) return;
 
     const handleRecordKeyDown = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -90,20 +94,37 @@ export function ShortcutsTab({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-paper-muted">
-          Нажмите на клавишу, чтобы переназначить. Конфликты с занятыми (включая I и E) проверяются автоматически.
-        </span>
+        {readOnly ? (
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-paper-muted">
+            <Lock className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+            Только просмотр — переназначение клавиш доступно в версии для ПК.
+          </span>
+        ) : (
+          <span className="text-[11px] text-paper-muted">
+            Нажмите на клавишу, чтобы переназначить. Конфликты с занятыми (включая I и E) проверяются автоматически.
+          </span>
+        )}
         <button
           type="button"
+          title={readOnly ? 'Недоступно в демо-версии' : undefined}
           onClick={() => {
+            if (readOnly) {
+              onLockedFeature?.('Настройка горячих клавиш');
+              return;
+            }
             onResetShortcuts();
             onSetRecordingAction(null);
             onSetShortcutConflict(null);
           }}
-          className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] text-paper-ink hover:bg-paper-hover"
+          className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] hover:bg-paper-hover ${
+            readOnly ? 'text-paper-muted' : 'text-paper-ink'
+          }`}
         >
           <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
           <span>Сбросить клавиши</span>
+          {readOnly && (
+            <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
+          )}
         </button>
       </div>
 
@@ -145,7 +166,7 @@ export function ShortcutsTab({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {isOverridden && (
+                    {!readOnly && isOverridden && (
                       <button
                         type="button"
                         title="Вернуть стандартную клавишу"
@@ -159,25 +180,44 @@ export function ShortcutsTab({
                     )}
                     <button
                       type="button"
-                      disabled={def.editable === false}
+                      disabled={!readOnly && def.editable === false}
+                      title={
+                        readOnly
+                          ? 'Переназначение клавиш недоступно в демо-версии'
+                          : undefined
+                      }
                       onClick={() => {
+                        if (readOnly) {
+                          onLockedFeature?.('Настройка горячих клавиш');
+                          return;
+                        }
                         if (def.editable === false) return;
                         onSetShortcutConflict(null);
                         onSetRecordingAction((prev) =>
                           prev === def.id ? null : def.id
                         );
                       }}
-                      className={`min-w-20 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
-                        isRecording
+                      className={`inline-flex min-w-20 items-center justify-center gap-1 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
+                        isRecording && !readOnly
                           ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
-                          : def.editable === false
-                            ? 'border-paper-border bg-paper-panel text-paper-muted opacity-65'
-                            : 'border-paper-border bg-paper-panel text-paper-ink hover:border-paper-accent'
+                          : readOnly
+                            ? 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover'
+                            : def.editable === false
+                              ? 'border-paper-border bg-paper-panel text-paper-muted opacity-65'
+                              : 'border-paper-border bg-paper-panel text-paper-ink hover:border-paper-accent'
                       }`}
                     >
-                      {isRecording
-                        ? 'Нажмите…'
-                        : formatShortcutCombo(effective)}
+                      <span>
+                        {isRecording && !readOnly
+                          ? 'Нажмите…'
+                          : formatShortcutCombo(effective)}
+                      </span>
+                      {readOnly && (
+                        <Lock
+                          className="h-2.5 w-2.5 shrink-0 text-paper-muted/75"
+                          strokeWidth={1.8}
+                        />
+                      )}
                     </button>
                   </div>
                 </div>

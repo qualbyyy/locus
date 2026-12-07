@@ -571,27 +571,21 @@ export function MenuBar({
           ...(!state.aiDisabled
             ? [{ label: 'Командная строка ИИ', shortcut: 'Ctrl+K', onClick: actions.onOpenCommandBar }]
             : []),
-          { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight },
+          isTauri()
+            ? { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight }
+            : {
+                label: 'Проверить макет (Preflight)',
+                locked: true,
+                onClick: () => actions.onLockedFeature?.('Проверка макета (Preflight)'),
+              },
         ],
       },
       {
         id: 'help',
         label: 'Справка',
         items: [
-          isTauri()
-            ? { label: 'Обучение', shortcut: 'F1', onClick: actions.onOpenTutorial }
-            : {
-                label: 'Обучение',
-                locked: true,
-                onClick: () => actions.onLockedFeature?.('Академия и обучение'),
-              },
-          isTauri()
-            ? { label: 'Горячие клавиши', onClick: actions.onOpenShortcuts }
-            : {
-                label: 'Горячие клавиши',
-                locked: true,
-                onClick: () => actions.onLockedFeature?.('Горячие клавиши'),
-              },
+          { label: 'Обучение', shortcut: 'F1', onClick: actions.onOpenTutorial },
+          { label: 'Горячие клавиши', onClick: actions.onOpenShortcuts },
           { type: 'sep' },
           { label: 'О приложении', onClick: actions.onOpenAbout },
         ],
@@ -622,7 +616,7 @@ export function MenuBar({
           {!isTauri() && (
             <span
               title="Демо в браузере: без ИИ, автосейва и системных шрифтов"
-              className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[#09090b]"
+              className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[var(--tool-active-fg)]"
             >
               DEMO
             </span>

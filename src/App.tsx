@@ -328,10 +328,6 @@ export function App() {
   }, [activeTask, isTaskPanelOpen, leftPanelTab, panelsCollapsed, setTaskPanelOpen, showLayers]);
 
   const openTutorial = useCallback(() => {
-    if (!isTauri()) {
-      setLockedFeatureName('Академия и обучение');
-      return;
-    }
     setIsStartModalOpen(false);
     setIsSettingsModalOpen(false);
     setSettingsInitialTab(null);
@@ -414,6 +410,10 @@ export function App() {
   }, []);
 
   const handleRunPreflight = useCallback(() => {
+    if (!isTauri()) {
+      setLockedFeatureName('Проверка макета (Preflight)');
+      return;
+    }
     setContextMenu(null);
     setPreflightOpen(true);
   }, []);
@@ -2344,19 +2344,15 @@ export function App() {
         onLockedFeature={setLockedFeatureName}
       />
 
-      {!IS_WEB_DEMO && (
-        <>
-          <TutorialModal />
+      <TutorialModal onLockedFeature={setLockedFeatureName} />
 
-          <TutorialSpotlight
-            onEnsurePanel={(panel) => {
-              if (panel === 'toolbar') setShowToolbar(true);
-              else if (panel === 'layers') setShowLayers(true);
-              else if (panel === 'inspector') setShowInspector(true);
-            }}
-          />
-        </>
-      )}
+      <TutorialSpotlight
+        onEnsurePanel={(panel) => {
+          if (panel === 'toolbar') setShowToolbar(true);
+          else if (panel === 'layers') setShowLayers(true);
+          else if (panel === 'inspector') setShowInspector(true);
+        }}
+      />
 
       <RasterExportModal
         isOpen={rasterExportOpen}

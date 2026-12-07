@@ -3,7 +3,6 @@ import {
   Grid3x3,
   Info,
   Keyboard,
-  Lock,
   Palette,
   Sparkles,
   Wrench,
@@ -84,10 +83,9 @@ export function SettingsModal({
       setShortcutConflict(null);
       return;
     }
-    const blockedShortcutsTab = !isTauri() && initialTab === 'shortcuts';
-    if (initialTab && !(aiDisabled && initialTab === 'ai') && !blockedShortcutsTab) {
+    if (initialTab && !(aiDisabled && initialTab === 'ai')) {
       setActiveTab(initialTab);
-    } else if ((aiDisabled && initialTab === 'ai') || blockedShortcutsTab) {
+    } else if (aiDisabled && initialTab === 'ai') {
       setActiveTab('appearance');
     }
     if (contentScrollRef.current) {
@@ -170,18 +168,12 @@ export function SettingsModal({
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav className="flex w-48 shrink-0 flex-col gap-1 border-r border-paper-border bg-paper-bg/60 p-2">
             {visibleTabs.map(({ id, label, Icon }) => {
-              const locked = !isTauri() && id === 'shortcuts';
-              const active = !locked && activeTab === id;
+              const active = activeTab === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  title={locked ? 'Недоступно в демо-версии' : undefined}
                   onClick={() => {
-                    if (locked) {
-                      onLockedFeature?.('Горячие клавиши');
-                      return;
-                    }
                     setActiveTab(id);
                     setRecordingAction(null);
                     setShortcutConflict(null);
@@ -189,9 +181,7 @@ export function SettingsModal({
                   className={`flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[12px] transition-colors ${
                     active
                       ? 'bg-paper-accent/15 font-medium text-paper-ink'
-                      : locked
-                        ? 'text-paper-muted/70 hover:bg-paper-hover hover:text-paper-muted'
-                        : 'text-paper-ink hover:bg-paper-hover'
+                      : 'text-paper-ink hover:bg-paper-hover'
                   }`}
                 >
                   <Icon
@@ -201,9 +191,6 @@ export function SettingsModal({
                     strokeWidth={1.75}
                   />
                   <span className="truncate">{label}</span>
-                  {locked && (
-                    <Lock className="ml-auto h-3 w-3 shrink-0 text-paper-muted/80" strokeWidth={1.8} />
-                  )}
                 </button>
               );
             })}
@@ -231,7 +218,7 @@ export function SettingsModal({
               />
             )}
 
-            {!IS_WEB_DEMO && activeTab === 'shortcuts' && (
+            {activeTab === 'shortcuts' && (
               <ShortcutsTab
                 customShortcuts={settings.customShortcuts}
                 recordingAction={recordingAction}
@@ -240,6 +227,8 @@ export function SettingsModal({
                 onSetShortcutConflict={setShortcutConflict}
                 onSetShortcutOverride={setShortcutOverride}
                 onResetShortcuts={resetShortcuts}
+                readOnly={!isTauri()}
+                onLockedFeature={onLockedFeature}
               />
             )}
 
@@ -261,25 +250,12 @@ export function SettingsModal({
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              onClick={
-                isTauri()
-                  ? onOpenTutorial
-                  : () => onLockedFeature?.('Академия и обучение')
-              }
-              disabled={isTauri() && !onOpenTutorial}
-              title={
-                isTauri()
-                  ? 'Открыть обучение (F1)'
-                  : 'Академия и обучение — недоступно в демо-версии'
-              }
-              className={`flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60 ${
-                isTauri() ? 'text-paper-ink' : 'text-paper-muted'
-              }`}
+              onClick={onOpenTutorial}
+              disabled={!onOpenTutorial}
+              title="Открыть обучение (F1)"
+              className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover disabled:cursor-not-allowed disabled:text-paper-muted disabled:opacity-60"
             >
-              <span>Обучение</span>
-              {!isTauri() && (
-                <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
-              )}
+              Обучение
             </button>
             <span className="truncate text-[11px] text-paper-muted">
               Настройки сохраняются автоматически
