@@ -29,6 +29,18 @@ export const DEFAULT_EFFECT_PATCH: Record<EffectTarget['kind'], Partial<LayerEff
   puckerBloat: {
     distort: { kind: 'puckerBloat', amount: 35 },
   },
+  tweak: {
+    distort: { kind: 'tweak', amountX: 8, amountY: 8, seed: 1 },
+  },
+  scribble: {
+    distort: { kind: 'scribble', angle: 35, spacing: 8, variation: 35, seed: 1 },
+  },
+  liveTransform: {
+    liveTransform: { copies: 4, moveX: 16, moveY: 16, scaleX: 95, scaleY: 95, rotate: 0 },
+  },
+  liveOffset: {
+    liveOffset: { distance: 8, join: 'round', keepOriginal: false },
+  },
   '3d-rotate': {
     effect3d: {
       kind: 'rotate',
@@ -77,6 +89,26 @@ export const DEFAULT_EFFECT_PATCH: Record<EffectTarget['kind'], Partial<LayerEff
       opacity: 0.65,
       blur: 14,
     },
+  },
+  innerGlow: {
+    innerGlow: {
+      color: '#ffffff',
+      opacity: 0.65,
+      blur: 12,
+      source: 'edge',
+    },
+  },
+  feather: {
+    feather: { radius: 8 },
+  },
+  grain: {
+    grain: { intensity: 28, size: 2, monochrome: true, seed: 1 },
+  },
+  posterize: {
+    posterize: { levels: 5 },
+  },
+  duotone: {
+    duotone: { shadowColor: '#1f2937', highlightColor: '#da7756', intensity: 1 },
   },
   colorAdjust: {
     colorAdjust: {

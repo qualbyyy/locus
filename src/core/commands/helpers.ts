@@ -45,7 +45,7 @@ export function commitScene(recipe: (scene: Scene) => Scene): Scene {
   if (synced !== nextScene.layers) {
     nextScene = { ...nextScene, layers: synced };
   }
-  useEditorStore.setState({ scene: nextScene, isDirty: true });
+  useEditorStore.setState({ scene: nextScene, isDirty: true, livePreview: null });
   if (useEditorStore.temporal.getState().isTracking) {
     useEditorStore.getState().recordWorkCommand();
   }

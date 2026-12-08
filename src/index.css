@@ -433,6 +433,16 @@ html[data-motion="off"] .ui-backdrop {
   -webkit-backdrop-filter: none;
 }
 
+html[data-perf="potato"] .ui-backdrop,
+html[data-perf="potato"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="potato"] .panel-motion {
+  will-change: auto;
+}
+
 html[data-motion="off"] .ui-press:active:not(:disabled) {
   transform: none;
 }

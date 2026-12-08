@@ -246,6 +246,11 @@ export function expandLayerAppearance(layerIds: string[]): PathLayer[] {
               ...(layer.effects.dropShadow ? { dropShadow: layer.effects.dropShadow } : {}),
               ...(layer.effects.innerShadow ? { innerShadow: layer.effects.innerShadow } : {}),
               ...(layer.effects.outerGlow ? { outerGlow: layer.effects.outerGlow } : {}),
+              ...(layer.effects.innerGlow ? { innerGlow: layer.effects.innerGlow } : {}),
+              ...(layer.effects.feather ? { feather: layer.effects.feather } : {}),
+              ...(layer.effects.grain ? { grain: layer.effects.grain } : {}),
+              ...(layer.effects.posterize ? { posterize: layer.effects.posterize } : {}),
+              ...(layer.effects.duotone ? { duotone: layer.effects.duotone } : {}),
               ...(layer.effects.colorAdjust ? { colorAdjust: layer.effects.colorAdjust } : {}),
             }
           : undefined;

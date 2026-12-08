@@ -82,12 +82,14 @@ export function isLinearCubic(seg: CubicSegment): boolean {
   return t1 >= -1e-6 && t1 <= 1 + 1e-6 && t2 >= -1e-6 && t2 <= 1 + 1e-6;
 }
 
-export function formatNumber(n: number): string {
+export function formatNumber(n: number, precision = 3): string {
   if (!Number.isFinite(n)) {
     return '0';
   }
-  const fixed = n.toFixed(3);
-  return fixed.replace(/\.?0+$/, '') || '0';
+  const p = Math.max(0, Math.min(4, Math.round(precision)));
+  const fixed = n.toFixed(p);
+  const cleaned = p > 0 ? fixed.replace(/\.?0+$/, '') : fixed;
+  return cleaned === '-0' || cleaned === '' ? '0' : cleaned;
 }
 
 /** XML-экранирование значения атрибута / текстового узла. */
@@ -103,7 +105,8 @@ export function escapeXml(value: string): string {
 /** Строка `d` для SVG по всем subpath (точки уже в целевой системе координат). */
 export function buildSvgPathData(
   subpaths: SubPath[],
-  map: (pt: Point2D) => MappedPoint
+  map: (pt: Point2D) => MappedPoint,
+  precision = 3
 ): string {
   const parts: string[] = [];
 
@@ -111,22 +114,24 @@ export function buildSvgPathData(
     const segments = subPathToCubicSegments(subpath, map);
     if (segments.length === 0 && subpath.anchors.length > 0) {
       const only = map(subpath.anchors[0]);
-      parts.push(`M${formatNumber(only.x)} ${formatNumber(only.y)}`);
+      parts.push(`M${formatNumber(only.x, precision)} ${formatNumber(only.y, precision)}`);
       continue;
     }
     if (segments.length === 0) continue;
 
     const first = segments[0].start;
-    const cmds: string[] = [`M${formatNumber(first.x)} ${formatNumber(first.y)}`];
+    const cmds: string[] = [
+      `M${formatNumber(first.x, precision)} ${formatNumber(first.y, precision)}`,
+    ];
 
     for (const seg of segments) {
       if (isLinearCubic(seg)) {
-        cmds.push(`L${formatNumber(seg.end.x)} ${formatNumber(seg.end.y)}`);
+        cmds.push(`L${formatNumber(seg.end.x, precision)} ${formatNumber(seg.end.y, precision)}`);
       } else {
         cmds.push(
-          `C${formatNumber(seg.cp1.x)} ${formatNumber(seg.cp1.y)} ` +
-            `${formatNumber(seg.cp2.x)} ${formatNumber(seg.cp2.y)} ` +
-            `${formatNumber(seg.end.x)} ${formatNumber(seg.end.y)}`
+          `C${formatNumber(seg.cp1.x, precision)} ${formatNumber(seg.cp1.y, precision)} ` +
+            `${formatNumber(seg.cp2.x, precision)} ${formatNumber(seg.cp2.y, precision)} ` +
+            `${formatNumber(seg.end.x, precision)} ${formatNumber(seg.end.y, precision)}`
         );
       }
     }
@@ -141,12 +146,12 @@ export function buildSvgPathData(
 }
 
 /** `transform="matrix(...)"` для слоя; `null`, если матрица тождественная. */
-export function layerMatrixAttr(layer: LayerTransform): string | null {
+export function layerMatrixAttr(layer: LayerTransform, precision = 3): string | null {
   const m = getLayerMatrix(layer);
   if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.tx === 0 && m.ty === 0) {
     return null;
   }
-  return `matrix(${formatNumber(m.a)} ${formatNumber(m.b)} ${formatNumber(m.c)} ${formatNumber(m.d)} ${formatNumber(m.tx)} ${formatNumber(m.ty)})`;
+  return `matrix(${formatNumber(m.a, precision)} ${formatNumber(m.b, precision)} ${formatNumber(m.c, precision)} ${formatNumber(m.d, precision)} ${formatNumber(m.tx, precision)} ${formatNumber(m.ty, precision)})`;
 }
 
 /**

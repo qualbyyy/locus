@@ -30,7 +30,10 @@ import type {
   TextLayer,
 } from '../core/types';
 import { buildRoundedRectSubPath } from './geometry';
-import { rasterizeLayerLocalWithEffects } from '../export/rasterize';
+import {
+  commitActiveEffectCacheKeys,
+  getOrRenderEffectRaster,
+} from './effects/rasterEffectCache';
 import {
   colorWithOpacity,
   hasActiveColorAdjust,
@@ -492,10 +495,14 @@ function wrapWithRasterEffects(
   item: paper.Item,
   isEditingText: boolean,
   sceneLayers?: Layer[],
-  skipRasterize = false
-): paper.Item {
+  skipRasterize = false,
+  effectMaxDim = 2048,
+  activeEffectKeys?: Set<string>
+): { item: paper.Item; effectCacheKey: string | null } {
   const eff = layer.effects;
-  if (!eff || !hasRasterEffects(eff)) return item;
+  if (!eff || !hasRasterEffects(eff)) {
+    return { item, effectCacheKey: null };
+  }
 
   const needsRasterize =
     !skipRasterize &&
@@ -506,8 +513,9 @@ function wrapWithRasterEffects(
       Boolean(eff.dropShadow && eff.outerGlow));
 
   if (needsRasterize) {
-    const rendered = rasterizeLayerLocalWithEffects(layer, 2048, sceneLayers);
+    const rendered = getOrRenderEffectRaster(layer, effectMaxDim, sceneLayers);
     if (rendered) {
+      activeEffectKeys?.add(rendered.key);
       const box =
         layer.type === 'text' && layer.pathId && sceneLayers
           ? (() => {
@@ -549,7 +557,7 @@ function wrapWithRasterEffects(
       group.visible = isEditingText ? false : layer.visible;
       group.data = { layerId: layer.id };
       applyLayerMatrixToItem(scope, group, layer);
-      return group;
+      return { item: group, effectCacheKey: rendered.key };
     }
   }
 
@@ -570,7 +578,7 @@ function wrapWithRasterEffects(
     item.shadowOffset = new scope.Point(0, 0);
   }
 
-  return item;
+  return { item, effectCacheKey: null };
 }
 
 export interface SyncSceneOptions {
@@ -578,6 +586,139 @@ export interface SyncSceneOptions {
   editingTextDraft?: { layerId: string; content: string } | null;
   outlineMode?: boolean;
   editingGroupId?: string | null;
+  effectMaxDim?: number;
+  forceRebuild?: boolean;
+}
+
+interface CachedLayerRecord {
+  layer: Layer;
+  item: paper.Item;
+  contextSig: string;
+  hostPathRef: Layer | null;
+  hostMatrixSig: string;
+  effectCacheKey: string | null;
+  descendantIds: string[];
+}
+
+interface SceneSyncCache {
+  records: Map<string, CachedLayerRecord>;
+}
+
+interface SyncPassContext {
+  prevRecords: Map<string, CachedLayerRecord>;
+  nextRecords: Map<string, CachedLayerRecord>;
+  claimedIds: Set<string>;
+  activeEffectKeys: Set<string>;
+  effectMaxDim: number;
+  forceRebuild: boolean;
+}
+
+const sceneSyncCacheMap = new WeakMap<paper.Layer, SceneSyncCache>();
+
+export function clearSyncSceneCache(sceneLayer: paper.Layer): void {
+  sceneSyncCacheMap.delete(sceneLayer);
+}
+
+function getHostPathInfo(
+  layer: Layer,
+  sceneLayers: Layer[]
+): { hostPathRef: Layer | null; hostMatrixSig: string } {
+  if (layer.type !== 'text' || !layer.pathId) {
+    return { hostPathRef: null, hostMatrixSig: '' };
+  }
+  const host = resolveHostPathLayer(sceneLayers, layer.pathId);
+  if (!host) return { hostPathRef: null, hostMatrixSig: 'missing' };
+  return {
+    hostPathRef: host,
+    hostMatrixSig: `${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}`,
+  };
+}
+
+function collectDescendantIds(layer: Layer): string[] {
+  const ids: string[] = [];
+  const visit = (children: Layer[]) => {
+    for (const child of children) {
+      ids.push(child.id);
+      if (child.type === 'group' || child.type === 'frame' || child.type === 'instance') {
+        visit(child.children);
+      }
+    }
+  };
+  if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
+    visit(layer.children);
+  }
+  return ids;
+}
+
+function canPatchLeafInPlace(prev: Layer, next: Layer): boolean {
+  if (prev.type !== next.type) return false;
+  if (prev.effects !== next.effects || prev.clipMaskId !== next.clipMaskId) {
+    return false;
+  }
+  if (prev.type === 'path' && next.type === 'path') {
+    return (
+      prev.subpaths === next.subpaths &&
+      prev.fill === next.fill &&
+      prev.stroke === next.stroke &&
+      prev.fills === next.fills &&
+      prev.strokes === next.strokes &&
+      prev.fillRule === next.fillRule &&
+      Boolean(prev.isClipMask) === Boolean(next.isClipMask)
+    );
+  }
+  if (prev.type === 'text' && next.type === 'text') {
+    if (prev.pathId || next.pathId) return false;
+    return (
+      prev.content === next.content &&
+      prev.fontFamily === next.fontFamily &&
+      prev.fontSize === next.fontSize &&
+      prev.fontWeight === next.fontWeight &&
+      prev.fontStyle === next.fontStyle &&
+      prev.textTransform === next.textTransform &&
+      prev.align === next.align &&
+      prev.lineHeight === next.lineHeight &&
+      prev.letterSpacing === next.letterSpacing &&
+      prev.boxWidth === next.boxWidth &&
+      prev.fill === next.fill &&
+      prev.stroke === next.stroke
+    );
+  }
+  if (prev.type === 'image' && next.type === 'image') {
+    return (
+      prev.assetId === next.assetId &&
+      prev.width === next.width &&
+      prev.height === next.height
+    );
+  }
+  return false;
+}
+
+function canReuseContainerShell(prev: Layer, next: Layer): boolean {
+  if (prev.type !== next.type) return false;
+  if (prev.effects !== next.effects || prev.clipMaskId !== next.clipMaskId) {
+    return false;
+  }
+  if (prev.type === 'group' && next.type === 'group') {
+    return !hasRasterEffects(next.effects);
+  }
+  if (
+    (prev.type === 'frame' && next.type === 'frame') ||
+    (prev.type === 'instance' && next.type === 'instance')
+  ) {
+    return (
+      !hasRasterEffects(next.effects) &&
+      prev.width === next.width &&
+      prev.height === next.height &&
+      prev.fill === next.fill &&
+      prev.stroke === next.stroke &&
+      prev.cornerRadius === next.cornerRadius &&
+      (prev.clipContent ?? true) === (next.clipContent ?? true) &&
+      (prev.type === 'frame' && next.type === 'frame'
+        ? Boolean(prev.isComponent) === Boolean(next.isComponent)
+        : true)
+    );
+  }
+  return false;
 }
 
 function buildGroupLayerItem(
@@ -588,9 +729,29 @@ function buildGroupLayerItem(
   insideActiveGroup: boolean,
   editingAncestorIds: Set<string>,
   dimmed: boolean,
-  sceneLayers: Layer[]
+  sceneLayers: Layer[],
+  pass: SyncPassContext,
+  contextSig: string
 ): paper.Item {
-  const group = new scope.Group({ applyMatrix: false });
+  const prev = pass.prevRecords.get(layer.id);
+  const isAlive = Boolean(
+    !pass.forceRebuild &&
+      prev &&
+      prev.item.project === scope.project &&
+      prev.item.parent &&
+      !prev.item.data?.draftDirty &&
+      prev.contextSig === contextSig &&
+      canReuseContainerShell(prev.layer, layer)
+  );
+
+  const group = isAlive && prev && prev.item instanceof scope.Group
+    ? prev.item
+    : new scope.Group({ applyMatrix: false });
+
+  if (isAlive && prev) {
+    pass.claimedIds.add(layer.id);
+  }
+
   syncLayerListToContainer(
     scope,
     group,
@@ -599,28 +760,52 @@ function buildGroupLayerItem(
     options,
     insideActiveGroup || layer.id === options.editingGroupId,
     editingAncestorIds,
-    sceneLayers
+    sceneLayers,
+    pass,
+    0
   );
   group.opacity = clamp(layer.opacity, 0, 1) * (dimmed ? 0.35 : 1);
   group.blendMode = layer.blendMode ?? 'normal';
   group.visible = layer.visible;
   group.data = { layerId: layer.id };
   applyLayerMatrixToItem(scope, group, layer);
-  if (options.outlineMode) return group;
+  if (options.outlineMode) {
+    pass.nextRecords.set(layer.id, {
+      layer,
+      item: group,
+      contextSig,
+      hostPathRef: null,
+      hostMatrixSig: '',
+      effectCacheKey: null,
+      descendantIds: collectDescendantIds(layer),
+    });
+    return group;
+  }
   const isEditingBranch =
     layer.id === options.editingGroupId || editingAncestorIds.has(layer.id);
-  const wrapped = wrapWithRasterEffects(
+  const wrappedRes = wrapWithRasterEffects(
     scope,
     layer,
     group,
     false,
     sceneLayers,
-    isEditingBranch
+    isEditingBranch,
+    pass.effectMaxDim,
+    pass.activeEffectKeys
   );
-  if (wrapped !== group && dimmed) {
-    wrapped.opacity = clamp(layer.opacity, 0, 1) * 0.35;
+  if (wrappedRes.item !== group && dimmed) {
+    wrappedRes.item.opacity = clamp(layer.opacity, 0, 1) * 0.35;
   }
-  return wrapped;
+  pass.nextRecords.set(layer.id, {
+    layer,
+    item: wrappedRes.item,
+    contextSig,
+    hostPathRef: null,
+    hostMatrixSig: '',
+    effectCacheKey: wrappedRes.effectCacheKey,
+    descendantIds: collectDescendantIds(layer),
+  });
+  return wrappedRes.item;
 }
 
 function buildFrameLayerItem(
@@ -631,9 +816,87 @@ function buildFrameLayerItem(
   insideActiveGroup: boolean,
   editingAncestorIds: Set<string>,
   dimmed: boolean,
-  sceneLayers: Layer[]
+  sceneLayers: Layer[],
+  pass: SyncPassContext,
+  contextSig: string
 ): paper.Item {
-  const group = new scope.Group({ applyMatrix: false });
+  const shouldClip = layer.clipContent ?? true;
+  const prev = pass.prevRecords.get(layer.id);
+  const isAlive = Boolean(
+    !pass.forceRebuild &&
+      prev &&
+      prev.item.project === scope.project &&
+      prev.item.parent &&
+      !prev.item.data?.draftDirty &&
+      prev.contextSig === contextSig &&
+      canReuseContainerShell(prev.layer, layer)
+  );
+
+  let group: paper.Group;
+  let childrenTarget: paper.Group;
+  let prefixCount = 1;
+
+  if (isAlive && prev && prev.item instanceof scope.Group) {
+    group = prev.item;
+    pass.claimedIds.add(layer.id);
+    if (shouldClip) {
+      const clippedChild = group.children.find(
+        (c) => c instanceof scope.Group && c.data?.isFrameChildrenTarget
+      ) as paper.Group | undefined;
+      if (clippedChild) {
+        childrenTarget = clippedChild;
+        prefixCount = 1;
+      } else {
+        group.removeChildren();
+        childrenTarget = setupFreshFrameShell(scope, group, layer, options);
+        prefixCount = shouldClip ? 1 : 1;
+      }
+    } else {
+      childrenTarget = group;
+      prefixCount = 1;
+    }
+  } else {
+    group = new scope.Group({ applyMatrix: false });
+    childrenTarget = setupFreshFrameShell(scope, group, layer, options);
+    prefixCount = 1;
+  }
+
+  syncLayerListToContainer(
+    scope,
+    childrenTarget,
+    layer.children,
+    itemMap,
+    options,
+    insideActiveGroup || layer.id === options.editingGroupId,
+    editingAncestorIds,
+    sceneLayers,
+    pass,
+    prefixCount
+  );
+
+  group.opacity = clamp(layer.opacity, 0, 1) * (dimmed ? 0.35 : 1);
+  group.blendMode = layer.blendMode ?? 'normal';
+  group.visible = layer.visible;
+  group.data = { layerId: layer.id };
+  applyLayerMatrixToItem(scope, group, layer);
+  pass.nextRecords.set(layer.id, {
+    layer,
+    item: group,
+    contextSig,
+    hostPathRef: null,
+    hostMatrixSig: '',
+    effectCacheKey: null,
+    descendantIds: collectDescendantIds(layer),
+  });
+  return group;
+}
+
+function setupFreshFrameShell(
+  scope: paper.PaperScope,
+  group: paper.Group,
+  layer: FrameLayer | InstanceLayer,
+  options: SyncSceneOptions
+): paper.Group {
   const localBox: BBox = {
     x: -layer.width / 2,
     y: -layer.height / 2,
@@ -646,8 +909,8 @@ function buildFrameLayerItem(
     layer.cornerRadius ?? 0
   );
 
-  // Background fill + hit area
   const bgPath = buildPaperPathFromSubPaths(scope, [rectSubPath], 'nonzero');
+  bgPath.data = { isFrameBg: true };
   if (options.outlineMode) {
     bgPath.fillColor = null;
     bgPath.strokeColor = new scope.Color(
@@ -668,34 +931,40 @@ function buildFrameLayerItem(
   group.addChild(bgPath);
 
   const shouldClip = layer.clipContent ?? true;
-  const childrenTarget = shouldClip
-    ? new scope.Group({ applyMatrix: false, clipped: true })
-    : group;
-
   if (shouldClip) {
+    const childrenTarget = new scope.Group({ applyMatrix: false, clipped: true });
+    childrenTarget.data = { isFrameChildrenTarget: true };
     const clipPath = buildPaperPathFromSubPaths(scope, [rectSubPath], 'nonzero');
     clipPath.clipMask = true;
+    clipPath.data = { isFrameClipMask: true };
     childrenTarget.addChild(clipPath);
     group.addChild(childrenTarget);
+    return childrenTarget;
   }
-
-  syncLayerListToContainer(
-    scope,
-    childrenTarget,
-    layer.children,
-    itemMap,
-    options,
-    insideActiveGroup || layer.id === options.editingGroupId,
-    editingAncestorIds,
-    sceneLayers
-  );
-
-  group.opacity = clamp(layer.opacity, 0, 1) * (dimmed ? 0.35 : 1);
-  group.blendMode = layer.blendMode ?? 'normal';
-  group.visible = layer.visible;
-  group.data = { layerId: layer.id };
-  applyLayerMatrixToItem(scope, group, layer);
   return group;
+}
+
+function reuseContainerSubtreeCache(
+  record: CachedLayerRecord,
+  itemMap: Map<string, paper.Item>,
+  pass: SyncPassContext
+): void {
+  pass.claimedIds.add(record.layer.id);
+  pass.nextRecords.set(record.layer.id, record);
+  if (record.effectCacheKey) {
+    pass.activeEffectKeys.add(record.effectCacheKey);
+  }
+  for (const descId of record.descendantIds) {
+    const descRec = pass.prevRecords.get(descId);
+    if (descRec) {
+      pass.claimedIds.add(descId);
+      pass.nextRecords.set(descId, descRec);
+      itemMap.set(descId, descRec.item);
+      if (descRec.effectCacheKey) {
+        pass.activeEffectKeys.add(descRec.effectCacheKey);
+      }
+    }
+  }
 }
 
 function buildPaperItemForLayer(
@@ -706,12 +975,103 @@ function buildPaperItemForLayer(
   options: SyncSceneOptions,
   insideActiveGroup: boolean,
   editingAncestorIds: Set<string>,
-  sceneLayers: Layer[]
+  sceneLayers: Layer[],
+  pass: SyncPassContext
 ): paper.Item {
   const dimmed =
     editingAncestorIds.size > 0 &&
     !insideActiveGroup &&
     !editingAncestorIds.has(layer.id);
+
+  const outlineMode = Boolean(options.outlineMode);
+  const editingTextLayerId = options.editingTextLayerId;
+  const isActiveMask = maskIds.has(layer.id);
+  const isLivePathEditing =
+    layer.type === 'text' &&
+    Boolean(layer.pathId) &&
+    options.editingTextDraft?.layerId === layer.id;
+  const isEditing =
+    layer.type === 'text' && !isLivePathEditing && editingTextLayerId === layer.id;
+  const isEditingBranch =
+    layer.id === options.editingGroupId || editingAncestorIds.has(layer.id);
+  const isContainer =
+    layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance';
+
+  // Для контейнеров включаем флаги активного редактирования внутри сцены, чтобы при входе/выходе из группы или текста не брать кэш целиком.
+  const containerEditSig = isContainer
+    ? `|eg${options.editingGroupId ?? ''}|et${editingTextLayerId ?? ''}|ed${options.editingTextDraft?.layerId ?? ''}:${options.editingTextDraft?.content ?? ''}`
+    : '';
+
+  const contextSig = [
+    `o${outlineMode ? 1 : 0}`,
+    `d${dimmed ? 1 : 0}`,
+    `m${isActiveMask ? 1 : 0}`,
+    `eb${isEditingBranch ? 1 : 0}`,
+    `ie${isEditing ? 1 : 0}`,
+    `ld${isLivePathEditing ? options.editingTextDraft?.content ?? '' : ''}`,
+    `md${pass.effectMaxDim}`,
+    containerEditSig,
+  ].join('|');
+
+  const { hostPathRef, hostMatrixSig } = getHostPathInfo(layer, sceneLayers);
+  const prev = pass.prevRecords.get(layer.id);
+  const isPrevAlive = Boolean(
+    !pass.forceRebuild &&
+      prev &&
+      prev.item.project === scope.project &&
+      prev.item.parent &&
+      !prev.item.data?.draftDirty
+  );
+
+  // Быстрый путь O(1): ссылка на Layer и контекст полностью совпадают.
+  if (
+    isPrevAlive &&
+    prev &&
+    prev.layer === layer &&
+    prev.contextSig === contextSig &&
+    prev.hostPathRef === hostPathRef &&
+    prev.hostMatrixSig === hostMatrixSig
+  ) {
+    reuseContainerSubtreeCache(prev, itemMap, pass);
+    return prev.item;
+  }
+
+  // Быстрый путь патча листа: изменились только трансформация/прозрачность/видимость/blendMode.
+  if (
+    isPrevAlive &&
+    prev &&
+    prev.contextSig === contextSig &&
+    prev.hostPathRef === hostPathRef &&
+    prev.hostMatrixSig === hostMatrixSig &&
+    canPatchLeafInPlace(prev.layer, layer)
+  ) {
+    const item = prev.item;
+    applyLayerMatrixToItem(scope, item, layer);
+    item.opacity = clamp(layer.opacity, 0, 1) * (dimmed ? 0.35 : 1);
+    item.visible = isEditing ? false : layer.visible;
+    if (!outlineMode && !isActiveMask) {
+      item.blendMode = layer.blendMode ?? 'normal';
+    }
+    if (
+      layer.type === 'path' &&
+      !prev.effectCacheKey &&
+      !outlineMode &&
+      !isActiveMask &&
+      ((layer.fill && typeof layer.fill !== 'string') ||
+        (layer.stroke?.color && typeof layer.stroke.color !== 'string'))
+    ) {
+      applyPathStyleToPaperItem(scope, item, layer);
+    }
+    pass.claimedIds.add(layer.id);
+    if (prev.effectCacheKey) {
+      pass.activeEffectKeys.add(prev.effectCacheKey);
+    }
+    pass.nextRecords.set(layer.id, {
+      ...prev,
+      layer,
+    });
+    return item;
+  }
 
   if (layer.type === 'group') {
     return buildGroupLayerItem(
@@ -722,7 +1082,9 @@ function buildPaperItemForLayer(
       insideActiveGroup,
       editingAncestorIds,
       dimmed,
-      sceneLayers
+      sceneLayers,
+      pass,
+      contextSig
     );
   }
 
@@ -735,29 +1097,37 @@ function buildPaperItemForLayer(
       insideActiveGroup,
       editingAncestorIds,
       dimmed,
-      sceneLayers
+      sceneLayers,
+      pass,
+      contextSig
     );
   }
 
-  const outlineMode = Boolean(options.outlineMode);
-  const editingTextLayerId = options.editingTextLayerId;
-  const isActiveMask = maskIds.has(layer.id);
   let item: paper.Item;
+  let effectCacheKey: string | null = null;
 
   if (layer.type === 'path') {
     const built = buildPathLayerItem(scope, layer, isActiveMask, outlineMode);
-    item =
-      isActiveMask || outlineMode
-        ? built
-        : wrapWithRasterEffects(scope, layer, built, false, sceneLayers);
+    if (isActiveMask || outlineMode) {
+      item = built;
+    } else {
+      const wrapped = wrapWithRasterEffects(
+        scope,
+        layer,
+        built,
+        false,
+        sceneLayers,
+        false,
+        pass.effectMaxDim,
+        pass.activeEffectKeys
+      );
+      item = wrapped.item;
+      effectCacheKey = wrapped.effectCacheKey;
+    }
   } else if (layer.type === 'text') {
-    const isLivePathEditing =
-      Boolean(layer.pathId) &&
-      options.editingTextDraft?.layerId === layer.id;
     const renderLayer = isLivePathEditing
       ? { ...layer, content: options.editingTextDraft!.content }
       : layer;
-    const isEditing = !isLivePathEditing && editingTextLayerId === layer.id;
     const built = buildTextLayerItem(scope, renderLayer, isEditing, sceneLayers);
     if (outlineMode) {
       for (const child of built.children) {
@@ -769,7 +1139,18 @@ function buildPaperItemForLayer(
       }
       item = built;
     } else {
-      item = wrapWithRasterEffects(scope, renderLayer, built, isEditing, sceneLayers);
+      const wrapped = wrapWithRasterEffects(
+        scope,
+        renderLayer,
+        built,
+        isEditing,
+        sceneLayers,
+        false,
+        pass.effectMaxDim,
+        pass.activeEffectKeys
+      );
+      item = wrapped.item;
+      effectCacheKey = wrapped.effectCacheKey;
     }
   } else {
     const built = buildImageLayerItem(scope, layer);
@@ -792,13 +1173,34 @@ function buildPaperItemForLayer(
       built.remove();
       item = box;
     } else {
-      item = wrapWithRasterEffects(scope, layer, built, false);
+      const wrapped = wrapWithRasterEffects(
+        scope,
+        layer,
+        built,
+        false,
+        sceneLayers,
+        false,
+        pass.effectMaxDim,
+        pass.activeEffectKeys
+      );
+      item = wrapped.item;
+      effectCacheKey = wrapped.effectCacheKey;
     }
   }
 
   if (dimmed) {
     item.opacity *= 0.35;
   }
+
+  pass.nextRecords.set(layer.id, {
+    layer,
+    item,
+    contextSig,
+    hostPathRef,
+    hostMatrixSig,
+    effectCacheKey,
+    descendantIds: [],
+  });
   return item;
 }
 
@@ -810,7 +1212,9 @@ function syncLayerListToContainer(
   options: SyncSceneOptions,
   insideActiveGroup: boolean,
   editingAncestorIds: Set<string>,
-  sceneLayers: Layer[]
+  sceneLayers: Layer[],
+  pass: SyncPassContext,
+  prefixCount: number
 ): void {
   const layersById = new Map(layers.map((layer) => [layer.id, layer]));
   const maskIds = new Set<string>();
@@ -824,6 +1228,7 @@ function syncLayerListToContainer(
     }
   }
 
+  const desiredChildren: paper.Item[] = [];
   let activeClipGroup: paper.Group | null = null;
   let activeClipMaskId: string | null = null;
 
@@ -836,7 +1241,8 @@ function syncLayerListToContainer(
       options,
       insideActiveGroup,
       editingAncestorIds,
-      sceneLayers
+      sceneLayers,
+      pass
     );
     itemMap.set(layer.id, item);
 
@@ -857,15 +1263,31 @@ function syncLayerListToContainer(
           applyMatrix: false,
         });
         activeClipGroup.data = { isClipGroup: true, maskId: maskLayer.id };
-        container.addChild(activeClipGroup);
+        desiredChildren.push(activeClipGroup);
         activeClipMaskId = maskLayer.id;
       }
-      activeClipGroup.addChild(item);
+      if (item.parent !== activeClipGroup) {
+        activeClipGroup.addChild(item);
+      }
     } else {
       activeClipGroup = null;
       activeClipMaskId = null;
-      container.addChild(item);
+      desiredChildren.push(item);
     }
+  }
+
+  for (let i = 0; i < desiredChildren.length; i += 1) {
+    const targetIdx = prefixCount + i;
+    const child = desiredChildren[i];
+    if (container.children[targetIdx] !== child) {
+      container.insertChild(targetIdx, child);
+    }
+  }
+
+  while (container.children.length > prefixCount + desiredChildren.length) {
+    const last = container.lastChild;
+    if (!last) break;
+    last.remove();
   }
 }
 
@@ -877,7 +1299,24 @@ export function syncSceneToPaper(
 ): Map<string, paper.Item> {
   scope.activate();
   sceneLayer.activate();
-  sceneLayer.removeChildren();
+
+  const forceRebuild = Boolean(options?.forceRebuild);
+  const existingCache = sceneSyncCacheMap.get(sceneLayer);
+  const prevRecords =
+    !forceRebuild && existingCache ? existingCache.records : new Map<string, CachedLayerRecord>();
+
+  if (forceRebuild || !existingCache) {
+    sceneLayer.removeChildren();
+  }
+
+  const pass: SyncPassContext = {
+    prevRecords,
+    nextRecords: new Map<string, CachedLayerRecord>(),
+    claimedIds: new Set<string>(),
+    activeEffectKeys: new Set<string>(),
+    effectMaxDim: options?.effectMaxDim ?? 2048,
+    forceRebuild,
+  };
 
   const itemMap = new Map<string, paper.Item>();
   const editingPath = options?.editingGroupId
@@ -895,8 +1334,19 @@ export function syncSceneToPaper(
     options ?? {},
     false,
     editingAncestorIds,
-    scene.layers
+    scene.layers,
+    pass,
+    0
   );
+
+  for (const [id, rec] of prevRecords.entries()) {
+    if (!pass.claimedIds.has(id) && rec.item.parent) {
+      rec.item.remove();
+    }
+  }
+
+  sceneSyncCacheMap.set(sceneLayer, { records: pass.nextRecords });
+  commitActiveEffectCacheKeys(sceneLayer, pass.activeEffectKeys);
 
   return itemMap;
 }

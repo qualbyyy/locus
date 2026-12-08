@@ -110,6 +110,8 @@ export function resetDocument(
     editingGroupId: null,
     activeArtboardId: PRIMARY_ARTBOARD_ID,
     isDirty: false,
+    livePreview: null,
+    trimView: false,
   }));
   resetHistoryPause();
   useEditorStore.temporal.getState().clear();
@@ -132,6 +134,8 @@ export function loadScene(scene: Scene): Scene {
     editingGroupId: null,
     activeArtboardId: firstArtboardId,
     isDirty: false,
+    livePreview: null,
+    trimView: false,
   }));
   resetHistoryPause();
   useEditorStore.temporal.getState().clear();
@@ -527,7 +531,9 @@ export function undoCommand(): void {
   temporal.undo();
   const curScene = useEditorStore.getState().scene;
   if (curScene !== prevScene) {
-    useEditorStore.setState({ isDirty: true });
+    useEditorStore.setState({ isDirty: true, livePreview: null });
+  } else if (useEditorStore.getState().livePreview !== null) {
+    useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
 }
@@ -539,7 +545,9 @@ export function redoCommand(): void {
   temporal.redo();
   const curScene = useEditorStore.getState().scene;
   if (curScene !== prevScene) {
-    useEditorStore.setState({ isDirty: true });
+    useEditorStore.setState({ isDirty: true, livePreview: null });
+  } else if (useEditorStore.getState().livePreview !== null) {
+    useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
 }

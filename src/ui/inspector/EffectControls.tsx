@@ -8,10 +8,17 @@ import type {
   ColorAdjustEffect,
   DistortEffect,
   DropShadowEffect,
+  DuotoneEffect,
   Effect3D,
+  FeatherEffect,
+  GrainEffect,
+  InnerGlowEffect,
   LayerEffects,
+  LiveOffsetEffect,
+  LiveTransformEffect,
   MotionBlurEffect,
   OuterGlowEffect,
+  PosterizeEffect,
   WarpEffect,
   WarpStyle,
 } from '../../core/types';
@@ -22,6 +29,10 @@ export type EffectTarget =
   | { kind: 'roughen' }
   | { kind: 'roundCorners' }
   | { kind: 'puckerBloat' }
+  | { kind: 'tweak' }
+  | { kind: 'scribble' }
+  | { kind: 'liveTransform' }
+  | { kind: 'liveOffset' }
   | { kind: '3d-rotate' }
   | { kind: '3d-extrude' }
   | { kind: 'blur' }
@@ -29,17 +40,29 @@ export type EffectTarget =
   | { kind: 'dropShadow' }
   | { kind: 'innerShadow' }
   | { kind: 'outerGlow' }
+  | { kind: 'innerGlow' }
+  | { kind: 'feather' }
+  | { kind: 'grain' }
+  | { kind: 'posterize' }
+  | { kind: 'duotone' }
   | { kind: 'colorAdjust' };
 
 export type EffectSectionId =
   | 'warp'
   | 'distort'
+  | 'liveTransform'
+  | 'liveOffset'
   | 'effect3d'
   | 'blur'
   | 'motionBlur'
   | 'dropShadow'
   | 'innerShadow'
   | 'outerGlow'
+  | 'innerGlow'
+  | 'feather'
+  | 'grain'
+  | 'posterize'
+  | 'duotone'
   | 'colorAdjust';
 
 export const BLUR_PRESETS = [8, 24, 60, 120];
@@ -54,7 +77,13 @@ export function effectKindToSection(kind: EffectTarget['kind']): EffectSectionId
     case 'roughen':
     case 'roundCorners':
     case 'puckerBloat':
+    case 'tweak':
+    case 'scribble':
       return 'distort';
+    case 'liveTransform':
+      return 'liveTransform';
+    case 'liveOffset':
+      return 'liveOffset';
     case '3d-rotate':
     case '3d-extrude':
       return 'effect3d';
@@ -66,6 +95,16 @@ export function effectKindToSection(kind: EffectTarget['kind']): EffectSectionId
       return 'dropShadow';
     case 'innerShadow':
       return 'innerShadow';
+    case 'innerGlow':
+      return 'innerGlow';
+    case 'feather':
+      return 'feather';
+    case 'grain':
+      return 'grain';
+    case 'posterize':
+      return 'posterize';
+    case 'duotone':
+      return 'duotone';
     case 'colorAdjust':
       return 'colorAdjust';
     case 'outerGlow':
@@ -80,6 +119,11 @@ export function isVectorEffectKind(kind: EffectTarget['kind']): boolean {
     kind !== 'dropShadow' &&
     kind !== 'innerShadow' &&
     kind !== 'outerGlow' &&
+    kind !== 'innerGlow' &&
+    kind !== 'feather' &&
+    kind !== 'grain' &&
+    kind !== 'posterize' &&
+    kind !== 'duotone' &&
     kind !== 'colorAdjust'
   );
 }
@@ -96,6 +140,14 @@ export function getEffectTitle(target: EffectTarget): string {
       return 'Скругление углов';
     case 'puckerBloat':
       return 'Втягивание и раздувание';
+    case 'tweak':
+      return 'Живой сдвиг (Tweak)';
+    case 'scribble':
+      return 'Штриховка (Scribble)';
+    case 'liveTransform':
+      return 'Повтор-трансформация';
+    case 'liveOffset':
+      return 'Живой сдвиг контура';
     case '3d-rotate':
       return '3D Поворот';
     case '3d-extrude':
@@ -110,6 +162,16 @@ export function getEffectTitle(target: EffectTarget): string {
       return 'Внутренняя тень';
     case 'outerGlow':
       return 'Внешнее свечение';
+    case 'innerGlow':
+      return 'Внутреннее свечение';
+    case 'feather':
+      return 'Растушёвка (Feather)';
+    case 'grain':
+      return 'Зерно (Grain)';
+    case 'posterize':
+      return 'Постеризация';
+    case 'duotone':
+      return 'Дуотон (Duotone)';
     case 'colorAdjust':
       return 'Цветокоррекция';
   }
@@ -129,10 +191,27 @@ export function resolveEffectTargetPatch(
       },
     };
   }
-  if (target.kind === 'zigzag' || target.kind === 'roughen' || target.kind === 'roundCorners' || target.kind === 'puckerBloat') {
+  if (
+    target.kind === 'zigzag' ||
+    target.kind === 'roughen' ||
+    target.kind === 'roundCorners' ||
+    target.kind === 'puckerBloat' ||
+    target.kind === 'tweak' ||
+    target.kind === 'scribble'
+  ) {
     return effects?.distort?.kind === target.kind
       ? { distort: effects.distort }
       : DEFAULT_EFFECT_PATCH[target.kind];
+  }
+  if (target.kind === 'liveTransform') {
+    return effects?.liveTransform
+      ? { liveTransform: effects.liveTransform }
+      : DEFAULT_EFFECT_PATCH.liveTransform;
+  }
+  if (target.kind === 'liveOffset') {
+    return effects?.liveOffset
+      ? { liveOffset: effects.liveOffset }
+      : DEFAULT_EFFECT_PATCH.liveOffset;
   }
   if (target.kind === '3d-rotate' || target.kind === '3d-extrude') {
     const def = DEFAULT_EFFECT_PATCH[target.kind].effect3d as Effect3D;
@@ -159,6 +238,31 @@ export function resolveEffectTargetPatch(
     return effects?.innerShadow
       ? { innerShadow: effects.innerShadow }
       : DEFAULT_EFFECT_PATCH.innerShadow;
+  }
+  if (target.kind === 'innerGlow') {
+    return effects?.innerGlow
+      ? { innerGlow: effects.innerGlow }
+      : DEFAULT_EFFECT_PATCH.innerGlow;
+  }
+  if (target.kind === 'feather') {
+    return effects?.feather
+      ? { feather: effects.feather }
+      : DEFAULT_EFFECT_PATCH.feather;
+  }
+  if (target.kind === 'grain') {
+    return effects?.grain
+      ? { grain: effects.grain }
+      : DEFAULT_EFFECT_PATCH.grain;
+  }
+  if (target.kind === 'posterize') {
+    return effects?.posterize
+      ? { posterize: effects.posterize }
+      : DEFAULT_EFFECT_PATCH.posterize;
+  }
+  if (target.kind === 'duotone') {
+    return effects?.duotone
+      ? { duotone: effects.duotone }
+      : DEFAULT_EFFECT_PATCH.duotone;
   }
   if (target.kind === 'colorAdjust') {
     return effects?.colorAdjust
@@ -360,6 +464,86 @@ export function DistortEffectFields({
         }
         onChangeEnd={callbacks.onEndDrag}
       />
+    );
+  }
+  if (distort.kind === 'tweak') {
+    return (
+      <>
+        <LiveSliderRow
+          label="Сдвиг X"
+          value={distort.amountX}
+          min={-60}
+          max={60}
+          unit=" px"
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(amountX) => callbacks.onLiveChange({ distort: { ...distort, amountX } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+        <LiveSliderRow
+          label="Сдвиг Y"
+          value={distort.amountY}
+          min={-60}
+          max={60}
+          unit=" px"
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(amountY) => callbacks.onLiveChange({ distort: { ...distort, amountY } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+        <LiveSliderRow
+          label="Вариант (seed)"
+          value={distort.seed}
+          min={1}
+          max={50}
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(seed) => callbacks.onLiveChange({ distort: { ...distort, seed } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+      </>
+    );
+  }
+  if (distort.kind === 'scribble') {
+    return (
+      <>
+        <LiveSliderRow
+          label="Угол"
+          value={distort.angle}
+          min={-180}
+          max={180}
+          unit="°"
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(angle) => callbacks.onLiveChange({ distort: { ...distort, angle } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+        <LiveSliderRow
+          label="Шаг штрихов"
+          value={distort.spacing}
+          min={3}
+          max={40}
+          unit=" px"
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(spacing) => callbacks.onLiveChange({ distort: { ...distort, spacing } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+        <LiveSliderRow
+          label="Неровность"
+          value={distort.variation}
+          min={0}
+          max={100}
+          unit="%"
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(variation) => callbacks.onLiveChange({ distort: { ...distort, variation } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+        <LiveSliderRow
+          label="Вариант (seed)"
+          value={distort.seed}
+          min={1}
+          max={50}
+          onChangeStart={callbacks.onBeginDrag}
+          onChange={(seed) => callbacks.onLiveChange({ distort: { ...distort, seed } })}
+          onChangeEnd={callbacks.onEndDrag}
+        />
+      </>
     );
   }
   return (
@@ -708,6 +892,309 @@ export function ColorAdjustEffectFields({
         onChangeStart={callbacks.onBeginDrag}
         onChange={(hue) =>
           callbacks.onLiveChange({ colorAdjust: { ...colorAdjust, hue } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+    </>
+  );
+}
+
+export function LiveTransformEffectFields({
+  liveTransform,
+  callbacks,
+}: {
+  liveTransform: LiveTransformEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <>
+      <LiveSliderRow
+        label="Копии"
+        value={liveTransform.copies}
+        min={1}
+        max={24}
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(copies) =>
+          callbacks.onLiveChange({ liveTransform: { ...liveTransform, copies } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Сдвиг X"
+        value={liveTransform.moveX}
+        min={-200}
+        max={200}
+        unit=" px"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(moveX) =>
+          callbacks.onLiveChange({ liveTransform: { ...liveTransform, moveX } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Сдвиг Y"
+        value={liveTransform.moveY}
+        min={-200}
+        max={200}
+        unit=" px"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(moveY) =>
+          callbacks.onLiveChange({ liveTransform: { ...liveTransform, moveY } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Масштаб"
+        value={liveTransform.scaleX}
+        min={25}
+        max={150}
+        unit="%"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(scale) =>
+          callbacks.onLiveChange({
+            liveTransform: { ...liveTransform, scaleX: scale, scaleY: scale },
+          })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Поворот"
+        value={liveTransform.rotate}
+        min={-180}
+        max={180}
+        unit="°"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(rotate) =>
+          callbacks.onLiveChange({ liveTransform: { ...liveTransform, rotate } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+    </>
+  );
+}
+
+export function LiveOffsetEffectFields({
+  liveOffset,
+  callbacks,
+}: {
+  liveOffset: LiveOffsetEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <>
+      <LiveSliderRow
+        label="Сдвиг"
+        value={liveOffset.distance}
+        min={-80}
+        max={80}
+        unit=" px"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(distance) =>
+          callbacks.onLiveChange({ liveOffset: { ...liveOffset, distance } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <Select
+        value={liveOffset.join}
+        options={[
+          { value: 'round', label: 'Скруглённые углы' },
+          { value: 'miter', label: 'Острые углы' },
+          { value: 'bevel', label: 'Скошенные углы' },
+        ]}
+        onChange={(v) =>
+          callbacks.onCommit({
+            liveOffset: { ...liveOffset, join: v as LiveOffsetEffect['join'] },
+          })
+        }
+        ariaLabel="Тип стыка"
+      />
+      <Checkbox
+        checked={liveOffset.keepOriginal}
+        onChange={(keepOriginal) =>
+          callbacks.onCommit({ liveOffset: { ...liveOffset, keepOriginal } })
+        }
+        label="Сохранить исходник"
+      />
+    </>
+  );
+}
+
+export function InnerGlowEffectFields({
+  innerGlow,
+  callbacks,
+}: {
+  innerGlow: InnerGlowEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] text-paper-muted">Цвет</span>
+        <HexColorRow
+          value={innerGlow.color}
+          onChange={(color) => callbacks.onCommit({ innerGlow: { ...innerGlow, color } })}
+        />
+      </div>
+      <LiveSliderRow
+        label="Непрозрачность"
+        value={Math.round(innerGlow.opacity * 100)}
+        min={0}
+        max={100}
+        unit="%"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(v) =>
+          callbacks.onLiveChange({ innerGlow: { ...innerGlow, opacity: v / 100 } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Радиус"
+        value={innerGlow.blur}
+        min={0}
+        max={50}
+        unit=" px"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(blur) =>
+          callbacks.onLiveChange({ innerGlow: { ...innerGlow, blur } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <Select
+        value={innerGlow.source}
+        options={[
+          { value: 'edge', label: 'От краёв' },
+          { value: 'center', label: 'От центра' },
+        ]}
+        onChange={(v) =>
+          callbacks.onCommit({
+            innerGlow: { ...innerGlow, source: v as InnerGlowEffect['source'] },
+          })
+        }
+        ariaLabel="Источник свечения"
+      />
+    </>
+  );
+}
+
+export function FeatherEffectFields({
+  feather,
+  callbacks,
+}: {
+  feather: FeatherEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <LiveSliderRow
+      label="Радиус"
+      value={feather.radius}
+      min={0}
+      max={80}
+      unit=" px"
+      onChangeStart={callbacks.onBeginDrag}
+      onChange={(radius) => callbacks.onLiveChange({ feather: { radius } })}
+      onChangeEnd={callbacks.onEndDrag}
+    />
+  );
+}
+
+export function GrainEffectFields({
+  grain,
+  callbacks,
+}: {
+  grain: GrainEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <>
+      <LiveSliderRow
+        label="Интенсивность"
+        value={grain.intensity}
+        min={0}
+        max={100}
+        unit="%"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(intensity) =>
+          callbacks.onLiveChange({ grain: { ...grain, intensity } })
+        }
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <LiveSliderRow
+        label="Размер зерна"
+        value={grain.size}
+        min={1}
+        max={6}
+        unit=" px"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(size) => callbacks.onLiveChange({ grain: { ...grain, size } })}
+        onChangeEnd={callbacks.onEndDrag}
+      />
+      <Checkbox
+        checked={grain.monochrome}
+        onChange={(monochrome) =>
+          callbacks.onCommit({ grain: { ...grain, monochrome } })
+        }
+        label="Монохромное зерно"
+      />
+    </>
+  );
+}
+
+export function PosterizeEffectFields({
+  posterize,
+  callbacks,
+}: {
+  posterize: PosterizeEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <LiveSliderRow
+      label="Уровней тона"
+      value={posterize.levels}
+      min={2}
+      max={16}
+      onChangeStart={callbacks.onBeginDrag}
+      onChange={(levels) => callbacks.onLiveChange({ posterize: { levels } })}
+      onChangeEnd={callbacks.onEndDrag}
+    />
+  );
+}
+
+export function DuotoneEffectFields({
+  duotone,
+  callbacks,
+}: {
+  duotone: DuotoneEffect;
+  callbacks: EffectFieldCallbacks;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] text-paper-muted">Тени</span>
+        <HexColorRow
+          value={duotone.shadowColor}
+          onChange={(shadowColor) =>
+            callbacks.onCommit({ duotone: { ...duotone, shadowColor } })
+          }
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] text-paper-muted">Света</span>
+        <HexColorRow
+          value={duotone.highlightColor}
+          onChange={(highlightColor) =>
+            callbacks.onCommit({ duotone: { ...duotone, highlightColor } })
+          }
+        />
+      </div>
+      <LiveSliderRow
+        label="Сила"
+        value={Math.round(duotone.intensity * 100)}
+        min={0}
+        max={100}
+        unit="%"
+        onChangeStart={callbacks.onBeginDrag}
+        onChange={(v) =>
+          callbacks.onLiveChange({ duotone: { ...duotone, intensity: v / 100 } })
         }
         onChangeEnd={callbacks.onEndDrag}
       />

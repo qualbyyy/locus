@@ -38,9 +38,9 @@ describe('AI tool registry', () => {
     resetDocument();
   });
 
-  it('exposes exactly 45 unique tool definitions', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(45);
-    expect(new Set(TOOL_DEFINITIONS.map((tool) => tool.name)).size).toBe(45);
+  it('exposes exactly 49 unique tool definitions', () => {
+    expect(TOOL_DEFINITIONS).toHaveLength(49);
+    expect(new Set(TOOL_DEFINITIONS.map((tool) => tool.name)).size).toBe(49);
     for (const tool of TOOL_DEFINITIONS) {
       expect(tool.parameters.type).toBe('object');
     }

@@ -22,6 +22,7 @@ import {
   getCriterionGuidance,
 } from '../../education/taskEvaluator';
 import { useTaskStore } from '../../education/taskStore';
+import { Slider } from '../controls';
 import type { TaskCriterionActionTarget } from '../../education/taskTypes';
 import { pickOpenFile, saveFileBytes } from '../../platform/io';
 
@@ -361,16 +362,16 @@ export function TaskPanel({
                         {Math.round(tracingReference.opacity * 100)}%
                       </span>
                     </div>
-                    <input
-                      type="range"
+                    <Slider
                       min={10}
                       max={90}
                       step={5}
+                      size="sm"
+                      ariaLabel="Прозрачность референса"
                       value={Math.round(tracingReference.opacity * 100)}
-                      onChange={(e) =>
-                        updateTracingReference({ opacity: Number(e.target.value) / 100 })
+                      onChange={(val) =>
+                        updateTracingReference({ opacity: val / 100 })
                       }
-                      className="h-1.5 w-full cursor-pointer accent-[var(--text-primary)]"
                     />
                   </label>
                   <div className="ui-seg-track grid grid-cols-2 items-stretch gap-1 rounded-lg p-0.5">

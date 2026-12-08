@@ -9,16 +9,22 @@ import { useReviewStore } from '../education/reviewStore';
 import type { LocusTask } from '../education/taskTypes';
 import { parseSvgToLayers } from '../export/importSvg';
 import { openLocusFromBytes, buildLocusArchive } from '../export/projectFile';
+import {
+  extractSvgRoundTripMetadata,
+  restoreRoundTripBundle,
+} from '../export/roundTrip';
 import { extractSelectionScene } from '../export/selectionScene';
-import { sceneToSvg } from '../export/toSvg';
+import { sceneToSvg, sceneToSvgZip, type SvgExportOptions } from '../export/toSvg';
 import type { AiExportOptions } from '../export/toAi';
+import type { FigExportOptions } from '../export/toFig';
 import {
   rasterizeSceneToBytes,
   type RasterExportOptions,
 } from '../export/rasterize';
 
 export type { RasterExportOptions } from '../export/rasterize';
-export type ExportKind = 'ai' | 'svg' | 'psd' | 'png' | 'jpg';
+export type ExportKind = 'ai' | 'svg' | 'fig' | 'psd' | 'png' | 'jpg';
+export type VectorSaveFormat = 'locus' | 'fig' | 'ai' | 'svg';
 
 /** Имя файла из имени документа: пробелы → `_`, запрещённые символы убираются. */
 export function documentFileBaseName(name: string): string {
@@ -63,6 +69,12 @@ export async function openWorkspaceBytes(
   }
   if (/\.svg$/i.test(fileName)) {
     const svgText = new TextDecoder('utf-8').decode(bytes);
+    const roundTrip = extractSvgRoundTripMetadata(svgText);
+    if (roundTrip) {
+      const restored = await restoreRoundTripBundle(roundTrip);
+      const loaded = commitImportedScene(restored);
+      return { kind: 'scene', scene: loaded };
+    }
     const parsed = await parseSvgToLayers(svgText, {
       fileName,
       fitToArtboard: false,
@@ -89,10 +101,14 @@ export async function openWorkspaceBytes(
     }
     const { importAiBytes } = await import('../export/importAi');
     const result = await importAiBytes(bytes, fileName);
-    const loaded = commitImportedScene({
-      ...result.scene,
-      telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
-    });
+    const loaded = commitImportedScene(
+      result.isRoundTrip
+        ? result.scene
+        : {
+            ...result.scene,
+            telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
+          }
+    );
     return { kind: 'scene', scene: loaded, warnings: result.warnings };
   }
   if (/\.fig$/i.test(fileName)) {
@@ -101,10 +117,14 @@ export async function openWorkspaceBytes(
     }
     const { importFigBytes } = await import('../export/importFig');
     const result = await importFigBytes(bytes, fileName);
-    const loaded = commitImportedScene({
-      ...result.scene,
-      telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
-    });
+    const loaded = commitImportedScene(
+      result.isRoundTrip
+        ? result.scene
+        : {
+            ...result.scene,
+            telemetry: { activeSeconds: 0, commandCount: 0, importedExternalVector: true },
+          }
+    );
     return { kind: 'scene', scene: loaded, warnings: result.warnings };
   }
   const scene = await openLocusFromBytes(bytes);
@@ -187,6 +207,13 @@ export async function exportDocumentDialog(
       const ab = getActiveArtboard(scene, resolvedId);
       defaultBaseName = `${defaultBaseName}_${documentFileBaseName(ab.name)}`;
     }
+  } else if (kind === 'fig') {
+    if (IS_WEB_DEMO) {
+      throw new Error('Экспорт в .fig недоступен в веб-демо');
+    }
+    const { sceneToFigBytes } = await import('../export/toFig');
+    const resolvedId = artboardId ?? (artboards.length > 1 ? 'all' : undefined);
+    bytes = await sceneToFigBytes(scene, resolvedId ? { artboardId: resolvedId } : {});
   } else {
     const useSpecificAb = artboards.length > 1 || (artboardId && artboardId !== 'all');
     const resolvedAb = useSpecificAb
@@ -219,13 +246,94 @@ export async function exportDocumentDialog(
   const filters =
     kind === 'svg'
       ? [{ name: 'SVG', extensions: ['svg'] }]
-      : kind === 'ai'
-        ? [{ name: 'Adobe Illustrator', extensions: ['ai'] }]
-        : [{ name: 'Photoshop PSD', extensions: ['psd'] }];
+      : kind === 'fig'
+        ? [{ name: 'Figma Design', extensions: ['fig'] }]
+        : kind === 'ai'
+          ? [{ name: 'Adobe Illustrator', extensions: ['ai'] }]
+          : [{ name: 'Photoshop PSD', extensions: ['psd'] }];
   return saveFileBytes(bytes, {
     defaultName: `${defaultBaseName}.${kind}`,
     filters,
   });
+}
+
+export async function saveVectorAsDialog(
+  format: VectorSaveFormat,
+  options?: {
+    fig?: FigExportOptions;
+    ai?: AiExportOptions;
+    svg?: SvgExportOptions & { allArtboardsZip?: boolean };
+  }
+): Promise<string | null> {
+  if (format === 'locus') {
+    return saveProjectDialog();
+  }
+
+  const { scene, activeArtboardId } = useEditorStore.getState();
+  const artboards = getSceneArtboards(scene);
+  const baseName = documentFileBaseName(scene.name);
+
+  if (format === 'fig') {
+    if (IS_WEB_DEMO) {
+      throw new Error('Сохранение в .fig недоступно в веб-демо');
+    }
+    const { sceneToFigBytes } = await import('../export/toFig');
+    const opts = options?.fig ?? {};
+    const bytes = await sceneToFigBytes(scene, opts);
+    const target = await saveFileBytes(bytes, {
+      defaultName: `${baseName}.fig`,
+      filters: [{ name: 'Figma Design', extensions: ['fig'] }],
+    });
+    if (target !== null && opts.embedLocusProject !== false) {
+      useEditorStore.getState().setDirty(false);
+      void clearSceneDraft();
+    }
+    return target;
+  }
+
+  if (format === 'ai') {
+    if (IS_WEB_DEMO) {
+      throw new Error('Сохранение в .ai недоступно в веб-демо');
+    }
+    const { sceneToAiBytes } = await import('../export/toAi');
+    const opts = options?.ai ?? {};
+    const bytes = await sceneToAiBytes(scene, opts);
+    const target = await saveFileBytes(bytes, {
+      defaultName: `${baseName}.ai`,
+      filters: [{ name: 'Adobe Illustrator', extensions: ['ai'] }],
+    });
+    if (target !== null && opts.embedLocusProject !== false) {
+      useEditorStore.getState().setDirty(false);
+      void clearSceneDraft();
+    }
+    return target;
+  }
+
+  const svgOpts = options?.svg ?? {};
+  if (svgOpts.allArtboardsZip && artboards.length > 1) {
+    const bytes = await sceneToSvgZip(scene, svgOpts);
+    return saveFileBytes(bytes, {
+      defaultName: `${baseName}_svg.zip`,
+      filters: [{ name: 'SVG Archive (ZIP)', extensions: ['zip'] }],
+    });
+  }
+
+  const resolvedAbId =
+    svgOpts.artboardId ?? (artboards.length > 1 ? activeArtboardId : undefined);
+  const svg = await sceneToSvg(scene, {
+    ...svgOpts,
+    ...(resolvedAbId ? { artboardId: resolvedAbId } : {}),
+  });
+  const bytes = new TextEncoder().encode(svg);
+  const target = await saveFileBytes(bytes, {
+    defaultName: `${baseName}.svg`,
+    filters: [{ name: 'SVG Vector', extensions: ['svg'] }],
+  });
+  if (target !== null && svgOpts.embedLocusProject !== false) {
+    useEditorStore.getState().setDirty(false);
+    void clearSceneDraft();
+  }
+  return target;
 }
 
 export async function exportPrintPdfDialog(
@@ -337,5 +445,16 @@ export async function quickExportPngDialog(): Promise<string | null> {
     backgroundColor: activeAb.background || '#ffffff',
     scope: 'artboard',
     artboardId: artboards.length > 1 ? activeAb.id : undefined,
+  });
+}
+
+export async function exportBatchZipDialog(
+  bytes: Uint8Array,
+  sceneName: string
+): Promise<string | null> {
+  const baseName = documentFileBaseName(sceneName);
+  return saveFileBytes(bytes, {
+    defaultName: `${baseName}_export.zip`,
+    filters: [{ name: 'ZIP архив', extensions: ['zip'] }],
   });
 }

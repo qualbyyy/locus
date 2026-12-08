@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolvePerformanceConfig } from '../../core/performance';
+import { useSettingsStore } from '../../core/settings';
 import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene, SelectedNodeRef, ToolType } from '../../core/types';
 import { useReviewStore } from '../../education/reviewStore';
@@ -52,6 +54,7 @@ interface UseCanvasPointerRouterParams {
   rulerViewToProject: (vx: number, vy: number) => Point2D | null;
   zoomAtViewPoint: (clientX: number, clientY: number, deltaY: number) => void;
   panByViewDelta: (dx: number, dy: number) => void;
+  flushPendingViewport?: () => void;
   onBeforeDestroyRef: React.MutableRefObject<((rig: PaperRig) => void) | null>;
 }
 
@@ -78,6 +81,7 @@ export function useCanvasPointerRouter({
   rulerViewToProject,
   zoomAtViewPoint,
   panByViewDelta,
+  flushPendingViewport,
   onBeforeDestroyRef,
 }: UseCanvasPointerRouterParams) {
   const controllersRef = useRef<Partial<Record<ToolType, CanvasToolController>> | null>(
@@ -87,6 +91,10 @@ export function useCanvasPointerRouter({
   const isToolPointerDownRef = useRef(false);
   const cursorRafRef = useRef<number | null>(null);
   const pendingCursorPosRef = useRef<Point2D | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const pendingDragEventRef = useRef<ToolPointerEvent | null>(null);
+  const moveRafRef = useRef<number | null>(null);
+  const pendingMoveEventRef = useRef<ToolPointerEvent | null>(null);
 
   const [isDraggingPan, setIsDraggingPan] = useState(false);
   const [cursorProjectPos, setCursorProjectPos] = useState<Point2D | null>(null);
@@ -120,7 +128,37 @@ export function useCanvasPointerRouter({
     [redrawOverlayFromRefs, startTextEditing]
   );
 
+  const flushPendingDrag = useCallback(
+    (rig: PaperRig) => {
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      const queued = pendingDragEventRef.current;
+      pendingDragEventRef.current = null;
+      if (!queued) return;
+      const controller = controllersRef.current?.[activeToolRef.current];
+      if (!controller) return;
+      controller.onMouseDrag(queued, buildToolContext(rig));
+    },
+    [activeToolRef, buildToolContext]
+  );
+
+  const clearPendingMove = useCallback(() => {
+    if (moveRafRef.current !== null) {
+      cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+    }
+    pendingMoveEventRef.current = null;
+  }, []);
+
   onBeforeDestroyRef.current = (rig) => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    pendingDragEventRef.current = null;
+    clearPendingMove();
     isToolPointerDownRef.current = false;
     commitTextEditing();
     controllersRef.current?.[activeToolRef.current]?.cancel?.(buildToolContext(rig));
@@ -196,6 +234,7 @@ export function useCanvasPointerRouter({
       }
 
       if (event.button !== 0) return;
+      clearPendingMove();
       if (editingTextRef.current !== null) {
         commitTextEditing();
         return;
@@ -248,15 +287,41 @@ export function useCanvasPointerRouter({
 
       const worldPt = toWorldPoint(event);
       if (isToolPointerDownRef.current) {
-        controller.onMouseDrag(
-          toPointerEvent(event, worldPt, toolStartPoint),
-          buildToolContext(rig)
-        );
+        const ptrEv = toPointerEvent(event, worldPt, toolStartPoint);
+        const tool = activeToolRef.current;
+        if (tool === 'pencil' || tool === 'knife') {
+          controller.onMouseDrag(ptrEv, buildToolContext(rig));
+        } else {
+          pendingDragEventRef.current = ptrEv;
+          if (dragRafRef.current === null) {
+            dragRafRef.current = requestAnimationFrame(() => {
+              dragRafRef.current = null;
+              const nextEv = pendingDragEventRef.current;
+              pendingDragEventRef.current = null;
+              if (!nextEv || !isToolPointerDownRef.current || !rigRef.current) return;
+              controllersRef.current?.[activeToolRef.current]?.onMouseDrag(
+                nextEv,
+                buildToolContext(rigRef.current)
+              );
+            });
+          }
+        }
       } else if (!isSpacePanningRef.current) {
-        controller.onMouseMove(
-          toPointerEvent(event, worldPt, worldPt),
-          buildToolContext(rig)
-        );
+        pendingMoveEventRef.current = toPointerEvent(event, worldPt, worldPt);
+        if (moveRafRef.current === null) {
+          moveRafRef.current = requestAnimationFrame(() => {
+            moveRafRef.current = null;
+            const nextEv = pendingMoveEventRef.current;
+            pendingMoveEventRef.current = null;
+            if (!nextEv || isToolPointerDownRef.current || isSpacePanningRef.current || !rigRef.current) {
+              return;
+            }
+            controllersRef.current?.[activeToolRef.current]?.onMouseMove(
+              nextEv,
+              buildToolContext(rigRef.current)
+            );
+          });
+        }
       }
     };
 
@@ -264,9 +329,11 @@ export function useCanvasPointerRouter({
       if (panning) {
         panning = false;
         setIsDraggingPan(false);
+        flushPendingViewport?.();
       }
 
       if (!isToolPointerDownRef.current) return;
+      flushPendingDrag(rig);
       isToolPointerDownRef.current = false;
       const controller = controllersRef.current?.[activeToolRef.current];
       if (!controller) return;
@@ -290,11 +357,14 @@ export function useCanvasPointerRouter({
     };
 
     const handleWindowBlur = () => {
+      clearPendingMove();
       if (panning) {
         panning = false;
         setIsDraggingPan(false);
+        flushPendingViewport?.();
       }
       if (isToolPointerDownRef.current && rigRef.current) {
+        flushPendingDrag(rigRef.current);
         isToolPointerDownRef.current = false;
         controllersRef.current?.[activeToolRef.current]?.cancel?.(
           buildToolContext(rigRef.current)
@@ -331,6 +401,12 @@ export function useCanvasPointerRouter({
         cancelAnimationFrame(cursorRafRef.current);
         cursorRafRef.current = null;
       }
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      pendingDragEventRef.current = null;
+      clearPendingMove();
       isToolPointerDownRef.current = false;
       canvas.removeEventListener('wheel', handleWheel);
       canvas.removeEventListener('contextmenu', handleContextMenu);
@@ -344,8 +420,11 @@ export function useCanvasPointerRouter({
     activeToolRef,
     buildToolContext,
     canvasRef,
+    clearPendingMove,
     commitTextEditing,
     editingTextRef,
+    flushPendingDrag,
+    flushPendingViewport,
     isSpacePanningRef,
     onOpenContextMenuRef,
     panByViewDelta,
@@ -358,6 +437,12 @@ export function useCanvasPointerRouter({
     if (!rig) return;
     const prevTool = prevToolRef.current;
     if (prevTool !== activeTool && controllersRef.current) {
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      pendingDragEventRef.current = null;
+      clearPendingMove();
       isToolPointerDownRef.current = false;
       commitTextEditing();
       const prevController = controllersRef.current[prevTool];
@@ -372,10 +457,14 @@ export function useCanvasPointerRouter({
       overlayExtrasRef.current.shapeBuilder = null;
       overlayExtrasRef.current.freehandDraft = null;
       if (!finished) {
+        const effectMaxDim = resolvePerformanceConfig(
+          useSettingsStore.getState().settings.performanceMode
+        ).effectMaxDim;
         rig.itemMap = syncSceneToPaper(rig.scope, rig.sceneLayer, sceneRef.current, {
           editingTextLayerId: editingTextRef.current?.layerId ?? null,
           outlineMode: outlineModeRef.current,
           editingGroupId: editingGroupIdRef.current,
+          effectMaxDim,
         });
       }
     }
@@ -385,6 +474,7 @@ export function useCanvasPointerRouter({
   }, [
     activeTool,
     buildToolContext,
+    clearPendingMove,
     commitTextEditing,
     editingGroupIdRef,
     editingTextRef,

@@ -12,6 +12,7 @@ import { resetLaunchFileCacheForTest, useFileHandlers } from './app/useFileHandl
 import { useGlobalShortcuts } from './app/useGlobalShortcuts';
 import { useMenuModel } from './app/useMenuModel';
 import { copySelectedLayers, hasCopiedLayers, pasteLayers } from './core/clipboard';
+import type { VectorSaveFormat } from './core/documentFile';
 import {
   buildContextMenuModel,
   runTextContextAction,
@@ -68,6 +69,10 @@ import {
 } from './core/commands';
 import { getActiveArtboard, getSceneArtboards } from './core/artboards';
 import { findLayerById, flattenLayers, getParentGroupId } from './core/layerTree';
+import {
+  PERFORMANCE_TIER_LABELS,
+  resolvePerformanceConfig,
+} from './core/performance';
 import { tidyUpLayers } from './core/smartSelection';
 import { formatDimensions } from './core/units';
 import {
@@ -84,6 +89,7 @@ import {
 import { useCanRedo, useCanUndo, useEditorStore } from './core/store';
 import type { Artboard, DocumentUnit, PrintSettings, Scene } from './core/types';
 import type { BooleanOp } from './engine/booleans';
+import { getRasterEffectCacheStats } from './engine/effects/rasterEffectCache';
 import type { ImageTraceOptions } from './engine/imageTrace';
 import { isCanvasZoomWheel } from './engine/zoom';
 import { PaperCanvas, type PaperCanvasHandle } from './engine/PaperCanvas';
@@ -98,6 +104,9 @@ import { LayersPanel } from './ui/LayersPanel';
 import { PreflightModal } from './ui/PreflightModal';
 import { PrintExportModal } from './ui/PrintExportModal';
 import { RasterExportModal } from './ui/RasterExportModal';
+import { VectorExportModal } from './ui/VectorExportModal';
+import { SnapshotsModal } from './ui/SnapshotsModal';
+import { BatchExportModal } from './ui/BatchExportModal';
 import { SettingsModal, type SettingsTabId } from './ui/SettingsModal';
 import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
@@ -141,6 +150,8 @@ export function App() {
   const pencilSmoothness = useEditorStore((s) => s.pencilSmoothness);
   const zoomPercent = useEditorStore((s) => s.zoomPercent);
   const isDirty = useEditorStore((s) => s.isDirty);
+  const trimView = useEditorStore((s) => s.trimView);
+  const setTrimView = useEditorStore((s) => s.setTrimView);
   const activeArtboardId = useEditorStore((s) => s.activeArtboardId);
   const editingGroupId = useEditorStore((s) => s.editingGroupId);
   const isAcademyOpen = useTutorialStore((state) => state.isAcademyOpen);
@@ -203,6 +214,9 @@ export function App() {
   const [isCommandBarOpen, setIsCommandBarOpen] = useState(false);
   const [preflightTrigger, setPreflightTrigger] = useState(0);
   const [rasterExportOpen, setRasterExportOpen] = useState(false);
+  const [vectorExportFormat, setVectorExportFormat] = useState<VectorSaveFormat | null>(null);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [batchExportOpen, setBatchExportOpen] = useState(false);
   const [printExportOpen, setPrintExportOpen] = useState(false);
   const [preflightOpen, setPreflightOpen] = useState(false);
   const [taskBuilderOpen, setTaskBuilderOpen] = useState(false);
@@ -880,6 +894,10 @@ export function App() {
     return flattenLayers(scene.layers).filter((l) => idSet.has(l.id));
   }, [scene.layers, selectedIds]);
 
+  const openSaveAsModal = useCallback((format: VectorSaveFormat = 'locus') => {
+    setVectorExportFormat(format);
+  }, []);
+
   const { isSpacePanning } = useGlobalShortcuts({
     canvasRef,
     isStartModalOpen,
@@ -887,6 +905,7 @@ export function App() {
     isAcademyOpen,
     isCommandBarOpen,
     rasterExportOpen,
+    vectorExportOpen: vectorExportFormat !== null,
     printExportOpen,
     preflightOpen,
     aiDisabled,
@@ -902,6 +921,7 @@ export function App() {
     toggleSettingsModal,
     openCommandBar,
     openRasterExport,
+    openVectorExport: () => openSaveAsModal('locus'),
     requestNewProject,
     requestOpenProject,
     handleSaveProject,
@@ -931,6 +951,7 @@ export function App() {
     snapEnabled,
     snapToGuides: settings.snapToGuides,
     outlineMode,
+    trimView,
     showToolbar,
     showLayers,
     showInspector,
@@ -941,6 +962,9 @@ export function App() {
     requestNewProject,
     requestOpenProject,
     handleSaveProject,
+    openSaveAsModal,
+    openSnapshotsModal: () => setSnapshotsOpen(true),
+    openBatchExportModal: () => setBatchExportOpen(true),
     handlePlaceImage,
     handleImportSvg,
     handleQuickExportPng,
@@ -978,6 +1002,7 @@ export function App() {
     handleToggleSnapToGuides,
     handleClearGuides,
     setOutlineMode,
+    onToggleTrimView: () => setTrimView(!trimView),
     setShowToolbar,
     setShowLayers,
     openCommandBar,
@@ -1245,6 +1270,86 @@ export function App() {
     [scene.layers]
   );
 
+  const memoArtboards = useMemo(() => getSceneArtboards(scene), [scene]);
+  const handleSelectArtboardFromPanel = useCallback((id: string) => {
+    setActiveArtboardId(id);
+    canvasRef.current?.focusArtboard(id);
+  }, [setActiveArtboardId]);
+  const handleAddArtboardFromPanel = useCallback(
+    (preset?: { name: string; width: number; height: number }) => {
+      const created = preset
+        ? addArtboard({
+            name: preset.name,
+            width: preset.width,
+            height: preset.height,
+          })
+        : addArtboard();
+      requestAnimationFrame(() => {
+        canvasRef.current?.focusArtboard(created.id);
+      });
+      showNotice(`Добавлен экран «${created.name}»`);
+    },
+    [showNotice]
+  );
+  const handleDuplicateArtboardFromPanel = useCallback(
+    (id: string) => {
+      const created = duplicateArtboard(id, true);
+      if (created) {
+        requestAnimationFrame(() => {
+          canvasRef.current?.focusArtboard(created.id);
+        });
+        showNotice(`Дублирован экран «${created.name}»`);
+      }
+    },
+    [showNotice]
+  );
+  const handleDeleteArtboardFromPanel = useCallback(
+    (id: string) => {
+      if (deleteArtboard(id)) {
+        showNotice('Экран удалён');
+      }
+    },
+    [showNotice]
+  );
+  const handleToggleLayerVisible = useCallback((id: string) => {
+    const target = findLayerById(useEditorStore.getState().scene.layers, id);
+    if (target) updateLayers([id], { visible: !target.visible });
+  }, []);
+  const handleToggleLayerLocked = useCallback((id: string) => {
+    const target = findLayerById(useEditorStore.getState().scene.layers, id);
+    if (target) updateLayers([id], { locked: !target.locked });
+  }, []);
+  const handleRenameLayer = useCallback((id: string, name: string) => {
+    updateLayers([id], { name });
+  }, []);
+  const handleMoveLayer = useCallback(
+    (id: string, dir: 'up' | 'down', toExtreme?: boolean) => {
+      reorderLayer(
+        id,
+        toExtreme
+          ? dir === 'up'
+            ? 'front'
+            : 'back'
+          : dir === 'up'
+            ? 'forward'
+            : 'backward'
+      );
+    },
+    []
+  );
+  const handleDeleteLayerById = useCallback((id: string) => {
+    deleteLayers([id]);
+  }, []);
+  const handleReleaseMaskById = useCallback((maskId: string) => {
+    releaseClipMask(maskId);
+  }, []);
+  const handleGroupSelectedLayers = useCallback(() => {
+    handleGroupLayers(useEditorStore.getState().selectedIds);
+  }, [handleGroupLayers]);
+  const handleCreateClipMaskSelected = useCallback(() => {
+    handleCreateClipMask(useEditorStore.getState().selectedIds);
+  }, [handleCreateClipMask]);
+
   const leftCardContent = (
     <>
       <div className="ui-seg-track mx-2 mt-2 flex shrink-0 items-stretch gap-1 rounded-lg p-0.5">
@@ -1400,68 +1505,24 @@ export function App() {
       ) : (
         <LayersPanel
           layers={scene.layers}
-          artboards={getSceneArtboards(scene)}
+          artboards={memoArtboards}
           activeArtboardId={activeArtboardId}
           selectedIds={selectedIds}
           editingGroupId={editingGroupId}
-          onSelectArtboard={(id) => {
-            setActiveArtboardId(id);
-            canvasRef.current?.focusArtboard(id);
-          }}
-          onAddArtboard={(preset) => {
-            const created = preset
-              ? addArtboard({
-                  name: preset.name,
-                  width: preset.width,
-                  height: preset.height,
-                })
-              : addArtboard();
-            requestAnimationFrame(() => {
-              canvasRef.current?.focusArtboard(created.id);
-            });
-            showNotice(`Добавлен экран «${created.name}»`);
-          }}
-          onDuplicateArtboard={(id) => {
-            const created = duplicateArtboard(id, true);
-            if (created) {
-              requestAnimationFrame(() => {
-                canvasRef.current?.focusArtboard(created.id);
-              });
-              showNotice(`Дублирован экран «${created.name}»`);
-            }
-          }}
-          onDeleteArtboard={(id) => {
-            if (deleteArtboard(id)) {
-              showNotice('Экран удалён');
-            }
-          }}
+          onSelectArtboard={handleSelectArtboardFromPanel}
+          onAddArtboard={handleAddArtboardFromPanel}
+          onDuplicateArtboard={handleDuplicateArtboardFromPanel}
+          onDeleteArtboard={handleDeleteArtboardFromPanel}
           onSelectLayer={handleSelectLayer}
           onEnterGroup={handleEnterGroup}
-          onToggleVisible={(id) => {
-            const target = findLayerById(scene.layers, id);
-            if (target) updateLayers([id], { visible: !target.visible });
-          }}
-          onToggleLocked={(id) => {
-            const target = findLayerById(scene.layers, id);
-            if (target) updateLayers([id], { locked: !target.locked });
-          }}
-          onRenameLayer={(id, name) => updateLayers([id], { name })}
-          onMoveLayer={(id, dir, toExtreme) =>
-            reorderLayer(
-              id,
-              toExtreme
-                ? dir === 'up'
-                  ? 'front'
-                  : 'back'
-                : dir === 'up'
-                  ? 'forward'
-                  : 'backward'
-            )
-          }
-          onDeleteLayer={(id) => deleteLayers([id])}
-          onReleaseMask={(maskId) => releaseClipMask(maskId)}
-          onGroupSelected={() => handleGroupLayers(selectedIds)}
-          onCreateClipMask={() => handleCreateClipMask(selectedIds)}
+          onToggleVisible={handleToggleLayerVisible}
+          onToggleLocked={handleToggleLayerLocked}
+          onRenameLayer={handleRenameLayer}
+          onMoveLayer={handleMoveLayer}
+          onDeleteLayer={handleDeleteLayerById}
+          onReleaseMask={handleReleaseMaskById}
+          onGroupSelected={handleGroupSelectedLayers}
+          onCreateClipMask={handleCreateClipMaskSelected}
         />
       )}
     </>
@@ -2197,8 +2258,34 @@ export function App() {
               <span>{statusLayers.length} сл.</span>
               <span className="opacity-45">·</span>
               <span>{statusAnchors} узл.</span>
+              <span className="opacity-45">·</span>
+              <span>
+                {PERFORMANCE_TIER_LABELS[resolvePerformanceConfig(settings.performanceMode).tier]}
+              </span>
+              {(() => {
+                const stats = getRasterEffectCacheStats();
+                if (stats.bytes <= 0) return null;
+                return (
+                  <>
+                    <span className="opacity-45">·</span>
+                    <span>кэш {(stats.bytes / (1024 * 1024)).toFixed(1)} МБ</span>
+                  </>
+                );
+              })()}
             </>
           )}
+          <button
+            type="button"
+            onClick={() => setTrimView(!trimView)}
+            title="Режим обрезки (Trim View · Shift+W)"
+            className={`ml-1 rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+              trimView
+                ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)] font-medium'
+                : 'text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+            }`}
+          >
+            Trim
+          </button>
         </div>
         <CanvasHintBar
           activeTool={activeTool}
@@ -2441,6 +2528,31 @@ export function App() {
         onApply={(ids, patch) => {
           updateLayerEffects(ids, patch);
         }}
+      />
+
+      <VectorExportModal
+        isOpen={vectorExportFormat !== null}
+        initialFormat={vectorExportFormat}
+        scene={scene}
+        activeArtboardId={activeArtboardId}
+        onClose={() => setVectorExportFormat(null)}
+        onSaved={(target, formatLabel) => {
+          showNotice(`Сохранено (${formatLabel}): ${target}`);
+        }}
+        onError={showNotice}
+        onLockedFeature={setLockedFeatureName}
+      />
+
+      <SnapshotsModal
+        open={snapshotsOpen}
+        onClose={() => setSnapshotsOpen(false)}
+        onNotice={showNotice}
+      />
+
+      <BatchExportModal
+        open={batchExportOpen}
+        onClose={() => setBatchExportOpen(false)}
+        onNotice={showNotice}
       />
 
       <DemoLockedModal

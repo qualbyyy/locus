@@ -7,11 +7,18 @@ import type {
   ColorAdjustEffect,
   DistortEffect,
   DropShadowEffect,
+  DuotoneEffect,
   Effect3D,
+  FeatherEffect,
+  GrainEffect,
+  InnerGlowEffect,
   Layer,
   LayerEffects,
+  LiveOffsetEffect,
+  LiveTransformEffect,
   MotionBlurEffect,
   OuterGlowEffect,
+  PosterizeEffect,
   Scene,
 } from '../../core/types';
 import { hasActiveColorAdjust, hasVectorEffects } from '../../engine/effects';
@@ -20,14 +27,21 @@ import {
   ColorAdjustEffectFields,
   DEFAULT_EFFECT_PATCH,
   DistortEffectFields,
+  DuotoneEffectFields,
   Effect3DFields,
   type EffectFieldCallbacks,
   type EffectSectionId,
   type EffectTarget,
   effectKindToSection,
+  FeatherEffectFields,
+  GrainEffectFields,
+  InnerGlowEffectFields,
   isVectorEffectKind,
+  LiveOffsetEffectFields,
+  LiveTransformEffectFields,
   MotionBlurEffectFields,
   OuterGlowEffectFields,
+  PosterizeEffectFields,
   resolveEffectTargetPatch,
   ShadowEffectFields,
   WarpEffectFields,
@@ -59,6 +73,8 @@ const ADD_MENU_CATEGORIES: Array<{
       { kind: 'dropShadow', label: 'Падающая тень' },
       { kind: 'innerShadow', label: 'Внутренняя тень' },
       { kind: 'outerGlow', label: 'Внешнее свечение' },
+      { kind: 'innerGlow', label: 'Внутреннее свечение' },
+      { kind: 'feather', label: 'Растушёвка (Feather)' },
     ],
   },
   {
@@ -69,6 +85,10 @@ const ADD_MENU_CATEGORIES: Array<{
       { kind: 'roughen', label: 'Загрубление (Roughen)', vectorOnly: true },
       { kind: 'roundCorners', label: 'Скругление углов', vectorOnly: true },
       { kind: 'puckerBloat', label: 'Втягивание и раздувание', vectorOnly: true },
+      { kind: 'tweak', label: 'Живой сдвиг (Tweak)', vectorOnly: true },
+      { kind: 'scribble', label: 'Штриховка (Scribble)', vectorOnly: true },
+      { kind: 'liveTransform', label: 'Повтор-трансформация', vectorOnly: true },
+      { kind: 'liveOffset', label: 'Живой сдвиг контура', vectorOnly: true },
     ],
   },
   {
@@ -79,8 +99,13 @@ const ADD_MENU_CATEGORIES: Array<{
     ],
   },
   {
-    title: 'Цвет и фото',
-    items: [{ kind: 'colorAdjust', label: 'Цветокоррекция' }],
+    title: 'Цвет и стилизация',
+    items: [
+      { kind: 'colorAdjust', label: 'Цветокоррекция' },
+      { kind: 'grain', label: 'Зерно (Grain)' },
+      { kind: 'posterize', label: 'Постеризация' },
+      { kind: 'duotone', label: 'Дуотон (Duotone)' },
+    ],
   },
 ];
 
@@ -304,16 +329,25 @@ export function InspectorEffects({
       item.kind === 'zigzag' ||
       item.kind === 'roughen' ||
       item.kind === 'roundCorners' ||
-      item.kind === 'puckerBloat'
+      item.kind === 'puckerBloat' ||
+      item.kind === 'tweak' ||
+      item.kind === 'scribble'
     ) {
       return effects?.distort?.kind !== item.kind;
     }
+    if (item.kind === 'liveTransform') return !effects?.liveTransform;
+    if (item.kind === 'liveOffset') return !effects?.liveOffset;
     if (item.kind === '3d-rotate') return effects?.effect3d?.kind !== 'rotate';
     if (item.kind === '3d-extrude') return effects?.effect3d?.kind !== 'extrude';
     if (item.kind === 'blur') return !(effects?.blur !== undefined && effects.blur > 0);
     if (item.kind === 'motionBlur') return !effects?.motionBlur;
     if (item.kind === 'dropShadow') return !effects?.dropShadow;
     if (item.kind === 'innerShadow') return !effects?.innerShadow;
+    if (item.kind === 'innerGlow') return !effects?.innerGlow;
+    if (item.kind === 'feather') return !effects?.feather;
+    if (item.kind === 'grain') return !effects?.grain;
+    if (item.kind === 'posterize') return !effects?.posterize;
+    if (item.kind === 'duotone') return !effects?.duotone;
     if (item.kind === 'colorAdjust') return !effects?.colorAdjust;
     return !effects?.outerGlow;
   };
@@ -328,23 +362,37 @@ export function InspectorEffects({
     effects &&
       (effects.warp ||
         effects.distort ||
+        effects.liveTransform ||
+        effects.liveOffset ||
         effects.effect3d ||
         (effects.blur !== undefined && effects.blur > 0) ||
         effects.motionBlur ||
         effects.dropShadow ||
         effects.innerShadow ||
         effects.outerGlow ||
+        effects.innerGlow ||
+        effects.feather ||
+        effects.grain ||
+        effects.posterize ||
+        effects.duotone ||
         effects.colorAdjust)
   );
 
   const warp = effects?.warp;
   const distort: DistortEffect | undefined = effects?.distort;
+  const liveTransform: LiveTransformEffect | undefined = effects?.liveTransform;
+  const liveOffset: LiveOffsetEffect | undefined = effects?.liveOffset;
   const effect3d: Effect3D | undefined = effects?.effect3d;
   const blurVal = effects?.blur !== undefined && effects.blur > 0 ? effects.blur : null;
   const motionBlur: MotionBlurEffect | undefined = effects?.motionBlur;
   const dropShadow: DropShadowEffect | undefined = effects?.dropShadow;
   const innerShadow: DropShadowEffect | undefined = effects?.innerShadow;
   const outerGlow: OuterGlowEffect | undefined = effects?.outerGlow;
+  const innerGlow: InnerGlowEffect | undefined = effects?.innerGlow;
+  const feather: FeatherEffect | undefined = effects?.feather;
+  const grain: GrainEffect | undefined = effects?.grain;
+  const posterize: PosterizeEffect | undefined = effects?.posterize;
+  const duotone: DuotoneEffect | undefined = effects?.duotone;
   const colorAdjust: ColorAdjustEffect | undefined = effects?.colorAdjust;
 
   return (
@@ -430,20 +478,58 @@ export function InspectorEffects({
                     ? 'Загрубление'
                     : distort.kind === 'puckerBloat'
                       ? 'Втягивание и раздувание'
-                      : 'Скругление углов'
+                      : distort.kind === 'tweak'
+                        ? 'Живой сдвиг (Tweak)'
+                        : distort.kind === 'scribble'
+                          ? 'Штриховка (Scribble)'
+                          : 'Скругление углов'
               }
               badge={
                 distort.kind === 'roundCorners'
                   ? `${distort.radius} px`
                   : distort.kind === 'puckerBloat'
                     ? `${distort.amount}%`
-                    : `${distort.size} px`
+                    : distort.kind === 'tweak'
+                      ? `${distort.amountX}×${distort.amountY}`
+                      : distort.kind === 'scribble'
+                        ? `${distort.spacing} px`
+                        : `${distort.size} px`
               }
               expanded={Boolean(expanded.distort)}
               onToggle={() => toggleSection('distort')}
               onRemove={() => onUpdateEffects(layerIds, { distort: undefined })}
             >
               <DistortEffectFields distort={distort} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {liveTransform && (
+            <EffectCard
+              title="Повтор-трансформация"
+              badge={`×${liveTransform.copies}`}
+              expanded={Boolean(expanded.liveTransform)}
+              onToggle={() => toggleSection('liveTransform')}
+              onRemove={() => onUpdateEffects(layerIds, { liveTransform: undefined })}
+            >
+              <LiveTransformEffectFields
+                liveTransform={liveTransform}
+                callbacks={fieldCallbacks}
+              />
+            </EffectCard>
+          )}
+
+          {liveOffset && (
+            <EffectCard
+              title="Живой сдвиг контура"
+              badge={`${liveOffset.distance} px`}
+              expanded={Boolean(expanded.liveOffset)}
+              onToggle={() => toggleSection('liveOffset')}
+              onRemove={() => onUpdateEffects(layerIds, { liveOffset: undefined })}
+            >
+              <LiveOffsetEffectFields
+                liveOffset={liveOffset}
+                callbacks={fieldCallbacks}
+              />
             </EffectCard>
           )}
 
@@ -528,6 +614,66 @@ export function InspectorEffects({
               onRemove={() => onUpdateEffects(layerIds, { outerGlow: undefined })}
             >
               <OuterGlowEffectFields outerGlow={outerGlow} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {innerGlow && (
+            <EffectCard
+              title="Внутреннее свечение"
+              badge={`${innerGlow.blur} px`}
+              expanded={Boolean(expanded.innerGlow)}
+              onToggle={() => toggleSection('innerGlow')}
+              onRemove={() => onUpdateEffects(layerIds, { innerGlow: undefined })}
+            >
+              <InnerGlowEffectFields innerGlow={innerGlow} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {feather && (
+            <EffectCard
+              title="Растушёвка (Feather)"
+              badge={`${feather.radius} px`}
+              expanded={Boolean(expanded.feather)}
+              onToggle={() => toggleSection('feather')}
+              onRemove={() => onUpdateEffects(layerIds, { feather: undefined })}
+            >
+              <FeatherEffectFields feather={feather} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {grain && (
+            <EffectCard
+              title="Зерно (Grain)"
+              badge={`${grain.intensity}%`}
+              expanded={Boolean(expanded.grain)}
+              onToggle={() => toggleSection('grain')}
+              onRemove={() => onUpdateEffects(layerIds, { grain: undefined })}
+            >
+              <GrainEffectFields grain={grain} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {posterize && (
+            <EffectCard
+              title="Постеризация"
+              badge={`${posterize.levels} ур.`}
+              expanded={Boolean(expanded.posterize)}
+              onToggle={() => toggleSection('posterize')}
+              onRemove={() => onUpdateEffects(layerIds, { posterize: undefined })}
+            >
+              <PosterizeEffectFields posterize={posterize} callbacks={fieldCallbacks} />
+            </EffectCard>
+          )}
+
+          {duotone && (
+            <EffectCard
+              title="Дуотон (Duotone)"
+              badge={`${Math.round(duotone.intensity * 100)}%`}
+              expanded={Boolean(expanded.duotone)}
+              onToggle={() => toggleSection('duotone')}
+              onRemove={() => onUpdateEffects(layerIds, { duotone: undefined })}
+            >
+              <DuotoneEffectFields duotone={duotone} callbacks={fieldCallbacks} />
             </EffectCard>
           )}
 

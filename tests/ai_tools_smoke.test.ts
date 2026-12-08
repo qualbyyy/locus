@@ -328,15 +328,25 @@ describe('AI tools smoke scenario', () => {
       y: 40,
     });
     addLayer(imgLayer);
-    // trace_image проверяем через executeTool (ожидаем корректный отказ без пиксельных данных в headless-среде)
+    // trace_image и extract_image_palette проверяем через executeTool (ожидаем корректный отказ без пиксельных данных в headless-среде)
     const traceRes = executeTool('trace_image', { layerId: imgLayer.id });
     expect(traceRes.ok).toBe(false);
     executed.add('trace_image');
+
+    const palRes = executeTool('extract_image_palette', { layerId: imgLayer.id });
+    expect(palRes.ok).toBe(false);
+    executed.add('extract_image_palette');
 
     const ab = run('manage_artboards', { action: 'add', name: 'Слайд 2', width: 1080, height: 1080 });
     run('manage_artboards', { action: 'delete', artboardId: String(ab.id) });
     run('manage_guides', { action: 'grid', columns: 3, rows: 2 });
     run('manage_swatches', { action: 'add', colors: ['#fdf8ec', '#1e293b'] });
+    run('manage_snapshots', { action: 'create', name: 'Smoke' });
+    run('set_view_mode', { trimView: false });
+    run('tidy_up_layers', {
+      layerIds: sceneLayers().slice(0, 3).map((l) => l.id),
+      gap: 12,
+    });
 
     run('set_artboard', { background: '#fdf8ec', width: 1200, height: 1200 });
     run('recolor_palette', {

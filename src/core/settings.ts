@@ -8,6 +8,12 @@ import { getAsset } from './assets';
 import { flattenLayers } from './layerTree';
 import { useCanvasBackdropStore } from './canvasBackdrop';
 import { clamp } from './math';
+import {
+  normalizePerformanceMode,
+  resolvePerformanceConfig,
+  type PerformanceMode,
+} from './performance';
+import { setRasterEffectCacheLimits } from '../engine/effects/rasterEffectCache';
 import { setUndoLimit } from './store';
 import {
   applyThemeToDom,
@@ -74,6 +80,7 @@ export interface AppSettings {
   autosaveEnabled: boolean;
   autosaveIntervalSec: number;
   wheelZoomSpeed: number;
+  performanceMode: PerformanceMode;
   showPerfStats: boolean;
   hideAi: boolean;
   aiLockHash: string | null;
@@ -124,6 +131,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autosaveEnabled: true,
   autosaveIntervalSec: 45,
   wheelZoomSpeed: 1,
+  performanceMode: 'auto',
   showPerfStats: false,
   hideAi: false,
   aiLockHash: null,
@@ -282,6 +290,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
         2
       )
     ),
+    performanceMode: normalizePerformanceMode(src.performanceMode),
     showPerfStats: readBool(src.showPerfStats, DEFAULT_SETTINGS.showPerfStats),
     hideAi: aiLockHash ? true : readBool(src.hideAi, DEFAULT_SETTINGS.hideAi),
     aiLockHash,
@@ -323,11 +332,13 @@ function applyRuntimeSideEffects(settings: AppSettings): void {
     customCanvasBg: settings.customCanvasBg,
     uiScale: settings.uiScale,
   });
+  const perf = resolvePerformanceConfig(settings.performanceMode);
   if (typeof document !== 'undefined') {
-    document.documentElement.dataset.motion = settings.animationsEnabled
-      ? 'on'
-      : 'off';
+    document.documentElement.dataset.perf = perf.tier;
+    document.documentElement.dataset.motion =
+      !settings.animationsEnabled || perf.disableBackdropAndMotion ? 'off' : 'on';
   }
+  setRasterEffectCacheLimits(perf.effectCacheMaxBytes, perf.effectCacheMaxEntries);
   setUndoLimit(settings.undoLimit);
 }
 

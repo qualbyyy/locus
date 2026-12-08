@@ -3,8 +3,8 @@ export type ThemeId = 'obsidian' | 'studio';
 const THEME_CACHE_KEY = 'locus:theme-cache';
 
 export type UiScale = number;
-export const UI_SCALE_MIN = 85;
-export const UI_SCALE_MAX = 125;
+export const UI_SCALE_MIN = 80;
+export const UI_SCALE_MAX = 120;
 export const UI_SCALE_DEFAULT = 100;
 export const UI_SCALE_STEP = 5;
 

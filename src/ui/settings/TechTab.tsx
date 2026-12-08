@@ -5,6 +5,12 @@ import {
   hashAiLockPassword,
   verifyAiLockPassword,
 } from '../../core/aiLock';
+import {
+  PERFORMANCE_MODE_LABELS,
+  PERFORMANCE_MODE_ORDER,
+  PERFORMANCE_TIER_LABELS,
+  resolvePerformanceConfig,
+} from '../../core/performance';
 import { useRuntimePolicyStore } from '../../core/runtimePolicy';
 import {
   type AppSettings,
@@ -15,6 +21,7 @@ import {
 import { APP_INFO } from '../../core/appInfo';
 import type { Scene } from '../../core/types';
 import { isTauri } from '../../platform/io';
+import { Slider } from '../controls';
 import { NumberField } from '../InspectorControls';
 import { SettingNumberRow, ToggleRow } from './SettingsPrimitives';
 
@@ -33,6 +40,8 @@ export function TechTab({
 }: TechTabProps) {
   const lastAutosaveAt = useSettingsStore((s) => s.lastAutosaveAt);
   const runtimePolicy = useRuntimePolicyStore((s) => s.policy);
+  const perf = resolvePerformanceConfig(settings.performanceMode);
+  const perfIndex = Math.max(0, PERFORMANCE_MODE_ORDER.indexOf(settings.performanceMode));
   const forcedNoAi = runtimePolicy.classroomMode || !runtimePolicy.aiEnabled;
   const isAiLocked = Boolean(settings.aiLockHash);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -60,6 +69,71 @@ export function TechTab({
 
   return (
     <div className="flex flex-col gap-4">
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+            Производительность
+          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-paper-ink">
+              {settings.performanceMode === 'auto'
+                ? `Авто (${PERFORMANCE_TIER_LABELS[perf.tier]})`
+                : PERFORMANCE_MODE_LABELS[settings.performanceMode]}
+            </span>
+            {settings.performanceMode !== 'auto' && (
+              <button
+                type="button"
+                title="Сбросить на Авто"
+                aria-label="Сбросить профиль производительности на Авто"
+                onClick={() => updateSettings({ performanceMode: 'auto' })}
+                className="flex h-5 w-5 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+              >
+                <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5">
+          <Slider
+            size="md"
+            min={0}
+            max={PERFORMANCE_MODE_ORDER.length - 1}
+            step={1}
+            ticks={[0, 1, 2, 3]}
+            value={perfIndex}
+            ariaLabel="Режим производительности"
+            onChange={(idx) => {
+              const mode = PERFORMANCE_MODE_ORDER[Math.round(idx)] ?? 'auto';
+              updateSettings({ performanceMode: mode });
+            }}
+          />
+          <div className="flex justify-between text-[10px]">
+            {PERFORMANCE_MODE_ORDER.map((mode) => {
+              const active = settings.performanceMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => updateSettings({ performanceMode: mode })}
+                  className={`transition-colors ${
+                    active
+                      ? 'font-medium text-paper-ink'
+                      : 'text-paper-muted hover:text-paper-ink'
+                  }`}
+                >
+                  {PERFORMANCE_MODE_LABELS[mode]}
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-[10px] text-paper-muted">
+            DPR {perf.maxDpr >= 3 ? 'нативный' : perf.maxDpr.toFixed(1)} · кэш эффектов{' '}
+            {perf.effectMaxDim}px / {Math.round(perf.effectCacheMaxBytes / 1048576)} МБ ·
+            экспорт 100%
+          </div>
+        </div>
+      </div>
+
       <div>
         <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
           Быстрые действия
@@ -109,8 +183,13 @@ export function TechTab({
         <div className="flex flex-col gap-2">
           <ToggleRow
             label="Анимации интерфейса"
-            hint="Отключите на слабом ПК — переходы и появления станут мгновенными"
-            checked={settings.animationsEnabled}
+            hint={
+              perf.disableBackdropAndMotion
+                ? 'Отключено профилем «Картошка»'
+                : 'Отключите на слабом ПК — переходы и появления станут мгновенными'
+            }
+            checked={perf.disableBackdropAndMotion ? false : settings.animationsEnabled}
+            disabled={perf.disableBackdropAndMotion}
             onChange={(animationsEnabled) =>
               updateSettings({ animationsEnabled })
             }

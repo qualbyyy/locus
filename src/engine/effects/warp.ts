@@ -425,6 +425,161 @@ function applyPuckerBloat(subpaths: SubPath[], amount: number): SubPath[] {
   });
 }
 
+function applyTweak(
+  subpaths: SubPath[],
+  amountX: number,
+  amountY: number,
+  seed: number
+): SubPath[] {
+  if (Math.abs(amountX) < 1e-4 && Math.abs(amountY) < 1e-4) return subpaths;
+  const rand = seededRandom(seed);
+  return subpaths.map((sp) => ({
+    closed: sp.closed,
+    anchors: sp.anchors.map((a) => {
+      const dx = (rand() * 2 - 1) * amountX;
+      const dy = (rand() * 2 - 1) * amountY;
+      const hdx = (rand() * 2 - 1) * amountX * 0.5;
+      const hdy = (rand() * 2 - 1) * amountY * 0.5;
+      return {
+        x: a.x + dx,
+        y: a.y + dy,
+        handleIn: { x: a.handleIn.x + hdx, y: a.handleIn.y + hdy },
+        handleOut: { x: a.handleOut.x - hdx, y: a.handleOut.y - hdy },
+        smooth: a.smooth,
+      };
+    }),
+  }));
+}
+
+function sampleSubPathPolygon(sp: SubPath): Point2D[] {
+  const anchors = sp.anchors;
+  const n = anchors.length;
+  if (n < 2) return anchors.map((a) => ({ x: a.x, y: a.y }));
+  const pts: Point2D[] = [];
+  const segCount = sp.closed ? n : n - 1;
+  for (let i = 0; i < segCount; i += 1) {
+    const a = anchors[i];
+    const b = anchors[(i + 1) % n];
+    const hasHandles =
+      Math.hypot(a.handleOut.x, a.handleOut.y) > 0.25 ||
+      Math.hypot(b.handleIn.x, b.handleIn.y) > 0.25;
+    const steps = hasHandles ? 8 : 1;
+    const p0x = a.x;
+    const p0y = a.y;
+    const p1x = a.x + a.handleOut.x;
+    const p1y = a.y + a.handleOut.y;
+    const p2x = b.x + b.handleIn.x;
+    const p2y = b.y + b.handleIn.y;
+    const p3x = b.x;
+    const p3y = b.y;
+    for (let s = 0; s < steps; s += 1) {
+      const t = s / steps;
+      const mt = 1 - t;
+      pts.push({
+        x: mt * mt * mt * p0x + 3 * mt * mt * t * p1x + 3 * mt * t * t * p2x + t * t * t * p3x,
+        y: mt * mt * mt * p0y + 3 * mt * mt * t * p1y + 3 * mt * t * t * p2y + t * t * t * p3y,
+      });
+    }
+  }
+  if (!sp.closed) {
+    const last = anchors[n - 1];
+    pts.push({ x: last.x, y: last.y });
+  }
+  return pts;
+}
+
+function makeLineAnchor(x: number, y: number): AnchorPoint {
+  return { x, y, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false };
+}
+
+function applyScribble(
+  subpaths: SubPath[],
+  angleDeg: number,
+  spacing: number,
+  variation: number,
+  seed: number
+): SubPath[] {
+  if (subpaths.length === 0) return subpaths;
+  const bbox = computeSubPathsBBox(subpaths);
+  if (bbox.width < 1 || bbox.height < 1) return subpaths;
+
+  const cx = bbox.x + bbox.width / 2;
+  const cy = bbox.y + bbox.height / 2;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const toLocal = (pt: Point2D): Point2D => {
+    const dx = pt.x - cx;
+    const dy = pt.y - cy;
+    return { x: dx * cos + dy * sin, y: -dx * sin + dy * cos };
+  };
+  const toWorld = (pt: Point2D): Point2D => ({
+    x: cx + pt.x * cos - pt.y * sin,
+    y: cy + pt.x * sin + pt.y * cos,
+  });
+
+  const polygons = subpaths.map((sp) => sampleSubPathPolygon(sp).map(toLocal)).filter((p) => p.length >= 2);
+  if (polygons.length === 0) return subpaths;
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const poly of polygons) {
+    for (const pt of poly) {
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+  }
+
+  const step = clamp(spacing, 2.5, 48);
+  const halfStroke = clamp(step * 0.16, 0.65, 2.8);
+  const varNorm = clamp(variation, 0, 100) / 100;
+  const rand = seededRandom(seed);
+  const result: SubPath[] = [];
+
+  for (let y = minY + step * 0.5; y <= maxY - step * 0.25 && result.length < 180; y += step) {
+    const xs: number[] = [];
+    for (const poly of polygons) {
+      const m = poly.length;
+      for (let i = 0; i < m; i += 1) {
+        const p1 = poly[i];
+        const p2 = poly[(i + 1) % m];
+        if ((p1.y <= y && p2.y > y) || (p2.y <= y && p1.y > y)) {
+          const t = (y - p1.y) / (p2.y - p1.y);
+          xs.push(p1.x + t * (p2.x - p1.x));
+        }
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const jitter0 = (rand() * 2 - 1) * step * 0.45 * varNorm;
+      const jitter1 = (rand() * 2 - 1) * step * 0.45 * varNorm;
+      const jitterY0 = (rand() * 2 - 1) * step * 0.25 * varNorm;
+      const jitterY1 = (rand() * 2 - 1) * step * 0.25 * varNorm;
+      const x0 = xs[k] + jitter0;
+      const x1 = xs[k + 1] + jitter1;
+      if (x1 - x0 < 1.5) continue;
+      const y0 = y + jitterY0;
+      const y1 = y + jitterY1;
+      const midX = (x0 + x1) * 0.5;
+      const midY = (y0 + y1) * 0.5 + (rand() * 2 - 1) * step * 0.22 * varNorm;
+      const pts = [
+        toWorld({ x: x0, y: y0 - halfStroke }),
+        toWorld({ x: midX, y: midY - halfStroke }),
+        toWorld({ x: x1, y: y1 - halfStroke }),
+        toWorld({ x: x1, y: y1 + halfStroke }),
+        toWorld({ x: midX, y: midY + halfStroke }),
+        toWorld({ x: x0, y: y0 + halfStroke }),
+      ];
+      result.push({
+        closed: true,
+        anchors: pts.map((p) => makeLineAnchor(p.x, p.y)),
+      });
+    }
+  }
+
+  return result.length > 0 ? result : subpaths;
+}
+
 export function applyDistortToSubPaths(
   subpaths: SubPath[],
   distort: DistortEffect
@@ -437,6 +592,18 @@ export function applyDistortToSubPaths(
   }
   if (distort.kind === 'puckerBloat') {
     return applyPuckerBloat(subpaths, distort.amount);
+  }
+  if (distort.kind === 'tweak') {
+    return applyTweak(subpaths, distort.amountX, distort.amountY, distort.seed);
+  }
+  if (distort.kind === 'scribble') {
+    return applyScribble(
+      subpaths,
+      distort.angle,
+      distort.spacing,
+      distort.variation,
+      distort.seed
+    );
   }
   return applyRoundCorners(subpaths, distort.radius);
 }

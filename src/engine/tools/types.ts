@@ -20,6 +20,7 @@ export interface ToolPointerEvent {
 
 export interface OverlayExtras {
   draftOverrides?: Map<string, Partial<Layer>>;
+  dragLodActive?: boolean;
   marquee?: MarqueeOverlay | null;
   penDraft?: PenDraftOverlay | null;
   shapeDraft?: ShapeDraftOverlay | null;

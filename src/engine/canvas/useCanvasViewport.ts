@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getActiveArtboard } from '../../core/artboards';
 import { findLayerById, getParentWorldMatrix } from '../../core/layerTree';
 import { useSettingsStore } from '../../core/settings';
@@ -38,12 +38,104 @@ export function useCanvasViewport({
   updateArtboardBorderWidth,
 }: UseCanvasViewportParams) {
   const [viewTick, setViewTick] = useState(0);
+  const pendingWheelRef = useRef<{
+    clientX: number;
+    clientY: number;
+    deltaY: number;
+  } | null>(null);
+  const pendingPanRef = useRef<{ dx: number; dy: number } | null>(null);
+  const viewportRafRef = useRef<number | null>(null);
+
+  const flushPendingViewport = useCallback(() => {
+    if (viewportRafRef.current !== null) {
+      cancelAnimationFrame(viewportRafRef.current);
+      viewportRafRef.current = null;
+    }
+    const pendingWheel = pendingWheelRef.current;
+    const pendingPan = pendingPanRef.current;
+    pendingWheelRef.current = null;
+    pendingPanRef.current = null;
+    if (!pendingWheel && !pendingPan) return;
+
+    const rig = rigRef.current;
+    const canvas = canvasRef.current;
+    if (!rig) return;
+    const { scope } = rig;
+    let changed = false;
+    let zoomChanged = false;
+
+    if (pendingPan && (pendingPan.dx !== 0 || pendingPan.dy !== 0)) {
+      scope.view.center = scope.view.center.subtract(
+        new scope.Point(
+          pendingPan.dx / scope.view.zoom,
+          pendingPan.dy / scope.view.zoom
+        )
+      );
+      changed = true;
+    }
+
+    if (pendingWheel && canvas && pendingWheel.deltaY !== 0) {
+      const rect = canvas.getBoundingClientRect();
+      const viewPoint = new scope.Point(
+        pendingWheel.clientX - rect.left,
+        pendingWheel.clientY - rect.top
+      );
+      const before = scope.view.viewToProject(viewPoint);
+      const wheelSpeed = useSettingsStore.getState().settings.wheelZoomSpeed;
+      const nextZoom = clamp(
+        scope.view.zoom * getWheelZoomFactor(pendingWheel.deltaY, wheelSpeed),
+        MIN_ZOOM,
+        MAX_ZOOM
+      );
+      scope.view.zoom = nextZoom;
+      const after = scope.view.viewToProject(viewPoint);
+      scope.view.center = scope.view.center.add(before.subtract(after));
+      updateArtboardBorderWidth(rig);
+      changed = true;
+      zoomChanged = true;
+    }
+
+    if (changed) {
+      redrawOverlayFromRefs(rig);
+      scope.view.update();
+      if (zoomChanged) {
+        onZoomChangeRef.current(Math.round(scope.view.zoom * 100));
+      }
+      setViewTick((t) => t + 1);
+    }
+  }, [
+    canvasRef,
+    onZoomChangeRef,
+    redrawOverlayFromRefs,
+    rigRef,
+    updateArtboardBorderWidth,
+  ]);
+
+  const scheduleViewportFlush = useCallback(() => {
+    if (viewportRafRef.current !== null) return;
+    viewportRafRef.current = requestAnimationFrame(() => {
+      viewportRafRef.current = null;
+      flushPendingViewport();
+    });
+  }, [flushPendingViewport]);
+
+  useEffect(() => {
+    return () => {
+      if (viewportRafRef.current !== null) {
+        cancelAnimationFrame(viewportRafRef.current);
+        viewportRafRef.current = null;
+      }
+      pendingWheelRef.current = null;
+      pendingPanRef.current = null;
+    };
+  }, []);
 
   const fitBoxInView = useCallback(
     (
       rig: PaperRig,
       box: { x: number; y: number; width: number; height: number }
     ) => {
+      flushPendingViewport();
       const { scope } = rig;
       const vw = scope.view.viewSize.width;
       const vh = scope.view.viewSize.height;
@@ -72,7 +164,7 @@ export function useCanvasViewport({
       onZoomChangeRef.current(Math.round(zoom * 100));
       setViewTick((t) => t + 1);
     },
-    [onZoomChangeRef, redrawOverlayFromRefs, updateArtboardBorderWidth]
+    [flushPendingViewport, onZoomChangeRef, redrawOverlayFromRefs, updateArtboardBorderWidth]
   );
 
   const focusArtboard = useCallback(
@@ -122,6 +214,7 @@ export function useCanvasViewport({
   }, [fitBoxInView, rigRef, sceneRef, selectedIdsRef]);
 
   const resetZoom100 = useCallback(() => {
+    flushPendingViewport();
     const rig = rigRef.current;
     if (!rig) return;
 
@@ -139,6 +232,7 @@ export function useCanvasViewport({
     setViewTick((t) => t + 1);
   }, [
     activeArtboardIdRef,
+    flushPendingViewport,
     onZoomChangeRef,
     redrawOverlayFromRefs,
     rigRef,
@@ -148,6 +242,7 @@ export function useCanvasViewport({
 
   const stepZoom = useCallback(
     (factor: number) => {
+      flushPendingViewport();
       const rig = rigRef.current;
       if (!rig) return;
       const { scope } = rig;
@@ -159,7 +254,7 @@ export function useCanvasViewport({
       onZoomChangeRef.current(Math.round(nextZoom * 100));
       setViewTick((t) => t + 1);
     },
-    [onZoomChangeRef, redrawOverlayFromRefs, rigRef, updateArtboardBorderWidth]
+    [flushPendingViewport, onZoomChangeRef, redrawOverlayFromRefs, rigRef, updateArtboardBorderWidth]
   );
 
   const zoomIn = useCallback(() => stepZoom(1.25), [stepZoom]);
@@ -167,45 +262,27 @@ export function useCanvasViewport({
 
   const zoomAtViewPoint = useCallback(
     (clientX: number, clientY: number, deltaY: number) => {
-      const rig = rigRef.current;
-      const canvas = canvasRef.current;
-      if (!rig || !canvas) return;
-      const { scope } = rig;
-      const rect = canvas.getBoundingClientRect();
-      const viewPoint = new scope.Point(clientX - rect.left, clientY - rect.top);
-      const before = scope.view.viewToProject(viewPoint);
-      const wheelSpeed = useSettingsStore.getState().settings.wheelZoomSpeed;
-      const nextZoom = clamp(
-        scope.view.zoom * getWheelZoomFactor(deltaY, wheelSpeed),
-        MIN_ZOOM,
-        MAX_ZOOM
-      );
-
-      scope.view.zoom = nextZoom;
-      const after = scope.view.viewToProject(viewPoint);
-      scope.view.center = scope.view.center.add(before.subtract(after));
-      updateArtboardBorderWidth(rig);
-      redrawOverlayFromRefs(rig);
-      scope.view.update();
-      onZoomChangeRef.current(Math.round(nextZoom * 100));
-      setViewTick((t) => t + 1);
+      const prev = pendingWheelRef.current;
+      pendingWheelRef.current = {
+        clientX,
+        clientY,
+        deltaY: (prev?.deltaY ?? 0) + deltaY,
+      };
+      scheduleViewportFlush();
     },
-    [canvasRef, onZoomChangeRef, redrawOverlayFromRefs, rigRef, updateArtboardBorderWidth]
+    [scheduleViewportFlush]
   );
 
   const panByViewDelta = useCallback(
     (dx: number, dy: number) => {
-      const rig = rigRef.current;
-      if (!rig) return;
-      const { scope } = rig;
-      scope.view.center = scope.view.center.subtract(
-        new scope.Point(dx / scope.view.zoom, dy / scope.view.zoom)
-      );
-      redrawOverlayFromRefs(rig);
-      scope.view.update();
-      setViewTick((t) => t + 1);
+      const prev = pendingPanRef.current;
+      pendingPanRef.current = {
+        dx: (prev?.dx ?? 0) + dx,
+        dy: (prev?.dy ?? 0) + dy,
+      };
+      scheduleViewportFlush();
     },
-    [redrawOverlayFromRefs, rigRef]
+    [scheduleViewportFlush]
   );
 
   useEffect(() => {
@@ -296,6 +373,7 @@ export function useCanvasViewport({
     zoomOut,
     zoomAtViewPoint,
     panByViewDelta,
+    flushPendingViewport,
     rulerViewToProject,
     rulerProjectToView,
   };

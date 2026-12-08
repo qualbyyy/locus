@@ -1,4 +1,9 @@
-import { extractArtboardScene, getActiveArtboard } from '../core/artboards';
+import JSZip from 'jszip';
+import {
+  extractArtboardScene,
+  getActiveArtboard,
+  getSceneArtboards,
+} from '../core/artboards';
 import { assetToDataUrl, bytesToDataUrl } from '../core/assets';
 import { extractSelectionScene } from './selectionScene';
 import { getProjectFontBytes, resolveEffectiveFontStyle } from '../core/fonts';
@@ -9,6 +14,8 @@ import {
   computeSubPathsBBox,
 } from '../core/math';
 import {
+  clonePaint,
+  cloneStroke,
   isGradientPaint,
   normalizeGradientStops,
   resolveGradientEndpoints,
@@ -34,6 +41,7 @@ import {
   resolveEffectivePathGeometry,
 } from '../engine/effects';
 import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
+import { convertTextLayerToOutlines } from '../engine/textOutlines';
 import {
   buildOffsetPathSubPath,
   computeTextOnPathLocalBBox,
@@ -49,8 +57,10 @@ import {
   escapeXml,
   formatNumber,
   layerMatrixAttr,
+  parseColorToRgba,
   type MappedPoint,
 } from './pathData';
+import { buildSvgRoundTripMetadata } from './roundTrip';
 import { applyMatrixToPoint, type Matrix2D } from '../core/math';
 
 export interface SvgExportOptions {
@@ -62,6 +72,16 @@ export interface SvgExportOptions {
   layerIds?: string[];
   /** Отступ вокруг границ выделения в px. */
   padding?: number;
+  /** Точность дробной части чисел (0..4, по умолчанию `3`). */
+  precision?: number;
+  /** Минифицировать итоговый XML (без переносов строк). */
+  minify?: boolean;
+  /** Адаптивный viewBox (без фиксированных `width`/`height`). */
+  responsive?: boolean;
+  /** Перевести видимый текст в векторные кривые. */
+  outlineText?: boolean;
+  /** Встроить данные проекта Locus в `<metadata>` для 100% round-trip. */
+  embedLocusProject?: boolean;
 }
 
 const toLocal = (pt: { x: number; y: number }): MappedPoint => ({
@@ -494,7 +514,14 @@ function buildFilterDefs(visibleLayers: Layer[]): string {
       let step = 0;
       const nextId = () => `fx${(step += 1)}`;
       const needsExplicitChain = Boolean(
-        hasActiveColorAdjust(eff.colorAdjust) || eff.innerShadow || eff.motionBlur
+        hasActiveColorAdjust(eff.colorAdjust) ||
+          eff.innerShadow ||
+          eff.innerGlow ||
+          (eff.feather && eff.feather.radius > 0.1) ||
+          (eff.grain && eff.grain.intensity > 0.5) ||
+          (eff.posterize && eff.posterize.levels >= 2 && eff.posterize.levels < 16) ||
+          (eff.duotone && eff.duotone.intensity > 0.01) ||
+          eff.motionBlur
       );
 
       if (hasActiveColorAdjust(eff.colorAdjust) && eff.colorAdjust) {
@@ -551,6 +578,103 @@ function buildFilterDefs(visibleLayers: Layer[]): string {
         );
         primitives.push(
           `<feComposite operator="over" in="${shadowId}" in2="${cur}" result="${doneId}"/>`
+        );
+        cur = doneId;
+      }
+
+      if (eff.innerGlow && eff.innerGlow.opacity > 0.005) {
+        const ig = eff.innerGlow;
+        const blurId = nextId();
+        const maskId = nextId();
+        const floodId = nextId();
+        const glowId = nextId();
+        const doneId = nextId();
+        primitives.push(
+          `<feGaussianBlur stdDeviation="${formatNumber(ig.blur / 2)}" in="SourceAlpha" result="${blurId}"/>`
+        );
+        primitives.push(
+          `<feComposite operator="${ig.source === 'center' ? 'in' : 'out'}" in="SourceAlpha" in2="${blurId}" result="${maskId}"/>`
+        );
+        primitives.push(
+          `<feFlood flood-color="${colorWithOpacity(ig.color, ig.opacity)}" result="${floodId}"/>`
+        );
+        primitives.push(
+          `<feComposite operator="in" in="${floodId}" in2="${maskId}" result="${glowId}"/>`
+        );
+        primitives.push(
+          `<feComposite operator="over" in="${glowId}" in2="${cur}" result="${doneId}"/>`
+        );
+        cur = doneId;
+      }
+
+      if (eff.duotone && eff.duotone.intensity > 0.01) {
+        const sRgba = parseColorToRgba(eff.duotone.shadowColor) ?? [20, 20, 40, 1];
+        const hRgba = parseColorToRgba(eff.duotone.highlightColor) ?? [245, 220, 170, 1];
+        const grayId = nextId();
+        const mapId = nextId();
+        primitives.push(
+          `<feColorMatrix type="saturate" values="0" in="${cur}" result="${grayId}"/>`
+        );
+        primitives.push(
+          `<feComponentTransfer in="${grayId}" result="${mapId}"><feFuncR type="table" tableValues="${formatNumber(sRgba[0] / 255)} ${formatNumber(hRgba[0] / 255)}"/><feFuncG type="table" tableValues="${formatNumber(sRgba[1] / 255)} ${formatNumber(hRgba[1] / 255)}"/><feFuncB type="table" tableValues="${formatNumber(sRgba[2] / 255)} ${formatNumber(hRgba[2] / 255)}"/></feComponentTransfer>`
+        );
+        if (eff.duotone.intensity < 0.999) {
+          const blendId = nextId();
+          const k2 = formatNumber(eff.duotone.intensity);
+          const k3 = formatNumber(1 - eff.duotone.intensity);
+          primitives.push(
+            `<feComposite operator="arithmetic" k1="0" k2="${k2}" k3="${k3}" k4="0" in="${mapId}" in2="${cur}" result="${blendId}"/>`
+          );
+          cur = blendId;
+        } else {
+          cur = mapId;
+        }
+      }
+
+      if (eff.posterize && eff.posterize.levels >= 2 && eff.posterize.levels < 16) {
+        const levels = Math.round(eff.posterize.levels);
+        const vals = Array.from({ length: levels }, (_, idx) =>
+          formatNumber(idx / (levels - 1))
+        ).join(' ');
+        const res = nextId();
+        primitives.push(
+          `<feComponentTransfer in="${cur}" result="${res}"><feFuncR type="discrete" tableValues="${vals}"/><feFuncG type="discrete" tableValues="${vals}"/><feFuncB type="discrete" tableValues="${vals}"/></feComponentTransfer>`
+        );
+        cur = res;
+      }
+
+      if (eff.grain && eff.grain.intensity > 0.5) {
+        const freq = formatNumber(0.85 / Math.max(1, eff.grain.size));
+        const alpha = formatNumber((eff.grain.intensity / 100) * 0.35);
+        const noiseId = nextId();
+        const clippedId = nextId();
+        const doneId = nextId();
+        primitives.push(
+          `<feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="2" seed="${Math.round(eff.grain.seed)}" result="${noiseId}"/>`
+        );
+        primitives.push(
+          `<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.3 0.59 0.11 0 0" in="${noiseId}" result="${noiseId}_alpha"/>`
+        );
+        primitives.push(
+          `<feComponentTransfer in="${noiseId}_alpha" result="${noiseId}_fade"><feFuncA type="linear" slope="${alpha}"/></feComponentTransfer>`
+        );
+        primitives.push(
+          `<feComposite operator="in" in="${noiseId}_fade" in2="SourceAlpha" result="${clippedId}"/>`
+        );
+        primitives.push(
+          `<feComposite operator="over" in="${clippedId}" in2="${cur}" result="${doneId}"/>`
+        );
+        cur = doneId;
+      }
+
+      if (eff.feather && eff.feather.radius > 0.1) {
+        const blurId = nextId();
+        const doneId = nextId();
+        primitives.push(
+          `<feGaussianBlur stdDeviation="${formatNumber(eff.feather.radius / 2)}" in="SourceAlpha" result="${blurId}"/>`
+        );
+        primitives.push(
+          `<feComposite operator="in" in="${cur}" in2="${blurId}" result="${doneId}"/>`
         );
         cur = doneId;
       }
@@ -820,30 +944,95 @@ async function buildSvgBodyForList(
   return body.join('');
 }
 
+async function outlineSvgLayerTree(
+  layers: Layer[],
+  rootLayers: Layer[]
+): Promise<Layer[]> {
+  const out: Layer[] = [];
+  for (const layer of layers) {
+    if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
+      out.push({
+        ...layer,
+        children: await outlineSvgLayerTree(layer.children, rootLayers),
+      });
+    } else if (layer.type === 'text' && layer.visible) {
+      const hostPath = resolveHostPathLayer(rootLayers, layer.pathId);
+      const outlined = await convertTextLayerToOutlines(layer, hostPath, rootLayers);
+      out.push({
+        id: layer.id,
+        name: layer.name,
+        type: 'path',
+        visible: layer.visible,
+        locked: layer.locked,
+        x: outlined ? outlined.x : 0,
+        y: outlined ? outlined.y : 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: layer.opacity,
+        ...(layer.blendMode ? { blendMode: layer.blendMode } : {}),
+        subpaths: outlined ? outlined.subpaths : [],
+        fillRule: outlined ? outlined.fillRule : 'evenodd',
+        fill: outlined ? clonePaint(layer.fill) : null,
+        stroke: outlined ? cloneStroke(layer.stroke ?? null) : null,
+        ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
+        ...(layer.effects ? { effects: layer.effects } : {}),
+      });
+    } else {
+      out.push(layer);
+    }
+  }
+  return out;
+}
+
 export async function sceneToSvg(
   scene: Scene,
   options: SvgExportOptions = {}
 ): Promise<string> {
+  const precision =
+    typeof options.precision === 'number' && Number.isFinite(options.precision)
+      ? clamp(Math.round(options.precision), 0, 4)
+      : 3;
+  const fmt = (n: number) => formatNumber(n, precision);
+
   let targetScene: Scene = scene;
   if (options.layerIds && options.layerIds.length > 0) {
     targetScene = extractSelectionScene(scene, options.layerIds, options.padding ?? 0) ?? scene;
   } else if (options.artboardId) {
     targetScene = extractArtboardScene(scene, getActiveArtboard(scene, options.artboardId));
   }
+  if (options.outlineText) {
+    targetScene = {
+      ...targetScene,
+      layers: await outlineSvgLayerTree(targetScene.layers, targetScene.layers),
+    };
+  }
+
   const maskLayers = collectMaskLayers(targetScene);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));
   const visibleLayers = collectVisibleRenderLayers(targetScene.layers, maskLayerIds);
 
-  const parts: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${formatNumber(targetScene.width)}" height="${formatNumber(targetScene.height)}" viewBox="0 0 ${formatNumber(targetScene.width)} ${formatNumber(targetScene.height)}">`,
-  ];
+  const svgOpenAttrs = options.responsive
+    ? `xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(targetScene.width)} ${fmt(targetScene.height)}"`
+    : `xmlns="http://www.w3.org/2000/svg" width="${fmt(targetScene.width)}" height="${fmt(targetScene.height)}" viewBox="0 0 ${fmt(targetScene.width)} ${fmt(targetScene.height)}"`;
+
+  const parts: string[] = [`<svg ${svgOpenAttrs}>`];
+
+  const shouldEmbedRoundTrip =
+    options.embedLocusProject !== undefined
+      ? options.embedLocusProject
+      : !(options.layerIds && options.layerIds.length > 0);
+  if (shouldEmbedRoundTrip) {
+    parts.push(await buildSvgRoundTripMetadata(scene));
+  }
+
   if (
     options.includeBackground !== false &&
     targetScene.background &&
     targetScene.background !== 'transparent'
   ) {
     parts.push(
-      `<rect x="0" y="0" width="${formatNumber(targetScene.width)}" height="${formatNumber(targetScene.height)}" fill="${colorToCssRgb(targetScene.background)}"/>`
+      `<rect x="0" y="0" width="${fmt(targetScene.width)}" height="${fmt(targetScene.height)}" fill="${colorToCssRgb(targetScene.background)}"/>`
     );
   }
   const fontStyleDefs = buildCustomFontStyleDefs(visibleLayers);
@@ -858,5 +1047,53 @@ export async function sceneToSvg(
   }
   parts.push(await buildSvgBodyForList(targetScene.layers, maskLayerIds, targetScene.layers));
   parts.push('</svg>');
-  return parts.join('\n');
+
+  let xml = parts.join(options.minify ? '' : '\n');
+  if (precision !== 3) {
+    // Округляем числа в путях и матрицах до заданной точности, не трогая <metadata>.
+    const metaMarker = '<metadata>';
+    const metaEndMarker = '</metadata>';
+    const metaStart = xml.indexOf(metaMarker);
+    const metaEnd = metaStart >= 0 ? xml.indexOf(metaEndMarker, metaStart) : -1;
+    const roundNumericAttrs = (chunk: string) =>
+      chunk.replace(/(-?\d+\.\d+)/g, (num) => fmt(Number(num)));
+    if (metaStart >= 0 && metaEnd > metaStart) {
+      const endIdx = metaEnd + metaEndMarker.length;
+      xml =
+        roundNumericAttrs(xml.slice(0, metaStart)) +
+        xml.slice(metaStart, endIdx) +
+        roundNumericAttrs(xml.slice(endIdx));
+    } else {
+      xml = roundNumericAttrs(xml);
+    }
+  }
+  return xml;
+}
+
+export async function sceneToSvgZip(
+  scene: Scene,
+  options: Omit<SvgExportOptions, 'artboardId'> = {}
+): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const artboards = getSceneArtboards(scene);
+  for (let i = 0; i < artboards.length; i += 1) {
+    const ab = artboards[i];
+    const safeName =
+      ab.name
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, '')
+        .replace(/\s+/g, '_') || `artboard_${i + 1}`;
+    const prefix = String(i + 1).padStart(2, '0');
+    const svg = await sceneToSvg(scene, {
+      ...options,
+      artboardId: ab.id,
+      embedLocusProject: options.embedLocusProject ?? i === 0,
+    });
+    zip.file(`${prefix}_${safeName}.svg`, svg);
+  }
+  return zip.generateAsync({
+    type: 'uint8array',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
 }

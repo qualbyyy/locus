@@ -1,4 +1,5 @@
 import { getActiveArtboard } from '../../core/artboards';
+import { getAsset } from '../../core/assets';
 import {
   addArtboard,
   addColorSwatch,
@@ -13,8 +14,16 @@ import {
   updateGlobalSwatch,
   updateLayers,
 } from '../../core/commands';
-import { flattenLayers } from '../../core/layerTree';
+import {
+  createSceneSnapshot,
+  deleteSceneSnapshot,
+  restoreSceneSnapshot,
+} from '../../core/commands/snapshots';
+import { extractPaletteFromPixels } from '../../core/imagePalette';
+import { findLayerById, flattenLayers } from '../../core/layerTree';
+import { useSettingsStore } from '../../core/settings';
 import { useEditorStore } from '../../core/store';
+import { createCanvas, zeroCanvas } from '../../export/raster/canvasPool';
 import { recolorSceneWithPalette } from '../palette';
 import { runPreflightCheck } from '../preflight';
 import {
@@ -29,6 +38,7 @@ import {
   readStringValue,
   requiredEnum,
   requiredNumber,
+  requiredString,
   resolveLayerIds,
 } from './validation';
 
@@ -345,6 +355,123 @@ function manageSwatchesTool(args: Record<string, unknown>): Record<string, unkno
   return { id: swatchId, color: nextColor, summary: `Свотч обновлён (${nextColor})` };
 }
 
+function manageSnapshotsTool(args: Record<string, unknown>): Record<string, unknown> {
+  const action = requiredEnum(args, 'action', ['create', 'list', 'restore', 'delete'] as const);
+  if (action === 'list') {
+    const snaps = (useEditorStore.getState().scene.snapshots ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      createdAt: s.createdAt,
+      layerCount: s.data.layers.length,
+    }));
+    return { snapshots: snaps, count: snaps.length, summary: `Снимков: ${snaps.length}` };
+  }
+  if (action === 'create') {
+    const name = typeof args.name === 'string' ? args.name : undefined;
+    const snap = createSceneSnapshot(name);
+    return {
+      id: snap.id,
+      name: snap.name,
+      summary: `Снимок «${snap.name}» создан`,
+    };
+  }
+  const snapshotId = requiredString(args, 'snapshotId', 80);
+  if (action === 'restore') {
+    if (!restoreSceneSnapshot(snapshotId)) {
+      fail(`Снимок ${snapshotId} не найден`);
+    }
+    return { restored: snapshotId, summary: 'Снимок восстановлен' };
+  }
+  if (!deleteSceneSnapshot(snapshotId)) {
+    fail(`Снимок ${snapshotId} не найден`);
+  }
+  return { deleted: snapshotId, summary: 'Снимок удалён' };
+}
+
+function setViewModeTool(args: Record<string, unknown>): Record<string, unknown> {
+  let changed = false;
+  if (typeof args.trimView === 'boolean') {
+    useEditorStore.getState().setTrimView(args.trimView);
+    changed = true;
+  }
+  const settingsPatch: Partial<{ showGrid: boolean; showGuides: boolean; showPrintMarks: boolean }> = {};
+  if (typeof args.showGrid === 'boolean') {
+    settingsPatch.showGrid = args.showGrid;
+    changed = true;
+  }
+  if (typeof args.showGuides === 'boolean') {
+    settingsPatch.showGuides = args.showGuides;
+    changed = true;
+  }
+  if (typeof args.showPrintMarks === 'boolean') {
+    settingsPatch.showPrintMarks = args.showPrintMarks;
+    changed = true;
+  }
+  if (Object.keys(settingsPatch).length > 0) {
+    useSettingsStore.getState().updateSettings(settingsPatch);
+  }
+  if (!changed) {
+    fail('Укажите хотя бы один флаг вида: trimView, showGrid, showGuides, showPrintMarks');
+  }
+  return {
+    trimView: useEditorStore.getState().trimView,
+    summary: 'Режим просмотра обновлён',
+  };
+}
+
+function extractImagePaletteTool(args: Record<string, unknown>): Record<string, unknown> {
+  const layerId = requiredString(args, 'layerId', 80);
+  const count = Math.round(optionalNumber(args, 'count', 3, 8, 6));
+  const addToSwatches = optionalBoolean(args, 'addToSwatches', true);
+  const scene = useEditorStore.getState().scene;
+  const layer = findLayerById(scene.layers, layerId);
+  if (!layer || layer.type !== 'image') {
+    fail('Укажите id растрового слоя (ImageLayer)');
+  }
+  const asset = getAsset(layer.assetId);
+  if (!asset) {
+    fail('Ресурс изображения не найден');
+  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    fail('Извлечение палитры недоступно без графического контекста');
+  }
+  const img = new Image();
+  img.src = asset.objectUrl;
+  if (!img.complete || img.naturalWidth <= 0) {
+    fail('Изображение ещё декодируется — повторите запрос через секунду');
+  }
+  const scale = Math.min(1, 128 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = createCanvas(w, h);
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) fail('Canvas 2D недоступен');
+    ctx.drawImage(img, 0, 0, w, h);
+    const palette = extractPaletteFromPixels(ctx.getImageData(0, 0, w, h).data, count);
+    if (addToSwatches && palette.length > 0) {
+      const existing = new Set(
+        (useEditorStore.getState().scene.swatches ?? []).map((s) => s.color.toLowerCase())
+      );
+      runCommandBatch(() => {
+        palette.forEach((hex, idx) => {
+          if (!existing.has(hex.toLowerCase())) {
+            addColorSwatch({ name: `Фото ${idx + 1}`, color: hex, global: false });
+            existing.add(hex.toLowerCase());
+          }
+        });
+      });
+    }
+    return {
+      palette,
+      addedToSwatches: addToSwatches,
+      summary: `Извлечено ${palette.length} цветов из фото`,
+    };
+  } finally {
+    zeroCanvas(canvas);
+  }
+}
+
 export const DOCUMENT_TOOLS: ToolSpec[] = [
   {
     label: 'План',
@@ -512,6 +639,57 @@ export const DOCUMENT_TOOLS: ToolSpec[] = [
           global: { type: 'boolean' },
         },
         required: ['action'],
+      },
+    },
+  },
+  {
+    label: 'Снимки версий',
+    handler: manageSnapshotsTool,
+    definition: {
+      name: 'manage_snapshots',
+      description: 'Создать (create), показать список (list), восстановить (restore) или удалить (delete) снимок состояния макета внутри .locus.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['create', 'list', 'restore', 'delete'] },
+          name: { type: 'string', description: 'Название для action=create' },
+          snapshotId: { type: 'string', description: 'id снимка для restore/delete' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    label: 'Режим просмотра',
+    handler: setViewModeTool,
+    definition: {
+      name: 'set_view_mode',
+      description: 'Переключить режим обрезки (trimView — скрыть вылеты за краем артборда), сетку (showGrid), направляющие (showGuides) или метки печати (showPrintMarks).',
+      parameters: {
+        type: 'object',
+        properties: {
+          trimView: { type: 'boolean' },
+          showGrid: { type: 'boolean' },
+          showGuides: { type: 'boolean' },
+          showPrintMarks: { type: 'boolean' },
+        },
+      },
+    },
+  },
+  {
+    label: 'Палитра из фото',
+    handler: extractImagePaletteTool,
+    definition: {
+      name: 'extract_image_palette',
+      description: 'Локально извлечь гармоничную палитру (median-cut) из растрового слоя (ImageLayer) и добавить цвета в свотчи документа.',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerId: { type: 'string', description: 'id слоя ImageLayer' },
+          count: { type: 'integer', description: 'Количество цветов (3..8, по умолчанию 6)' },
+          addToSwatches: { type: 'boolean', description: 'Добавить в свотчи документа (по умолчанию true)' },
+        },
+        required: ['layerId'],
       },
     },
   },

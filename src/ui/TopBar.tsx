@@ -41,8 +41,16 @@ import {
 import { useAiTaskStore } from '../ai/taskStore';
 import { APP_INFO } from '../core/appInfo';
 import type { AlignMode } from '../core/commands';
-import type { PanelArrangement, UiScale } from '../core/settings';
+import {
+  UI_SCALE_DEFAULT,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  UI_SCALE_STEP,
+  type PanelArrangement,
+  type UiScale,
+} from '../core/settings';
 import type { Layer, SmartShapePreset, ToolType } from '../core/types';
+import { Slider } from './controls';
 import type { BooleanOp } from '../engine/booleans';
 import { isTauri } from '../platform/io';
 import {
@@ -784,20 +792,19 @@ export function TopBar({
                         </div>
                       </div>
                       <div className="rounded-lg bg-ui-control px-2.5 py-2">
-                        <input
-                          type="range"
-                          min={85}
-                          max={125}
-                          step={5}
+                        <Slider
+                          min={UI_SCALE_MIN}
+                          max={UI_SCALE_MAX}
+                          step={UI_SCALE_STEP}
+                          size="md"
                           value={uiScale}
-                          aria-label="Размер интерфейса"
-                          onChange={(e) => onChangeUiScale(Number(e.target.value))}
-                          className="h-1.5 w-full cursor-pointer accent-[var(--color-paper-accent)]"
+                          ariaLabel="Размер интерфейса"
+                          onChange={(val) => onChangeUiScale(val)}
                         />
                         <div className="mt-1 flex justify-between text-[9.5px] text-paper-muted tabular-nums">
-                          <span>85%</span>
-                          <span>100%</span>
-                          <span>125%</span>
+                          <span>{UI_SCALE_MIN}%</span>
+                          <span>{UI_SCALE_DEFAULT}%</span>
+                          <span>{UI_SCALE_MAX}%</span>
                         </div>
                       </div>
                     </div>

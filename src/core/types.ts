@@ -111,7 +111,24 @@ export type DistortEffect =
   | { kind: 'zigzag'; size: number; ridges: number; smooth: boolean }
   | { kind: 'roughen'; size: number; detail: number; seed: number }
   | { kind: 'roundCorners'; radius: number }
-  | { kind: 'puckerBloat'; amount: number }; // -100..100%
+  | { kind: 'puckerBloat'; amount: number } // -100..100%
+  | { kind: 'tweak'; amountX: number; amountY: number; seed: number }
+  | { kind: 'scribble'; angle: number; spacing: number; variation: number; seed: number };
+
+export interface LiveTransformEffect {
+  copies: number; // 1..24
+  moveX: number;
+  moveY: number;
+  scaleX: number; // % 25..200
+  scaleY: number; // % 25..200
+  rotate: number; // deg -180..180
+}
+
+export interface LiveOffsetEffect {
+  distance: number; // -80..80 px
+  join: 'miter' | 'round' | 'bevel';
+  keepOriginal: boolean;
+}
 
 export interface Effect3D {
   kind: 'rotate' | 'extrude';
@@ -137,6 +154,34 @@ export interface OuterGlowEffect {
   blur: number;
 }
 
+export interface InnerGlowEffect {
+  color: string;
+  opacity: number; // 0..1
+  blur: number;
+  source: 'edge' | 'center';
+}
+
+export interface FeatherEffect {
+  radius: number; // 1..80 px
+}
+
+export interface GrainEffect {
+  intensity: number; // 0..100
+  size: number;      // 1..6 px
+  monochrome: boolean;
+  seed: number;
+}
+
+export interface PosterizeEffect {
+  levels: number; // 2..16
+}
+
+export interface DuotoneEffect {
+  shadowColor: string;
+  highlightColor: string;
+  intensity: number; // 0..1
+}
+
 export interface MotionBlurEffect {
   amount: number; // 1..100 px
   angle: number;  // 0..360 deg
@@ -152,12 +197,19 @@ export interface ColorAdjustEffect {
 export interface LayerEffects {
   warp?: WarpEffect;
   distort?: DistortEffect;
+  liveTransform?: LiveTransformEffect;
+  liveOffset?: LiveOffsetEffect;
   effect3d?: Effect3D;
   blur?: number; // px, 0..150
   motionBlur?: MotionBlurEffect;
   dropShadow?: DropShadowEffect;
   innerShadow?: DropShadowEffect;
   outerGlow?: OuterGlowEffect;
+  innerGlow?: InnerGlowEffect;
+  feather?: FeatherEffect;
+  grain?: GrainEffect;
+  posterize?: PosterizeEffect;
+  duotone?: DuotoneEffect;
   colorAdjust?: ColorAdjustEffect;
 }
 
@@ -396,6 +448,23 @@ export interface WorkTelemetry {
   importedExternalVector: boolean;
 }
 
+export interface SceneSnapshot {
+  id: string;
+  name: string;
+  createdAt: number;
+  data: {
+    width: number;
+    height: number;
+    dpi: number;
+    background: string;
+    artboards?: Artboard[];
+    swatches?: ColorSwatch[];
+    textStyles?: TextStyle[];
+    guides?: Guide[];
+    layers: Layer[];
+  };
+}
+
 export interface Scene {
   version: 1;
   name: string;
@@ -409,6 +478,7 @@ export interface Scene {
   textStyles?: TextStyle[];
   artboards?: Artboard[];
   guides?: Guide[];
+  snapshots?: SceneSnapshot[];
   telemetry?: WorkTelemetry;
   layers: Layer[];   // Порядок отрисовки: снизу вверх (0 = самый нижний слой)
 }

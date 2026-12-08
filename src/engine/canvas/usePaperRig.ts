@@ -1,25 +1,77 @@
 import { useCallback, useEffect, useRef } from 'react';
 import paper from 'paper/dist/paper-core';
 import { getActiveArtboard, getSceneArtboards } from '../../core/artboards';
-import { subscribeAssets } from '../../core/assets';
+import { getAllAssets, subscribeAssets } from '../../core/assets';
 import { subscribeFonts } from '../../core/fonts';
-import { findLayerById } from '../../core/layerTree';
+import { findLayerById, mapLayerTree } from '../../core/layerTree';
 import { clamp } from '../../core/math';
+import {
+  getEffectiveCanvasDpr,
+  resolvePerformanceConfig,
+} from '../../core/performance';
 import { useSettingsStore } from '../../core/settings';
+import { useEditorStore } from '../../core/store';
 import { getCanvasSelectionColor } from '../../core/themes';
-import type { Scene, SelectedNodeRef, ToolType } from '../../core/types';
+import type { Layer, Scene, SelectedNodeRef, ToolType } from '../../core/types';
 import { useReviewStore } from '../../education/reviewStore';
 import { useTaskStore, type TracingReferenceState } from '../../education/taskStore';
+import {
+  bumpEffectCacheAssetEpoch,
+  bumpEffectCacheFontEpoch,
+  clearRasterEffectCache,
+  releaseEffectCacheScope,
+} from '../effects/rasterEffectCache';
 import { renderOverlay } from '../overlay';
-import { syncSceneToPaper } from '../sync';
+import { clearSyncSceneCache, syncSceneToPaper } from '../sync';
 import type { OverlayExtras } from '../tools/types';
 import type { EditingTextState } from './InlineTextEditor';
+
+export function applyPaperPixelRatio(
+  scope: paper.PaperScope,
+  targetDpr: number
+): boolean {
+  const view = scope.view as unknown as {
+    _pixelRatio?: number;
+    _viewSize?: { width: number; height: number };
+    _setElementSize?: (width: number, height: number) => void;
+    getContext?: () => CanvasRenderingContext2D | null;
+  };
+  if (!view || typeof view._setElementSize !== 'function') return false;
+  const currentDpr = view._pixelRatio || 1;
+  if (Math.abs(currentDpr - targetDpr) < 0.01) return false;
+
+  const vw = view._viewSize?.width ?? scope.view.viewSize.width;
+  const vh = view._viewSize?.height ?? scope.view.viewSize.height;
+  view._pixelRatio = targetDpr;
+  if (vw > 0 && vh > 0) {
+    view._setElementSize(vw, vh);
+    const ctx = view.getContext?.();
+    if (ctx) {
+      ctx.setTransform(targetDpr, 0, 0, targetDpr, 0, 0);
+    }
+    scope.view.update(true);
+  }
+  return true;
+}
+
+export function applyLivePreviewToScene(
+  scene: Scene,
+  livePreview: { layerIds: string[]; patch: Partial<Layer> } | null
+): Scene {
+  if (!livePreview || livePreview.layerIds.length === 0) return scene;
+  const idSet = new Set(livePreview.layerIds);
+  const nextLayers = mapLayerTree(scene.layers, (layer) =>
+    idSet.has(layer.id) ? ({ ...layer, ...livePreview.patch } as Layer) : layer
+  );
+  return nextLayers === scene.layers ? scene : { ...scene, layers: nextLayers };
+}
 
 export interface PaperRig {
   scope: paper.PaperScope;
   artboardLayer: paper.Layer;
   referenceLayer: paper.Layer;
   sceneLayer: paper.Layer;
+  trimMaskLayer: paper.Layer;
   overlayLayer: paper.Layer;
   artboardRects: paper.Path.Rectangle[];
   artboardLabels: paper.PointText[];
@@ -71,6 +123,12 @@ export function usePaperRig({
   const showGuides = useSettingsStore((s) => s.settings.showGuides);
   const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
   const themeId = useSettingsStore((s) => s.settings.themeId);
+  const trimView = useEditorStore((s) => s.trimView);
+  const livePreview = useEditorStore((s) => s.livePreview);
+  const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
+  const perfConfig = resolvePerformanceConfig(performanceMode);
+  const perfConfigRef = useRef(perfConfig);
+  perfConfigRef.current = perfConfig;
   const tracingReference = useTaskStore((s) => s.tracingReference);
   const reviewXrayPrintZones = useReviewStore((s) =>
     Boolean(s.activeSubmission && s.xrayPrintZones)
@@ -145,6 +203,7 @@ export function usePaperRig({
         hoveredMaskId: overlayExtrasRef.current.hoveredMaskId,
         hoveredTextPathId: overlayExtrasRef.current.hoveredTextPathId,
         editingTextCaret: overlayExtrasRef.current.editingTextCaret,
+        dragLodActive: overlayExtrasRef.current.dragLodActive,
         accentColor: getCanvasSelectionColor(settings.themeId),
         grid: {
           show: settings.showGrid,
@@ -163,6 +222,7 @@ export function usePaperRig({
         reviewNotes: reviewState.activeSubmission?.reviewNotes,
         activeReviewPinId: reviewState.activePinId,
         draggingGuide: overlayExtrasRef.current.draggingGuide,
+        trimView: useEditorStore.getState().trimView,
       });
     },
     []
@@ -232,6 +292,44 @@ export function usePaperRig({
 
       sceneLayer.activate();
       scope.view.update();
+    },
+    []
+  );
+
+  const drawTrimMask = useCallback(
+    (rig: PaperRig, targetScene: Scene, enabled: boolean) => {
+      const { scope, trimMaskLayer, sceneLayer } = rig;
+      scope.activate();
+      trimMaskLayer.activate();
+      trimMaskLayer.removeChildren();
+      trimMaskLayer.visible = enabled;
+
+      if (enabled) {
+        const styles =
+          typeof document !== 'undefined'
+            ? getComputedStyle(document.documentElement)
+            : null;
+        const bgHex =
+          styles?.getPropertyValue('--bg-canvas').trim() ||
+          styles?.getPropertyValue('--color-paper-canvas').trim() ||
+          '#e5e1d8';
+        const outer = new scope.Path.Rectangle(
+          new scope.Rectangle(-500000, -500000, 1000000, 1000000)
+        );
+        const holes = getSceneArtboards(targetScene).map(
+          (ab) =>
+            new scope.Path.Rectangle(new scope.Rectangle(ab.x, ab.y, ab.width, ab.height))
+        );
+        const mask = new scope.CompoundPath({
+          children: [outer, ...holes],
+          fillRule: 'evenodd',
+          applyMatrix: false,
+        });
+        mask.fillColor = new scope.Color(bgHex);
+        mask.locked = true;
+      }
+
+      sceneLayer.activate();
     },
     []
   );
@@ -336,6 +434,7 @@ export function usePaperRig({
     const scope = new paper.PaperScope();
     scope.settings.applyMatrix = false;
     scope.setup(canvas);
+    applyPaperPixelRatio(scope, getEffectiveCanvasDpr(perfConfigRef.current));
     scope.project.clear();
 
     const artboardLayer = new scope.Layer({ name: 'artboardLayer' });
@@ -345,6 +444,10 @@ export function usePaperRig({
     referenceLayer.locked = true;
     const sceneLayer = new scope.Layer({ name: 'sceneLayer' });
     sceneLayer.applyMatrix = false;
+    const trimMaskLayer = new scope.Layer({ name: 'trimMaskLayer' });
+    trimMaskLayer.applyMatrix = false;
+    trimMaskLayer.locked = true;
+    trimMaskLayer.visible = false;
     const overlayLayer = new scope.Layer({ name: 'overlayLayer' });
     overlayLayer.applyMatrix = false;
 
@@ -355,6 +458,7 @@ export function usePaperRig({
       artboardLayer,
       referenceLayer,
       sceneLayer,
+      trimMaskLayer,
       overlayLayer,
       artboardRects: [],
       artboardLabels: [],
@@ -362,6 +466,7 @@ export function usePaperRig({
     };
     rigRef.current = rig;
     drawArtboard(rig, sceneRef.current, activeArtboardIdRef.current);
+    drawTrimMask(rig, sceneRef.current, useEditorStore.getState().trimView);
     drawReferenceLayer(
       rig,
       sceneRef.current,
@@ -372,6 +477,7 @@ export function usePaperRig({
       editingTextLayerId: editingTextRef.current?.layerId ?? null,
       outlineMode: outlineModeRef.current,
       editingGroupId: editingGroupIdRef.current,
+      effectMaxDim: perfConfigRef.current.effectMaxDim,
     });
     redrawOverlayFromRefs(rig);
     scope.view.update();
@@ -380,6 +486,8 @@ export function usePaperRig({
       onBeforeDestroyRef.current?.(rig);
       rigRef.current = null;
       refImageCacheRef.current = null;
+      releaseEffectCacheScope(sceneLayer);
+      clearSyncSceneCache(sceneLayer);
       scope.project?.remove();
       scope.remove();
     };
@@ -392,7 +500,15 @@ export function usePaperRig({
   ]);
 
   useEffect(() => {
-    const resync = () => {
+    const resync = (kind: 'assets' | 'fonts') => {
+      if (kind === 'assets') {
+        bumpEffectCacheAssetEpoch();
+        if (getAllAssets().length === 0) {
+          clearRasterEffectCache();
+        }
+      } else {
+        bumpEffectCacheFontEpoch();
+      }
       const rig = rigRef.current;
       if (!rig) return;
       rig.itemMap = syncSceneToPaper(rig.scope, rig.sceneLayer, sceneRef.current, {
@@ -405,12 +521,14 @@ export function usePaperRig({
           : null,
         outlineMode: outlineModeRef.current,
         editingGroupId: editingGroupIdRef.current,
+        effectMaxDim: perfConfigRef.current.effectMaxDim,
+        forceRebuild: true,
       });
       redrawOverlayFromRefs(rig);
       rig.scope.view.update();
     };
-    const unsubAssets = subscribeAssets(resync);
-    const unsubFonts = subscribeFonts(resync);
+    const unsubAssets = subscribeAssets(() => resync('assets'));
+    const unsubFonts = subscribeFonts(() => resync('fonts'));
     return () => {
       unsubAssets();
       unsubFonts();
@@ -420,7 +538,9 @@ export function usePaperRig({
   useEffect(() => {
     const rig = rigRef.current;
     if (!rig) return;
-    drawArtboard(rig, scene, activeArtboardIdRef.current);
+    const effectiveScene = applyLivePreviewToScene(scene, livePreview);
+    drawArtboard(rig, effectiveScene, activeArtboardIdRef.current);
+    drawTrimMask(rig, effectiveScene, trimView);
     const curEdit = editingTextRef.current;
     overlayExtrasRef.current.editingTextCaret = curEdit
       ? {
@@ -429,26 +549,38 @@ export function usePaperRig({
           caretIndex: curEdit.caretIndex,
         }
       : null;
-    rig.itemMap = syncSceneToPaper(rig.scope, rig.sceneLayer, scene, {
+    rig.itemMap = syncSceneToPaper(rig.scope, rig.sceneLayer, effectiveScene, {
       editingTextLayerId: curEdit?.layerId ?? null,
       editingTextDraft: curEdit
         ? { layerId: curEdit.layerId, content: curEdit.draft }
         : null,
       outlineMode,
       editingGroupId,
+      effectMaxDim: perfConfig.effectMaxDim,
     });
     overlayExtrasRef.current.draftOverrides = undefined;
+    overlayExtrasRef.current.dragLodActive = false;
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
   }, [
     drawArtboard,
+    drawTrimMask,
     editingGroupId,
     editingText?.layerId,
     editingTextRef,
+    livePreview,
     outlineMode,
+    perfConfig.effectMaxDim,
     redrawOverlayFromRefs,
     scene,
+    trimView,
   ]);
+
+  useEffect(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
+    applyPaperPixelRatio(rig.scope, getEffectiveCanvasDpr({ maxDpr: perfConfig.maxDpr }));
+  }, [perfConfig.maxDpr]);
 
   useEffect(() => {
     const rig = rigRef.current;
@@ -466,6 +598,7 @@ export function usePaperRig({
         editingTextDraft: { layerId: editingText.layerId, content: editingText.draft },
         outlineMode: outlineModeRef.current,
         editingGroupId: editingGroupIdRef.current,
+        effectMaxDim: perfConfigRef.current.effectMaxDim,
       });
     }
     redrawOverlayFromRefs(rig);
@@ -476,9 +609,10 @@ export function usePaperRig({
     const rig = rigRef.current;
     if (!rig) return;
     drawArtboard(rig, sceneRef.current, activeArtboardId);
+    drawTrimMask(rig, sceneRef.current, trimView);
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
-  }, [themeId, activeArtboardId, drawArtboard, redrawOverlayFromRefs]);
+  }, [themeId, trimView, activeArtboardId, drawArtboard, drawTrimMask, redrawOverlayFromRefs]);
 
   useEffect(() => {
     const rig = rigRef.current;

@@ -90,6 +90,7 @@ export interface OverlayRenderState {
   activeTool: ToolType;
   activeGradientTarget?: 'fill' | 'stroke';
   draftOverrides?: Map<string, Partial<Layer>>;
+  dragLodActive?: boolean;
   marquee?: MarqueeOverlay | null;
   penDraft?: PenDraftOverlay | null;
   shapeDraft?: ShapeDraftOverlay | null;
@@ -110,6 +111,7 @@ export interface OverlayRenderState {
   showPrintMarks?: boolean;
   forceShowPrintZones?: boolean;
   showDpiBadges?: boolean;
+  trimView?: boolean;
   reviewNotes?: ReviewPinNote[];
   activeReviewPinId?: string | null;
   draggingGuide?: {

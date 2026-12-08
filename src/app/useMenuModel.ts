@@ -19,7 +19,7 @@ import {
   updateLayerEffects,
   type TextSplitMode,
 } from '../core/commands';
-import type { ExportKind } from '../core/documentFile';
+import type { ExportKind, VectorSaveFormat } from '../core/documentFile';
 import { flattenLayers } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
 import type { Layer, Scene, TextLayer } from '../core/types';
@@ -42,6 +42,7 @@ export interface UseMenuModelOptions {
   snapEnabled: boolean;
   snapToGuides: boolean;
   outlineMode: boolean;
+  trimView: boolean;
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -52,6 +53,9 @@ export interface UseMenuModelOptions {
   requestNewProject: () => void;
   requestOpenProject: () => void;
   handleSaveProject: () => Promise<void> | void;
+  openSaveAsModal: (format?: VectorSaveFormat) => void;
+  openSnapshotsModal: () => void;
+  openBatchExportModal: () => void;
   handlePlaceImage: () => Promise<void> | void;
   handleImportSvg: () => Promise<void> | void;
   handleQuickExportPng: () => void;
@@ -89,6 +93,7 @@ export interface UseMenuModelOptions {
   handleToggleSnapToGuides: () => void;
   handleClearGuides: () => void;
   setOutlineMode: Dispatch<SetStateAction<boolean>>;
+  onToggleTrimView: () => void;
   setShowToolbar: Dispatch<SetStateAction<boolean>>;
   setShowLayers: Dispatch<SetStateAction<boolean>>;
   openCommandBar: () => void;
@@ -112,6 +117,7 @@ export function useMenuModel({
   snapEnabled,
   snapToGuides,
   outlineMode,
+  trimView,
   showToolbar,
   showLayers,
   showInspector,
@@ -122,6 +128,9 @@ export function useMenuModel({
   requestNewProject,
   requestOpenProject,
   handleSaveProject,
+  openSaveAsModal,
+  openSnapshotsModal,
+  openBatchExportModal,
   handlePlaceImage,
   handleImportSvg,
   handleQuickExportPng,
@@ -159,6 +168,7 @@ export function useMenuModel({
   handleToggleSnapToGuides,
   handleClearGuides,
   setOutlineMode,
+  onToggleTrimView,
   setShowToolbar,
   setShowLayers,
   openCommandBar,
@@ -204,6 +214,7 @@ export function useMenuModel({
       snapToGuides,
       hasGuides: Boolean(sceneGuides && sceneGuides.length > 0),
       outlineMode,
+      trimView,
       showToolbar,
       showLayers,
       showInspector,
@@ -217,6 +228,7 @@ export function useMenuModel({
     canUndo,
     hasActiveTask,
     outlineMode,
+    trimView,
     sceneGuides,
     selectedLayers,
     showGrid,
@@ -236,6 +248,9 @@ export function useMenuModel({
       onNewDocument: requestNewProject,
       onOpenDocument: requestOpenProject,
       onSaveDocument: () => void handleSaveProject(),
+      onOpenSaveAs: (format) => openSaveAsModal(format),
+      onOpenSnapshots: openSnapshotsModal,
+      onOpenBatchExport: openBatchExportModal,
       onImportImage: () => void handlePlaceImage(),
       onImportSvg: () => void handleImportSvg(),
       onQuickExportPng: handleQuickExportPng,
@@ -351,6 +366,7 @@ export function useMenuModel({
       onToggleSnapToGuides: handleToggleSnapToGuides,
       onClearGuides: handleClearGuides,
       onToggleOutline: () => setOutlineMode((v) => !v),
+      onToggleTrimView,
       onToggleToolbar: () => setShowToolbar((v) => !v),
       onToggleLayers: () => setShowLayers((v) => !v),
       onToggleInspector: () => setShowInspector((v) => !v),
@@ -397,6 +413,9 @@ export function useMenuModel({
       handleUngroupLayers,
       handleUploadFont,
       openCommandBar,
+      openSaveAsModal,
+      openSnapshotsModal,
+      openBatchExportModal,
       openPrintExport,
       openRasterExport,
       openSettingsTab,
@@ -407,6 +426,7 @@ export function useMenuModel({
       requestNewProject,
       requestOpenProject,
       setOutlineMode,
+      onToggleTrimView,
       setShowInspector,
       setShowLayers,
       setShowToolbar,

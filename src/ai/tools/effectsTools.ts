@@ -90,6 +90,8 @@ function parseDistort(raw: unknown): DistortEffect {
     'roughen',
     'roundCorners',
     'puckerBloat',
+    'tweak',
+    'scribble',
   ] as const);
   if (kind === 'zigzag') {
     return {
@@ -111,6 +113,23 @@ function parseDistort(raw: unknown): DistortEffect {
     return {
       kind,
       radius: optionalNumber(rec, 'radius', 0, 500, 12),
+    };
+  }
+  if (kind === 'tweak') {
+    return {
+      kind,
+      amountX: optionalNumber(rec, 'amountX', -60, 60, 8),
+      amountY: optionalNumber(rec, 'amountY', -60, 60, 8),
+      seed: optionalNumber(rec, 'seed', 0, 99999, 1),
+    };
+  }
+  if (kind === 'scribble') {
+    return {
+      kind,
+      angle: optionalNumber(rec, 'angle', -180, 180, 35),
+      spacing: optionalNumber(rec, 'spacing', 3, 40, 8),
+      variation: optionalNumber(rec, 'variation', 0, 100, 35),
+      seed: optionalNumber(rec, 'seed', 0, 99999, 1),
     };
   }
   return {
@@ -200,6 +219,94 @@ function setEffectsTool(args: Record<string, unknown>): Record<string, unknown> 
         contrast: optionalNumber(rec, 'contrast', -100, 100, 0),
         saturate: optionalNumber(rec, 'saturate', -100, 100, 0),
         hue: optionalNumber(rec, 'hue', -180, 180, 0),
+      };
+    }
+  }
+  if (args.liveTransform !== undefined) {
+    hasField = true;
+    if (args.liveTransform === null) {
+      patch.liveTransform = undefined;
+    } else {
+      const rec = asRecord(args.liveTransform, 'liveTransform');
+      patch.liveTransform = {
+        copies: Math.round(optionalNumber(rec, 'copies', 1, 24, 4)),
+        moveX: optionalNumber(rec, 'moveX', -500, 500, 16),
+        moveY: optionalNumber(rec, 'moveY', -500, 500, 16),
+        scaleX: optionalNumber(rec, 'scaleX', 25, 200, 95),
+        scaleY: optionalNumber(rec, 'scaleY', 25, 200, 95),
+        rotate: optionalNumber(rec, 'rotate', -180, 180, 0),
+      };
+    }
+  }
+  if (args.liveOffset !== undefined) {
+    hasField = true;
+    if (args.liveOffset === null) {
+      patch.liveOffset = undefined;
+    } else {
+      const rec = asRecord(args.liveOffset, 'liveOffset');
+      patch.liveOffset = {
+        distance: optionalNumber(rec, 'distance', -80, 80, 8),
+        join: optionalEnum(rec, 'join', ['miter', 'round', 'bevel'] as const) ?? 'round',
+        keepOriginal: optionalBoolean(rec, 'keepOriginal', false),
+      };
+    }
+  }
+  if (args.innerGlow !== undefined) {
+    hasField = true;
+    if (args.innerGlow === null) {
+      patch.innerGlow = undefined;
+    } else {
+      const rec = asRecord(args.innerGlow, 'innerGlow');
+      patch.innerGlow = {
+        color: normalizeHexColor(requiredString(rec, 'color', 32), 'innerGlow.color'),
+        opacity: optionalNumber(rec, 'opacity', 0, 1, 0.65),
+        blur: optionalNumber(rec, 'blur', 0, 100, 12),
+        source: optionalEnum(rec, 'source', ['edge', 'center'] as const) ?? 'edge',
+      };
+    }
+  }
+  if (args.feather !== undefined) {
+    hasField = true;
+    if (args.feather === null) {
+      patch.feather = undefined;
+    } else {
+      const rec = asRecord(args.feather, 'feather');
+      patch.feather = { radius: optionalNumber(rec, 'radius', 0, 80, 8) };
+    }
+  }
+  if (args.grain !== undefined) {
+    hasField = true;
+    if (args.grain === null) {
+      patch.grain = undefined;
+    } else {
+      const rec = asRecord(args.grain, 'grain');
+      patch.grain = {
+        intensity: optionalNumber(rec, 'intensity', 0, 100, 28),
+        size: optionalNumber(rec, 'size', 1, 6, 2),
+        monochrome: optionalBoolean(rec, 'monochrome', true),
+        seed: optionalNumber(rec, 'seed', 0, 99999, 1),
+      };
+    }
+  }
+  if (args.posterize !== undefined) {
+    hasField = true;
+    if (args.posterize === null) {
+      patch.posterize = undefined;
+    } else {
+      const rec = asRecord(args.posterize, 'posterize');
+      patch.posterize = { levels: Math.round(optionalNumber(rec, 'levels', 2, 16, 5)) };
+    }
+  }
+  if (args.duotone !== undefined) {
+    hasField = true;
+    if (args.duotone === null) {
+      patch.duotone = undefined;
+    } else {
+      const rec = asRecord(args.duotone, 'duotone');
+      patch.duotone = {
+        shadowColor: normalizeHexColor(requiredString(rec, 'shadowColor', 32), 'duotone.shadowColor'),
+        highlightColor: normalizeHexColor(requiredString(rec, 'highlightColor', 32), 'duotone.highlightColor'),
+        intensity: optionalNumber(rec, 'intensity', 0, 1, 1),
       };
     }
   }
@@ -323,7 +430,7 @@ export const EFFECTS_TOOLS: ToolSpec[] = [
     definition: {
       name: 'set_effects',
       description:
-        'Добавить, обновить или очистить эффекты слоя: dropShadow, innerShadow, outerGlow, blur, motionBlur, warp, distort, effect3d, colorAdjust.',
+        'Добавить, обновить или очистить эффекты слоя: dropShadow, innerShadow, outerGlow, innerGlow, feather, grain, posterize, duotone, blur, motionBlur, warp, distort (zigzag/roughen/roundCorners/puckerBloat/tweak/scribble), liveTransform, liveOffset, effect3d, colorAdjust.',
       parameters: {
         type: 'object',
         properties: {
@@ -417,6 +524,13 @@ export const EFFECTS_TOOLS: ToolSpec[] = [
               hue: { type: 'number', description: '-180..180' },
             },
           },
+          liveTransform: { type: 'object', description: 'Повтор-трансформация: copies, moveX, moveY, scaleX, scaleY, rotate' },
+          liveOffset: { type: 'object', description: 'Живой сдвиг контура: distance, join, keepOriginal' },
+          innerGlow: { type: 'object', description: 'Внутреннее свечение: color, opacity, blur, source (edge|center)' },
+          feather: { type: 'object', description: 'Растушёвка краёв: radius (0..80)' },
+          grain: { type: 'object', description: 'Зерно/шум: intensity (0..100), size (1..6), monochrome' },
+          posterize: { type: 'object', description: 'Постеризация: levels (2..16)' },
+          duotone: { type: 'object', description: 'Дуотон: shadowColor, highlightColor, intensity (0..1)' },
         },
       },
     },

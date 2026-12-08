@@ -1,9 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveProjectDialog } from '../core/documentFile';
+import { resolvePerformanceConfig } from '../core/performance';
 import { clearSceneDraft, saveSceneDraft, useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { isTauri } from '../platform/io';
+
+function scheduleIdle(fn: () => void, timeoutMs: number): () => void {
+  const win = typeof window !== 'undefined'
+    ? (window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout?: number }
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      })
+    : undefined;
+
+  if (win && typeof win.requestIdleCallback === 'function') {
+    const id = win.requestIdleCallback(fn, { timeout: timeoutMs });
+    return () => {
+      win.cancelIdleCallback?.(id);
+    };
+  }
+  const timer = window.setTimeout(fn, 50);
+  return () => {
+    window.clearTimeout(timer);
+  };
+}
 
 export interface UseAutosaveGuardOptions {
   scene: Scene;
@@ -23,38 +47,80 @@ export function useAutosaveGuard({
   const [isUnsavedOpen, setIsUnsavedOpen] = useState(false);
   const [isSavingBeforeAction, setIsSavingBeforeAction] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
+  const lastSavedSceneRef = useRef<Scene | null>(null);
+  const isWritingRef = useRef(false);
+  const pendingRescheduleRef = useRef(false);
+  const cancelIdleRef = useRef<(() => void) | null>(null);
+
+  const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
+  const autosaveDebounceMs = resolvePerformanceConfig(performanceMode).autosaveDebounceMs;
+
+  const runIdleSave = useCallback(() => {
+    cancelIdleRef.current?.();
+    cancelIdleRef.current = scheduleIdle(() => {
+      cancelIdleRef.current = null;
+      const st = useEditorStore.getState();
+      if (!st.isDirty || st.scene.layers.length === 0) return;
+      if (st.scene === lastSavedSceneRef.current) return;
+      if (isWritingRef.current) {
+        pendingRescheduleRef.current = true;
+        return;
+      }
+      const targetScene = st.scene;
+      isWritingRef.current = true;
+      void saveSceneDraft(targetScene).then((savedAt) => {
+        if (savedAt !== null) {
+          lastSavedSceneRef.current = targetScene;
+        }
+      }).finally(() => {
+        isWritingRef.current = false;
+        if (pendingRescheduleRef.current) {
+          pendingRescheduleRef.current = false;
+          runIdleSave();
+        }
+      });
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelIdleRef.current?.();
+      cancelIdleRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isTauri() || !autosaveEnabled) return;
     const intervalMs = Math.max(15, autosaveIntervalSec) * 1000;
     const timer = window.setInterval(() => {
-      const st = useEditorStore.getState();
-      if (st.isDirty && st.scene.layers.length > 0) {
-        void saveSceneDraft(st.scene);
-      }
+      runIdleSave();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [autosaveEnabled, autosaveIntervalSec]);
+  }, [autosaveEnabled, autosaveIntervalSec, runIdleSave]);
 
   useEffect(() => {
     if (!isTauri() || !autosaveEnabled || !isDirty || scene.layers.length === 0) return;
     const timer = window.setTimeout(() => {
-      const st = useEditorStore.getState();
-      if (st.isDirty && st.scene.layers.length > 0) {
-        void saveSceneDraft(st.scene);
-      }
-    }, 3000);
+      runIdleSave();
+    }, autosaveDebounceMs);
     return () => window.clearTimeout(timer);
-  }, [autosaveEnabled, isDirty, scene]);
+  }, [autosaveDebounceMs, autosaveEnabled, isDirty, runIdleSave, scene]);
 
   useEffect(() => {
     if (!isTauri()) return;
     const flushDraft = () => {
+      cancelIdleRef.current?.();
+      cancelIdleRef.current = null;
       const currentAutosave = useSettingsStore.getState().settings.autosaveEnabled;
       if (!currentAutosave) return;
       const st = useEditorStore.getState();
-      if (st.isDirty && st.scene.layers.length > 0) {
-        void saveSceneDraft(st.scene);
+      if (st.isDirty && st.scene.layers.length > 0 && st.scene !== lastSavedSceneRef.current) {
+        const targetScene = st.scene;
+        void saveSceneDraft(targetScene).then((savedAt) => {
+          if (savedAt !== null) {
+            lastSavedSceneRef.current = targetScene;
+          }
+        });
       }
     };
     const onVisibilityChange = () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, Lock } from 'lucide-react';
 import type { TextCaseMode, TextSplitMode } from '../core/commands';
-import type { ExportKind } from '../core/documentFile';
+import type { ExportKind, VectorSaveFormat } from '../core/documentFile';
 import { LocusMark } from './LocusMark';
 import { isTauri } from '../platform/io';
 import type { WarpStyle } from '../core/types';
@@ -30,6 +30,7 @@ export interface MenuBarState {
   snapToGuides: boolean;
   hasGuides: boolean;
   outlineMode: boolean;
+  trimView?: boolean;
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -42,6 +43,9 @@ export interface MenuBarActions {
   onNewDocument: () => void;
   onOpenDocument: () => void;
   onSaveDocument: () => void;
+  onOpenSaveAs?: (format?: VectorSaveFormat) => void;
+  onOpenSnapshots?: () => void;
+  onOpenBatchExport?: () => void;
   onImportImage: () => void;
   onImportSvg: () => void;
   onQuickExportPng: () => void;
@@ -103,6 +107,7 @@ export interface MenuBarActions {
   onToggleSnapToGuides: () => void;
   onClearGuides: () => void;
   onToggleOutline: () => void;
+  onToggleTrimView?: () => void;
   onToggleToolbar: () => void;
   onToggleLayers: () => void;
   onToggleInspector: () => void;
@@ -270,6 +275,8 @@ export function MenuBar({
           { label: 'Открыть (.locus, .svg, .ai, .fig)…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
           { type: 'sep' },
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
+          { label: 'Сохранить как…', shortcut: 'Ctrl+Shift+S', onClick: () => actions.onOpenSaveAs?.('locus') },
+          { label: 'Снимки версий…', onClick: () => actions.onOpenSnapshots?.() },
           ...(actions.onOpenSubmitWork
             ? [{ label: 'Сдать преподавателю…', onClick: actions.onOpenSubmitWork }]
             : []),
@@ -285,8 +292,19 @@ export function MenuBar({
                 shortcut: 'Ctrl+Shift+E',
                 onClick: () => actions.onOpenRasterExport('png'),
               },
+              {
+                label: 'Пакетный экспорт (.zip)…',
+                onClick: () => actions.onOpenBatchExport?.(),
+              },
               { type: 'sep' },
-              { label: 'Вектор SVG (.svg)', onClick: () => actions.onExportDocument('svg') },
+              { label: 'Вектор SVG (.svg)…', onClick: () => (actions.onOpenSaveAs ? actions.onOpenSaveAs('svg') : actions.onExportDocument('svg')) },
+              isTauri()
+                ? { label: 'Figma (.fig)…', onClick: () => (actions.onOpenSaveAs ? actions.onOpenSaveAs('fig') : actions.onExportDocument('fig')) }
+                : {
+                    label: 'Figma (.fig)…',
+                    locked: true,
+                    onClick: () => actions.onLockedFeature?.('Экспорт в Figma (.fig)'),
+                  },
               isTauri()
                 ? { label: 'Photoshop PSD (.psd)', onClick: () => actions.onExportDocument('psd') }
                 : {
@@ -295,9 +313,9 @@ export function MenuBar({
                     onClick: () => actions.onLockedFeature?.('Экспорт в Photoshop PSD'),
                   },
               isTauri()
-                ? { label: 'Adobe Illustrator (.ai)', onClick: () => actions.onExportDocument('ai') }
+                ? { label: 'Adobe Illustrator (.ai)…', onClick: () => (actions.onOpenSaveAs ? actions.onOpenSaveAs('ai') : actions.onExportDocument('ai')) }
                 : {
-                    label: 'Adobe Illustrator (.ai)',
+                    label: 'Adobe Illustrator (.ai)…',
                     locked: true,
                     onClick: () => actions.onLockedFeature?.('Экспорт в Adobe Illustrator'),
                   },
@@ -494,6 +512,8 @@ export function MenuBar({
               { label: 'Падающая тень (Drop Shadow)…', onClick: () => actions.onOpenEffect({ kind: 'dropShadow' }) },
               { label: 'Внутренняя тень (Inner Shadow)…', onClick: () => actions.onOpenEffect({ kind: 'innerShadow' }) },
               { label: 'Внешнее свечение (Outer Glow)…', onClick: () => actions.onOpenEffect({ kind: 'outerGlow' }) },
+              { label: 'Внутреннее свечение (Inner Glow)…', onClick: () => actions.onOpenEffect({ kind: 'innerGlow' }) },
+              { label: 'Растушёвка краёв (Feather)…', onClick: () => actions.onOpenEffect({ kind: 'feather' }) },
             ],
           },
           {
@@ -510,6 +530,11 @@ export function MenuBar({
               { label: 'Загрубление (Roughen)…', onClick: () => actions.onOpenEffect({ kind: 'roughen' }) },
               { label: 'Скругление углов…', onClick: () => actions.onOpenEffect({ kind: 'roundCorners' }) },
               { label: 'Втягивание и раздувание…', onClick: () => actions.onOpenEffect({ kind: 'puckerBloat' }) },
+              { label: 'Живой сдвиг (Tweak)…', onClick: () => actions.onOpenEffect({ kind: 'tweak' }) },
+              { label: 'Штриховка (Scribble)…', onClick: () => actions.onOpenEffect({ kind: 'scribble' }) },
+              { type: 'sep' },
+              { label: 'Повтор-трансформация…', onClick: () => actions.onOpenEffect({ kind: 'liveTransform' }) },
+              { label: 'Живой сдвиг контура…', onClick: () => actions.onOpenEffect({ kind: 'liveOffset' }) },
             ],
           },
           {
@@ -520,9 +545,12 @@ export function MenuBar({
             ],
           },
           {
-            label: 'Цвет и фото',
+            label: 'Цвет и стилизация',
             submenu: [
               { label: 'Цветокоррекция…', onClick: () => actions.onOpenEffect({ kind: 'colorAdjust' }) },
+              { label: 'Зерно (Grain)…', onClick: () => actions.onOpenEffect({ kind: 'grain' }) },
+              { label: 'Постеризация…', onClick: () => actions.onOpenEffect({ kind: 'posterize' }) },
+              { label: 'Дуотон (Duotone)…', onClick: () => actions.onOpenEffect({ kind: 'duotone' }) },
             ],
           },
           { type: 'sep' },
@@ -548,6 +576,7 @@ export function MenuBar({
           { label: 'Показать сетку', checked: state.showGrid, onClick: actions.onToggleGrid },
           { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },
           { label: 'Режим каркаса (Outline)', shortcut: 'Ctrl+Y', checked: state.outlineMode, onClick: actions.onToggleOutline },
+          { label: 'Режим обрезки (Trim View)', shortcut: 'Shift+W', checked: Boolean(state.trimView), onClick: () => actions.onToggleTrimView?.() },
         ],
       },
       {

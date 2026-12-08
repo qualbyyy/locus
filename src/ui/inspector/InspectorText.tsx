@@ -165,14 +165,32 @@ export function InspectorText({
         <span className="text-[11px] text-paper-muted">Шрифт</span>
         <FontFamilySelect
           value={layer.fontFamily}
-          onChange={(fontFamily) =>
+          onHoverFamily={(family) => {
+            useEditorStore
+              .getState()
+              .setLivePreview(
+                family
+                  ? {
+                      layerIds: [layer.id],
+                      patch: {
+                        fontFamily: family,
+                        ...(layer.fontStyle === 'italic' && !hasItalicFont(family)
+                          ? { fontStyle: 'normal' }
+                          : {}),
+                      },
+                    }
+                  : null
+              );
+          }}
+          onChange={(fontFamily) => {
+            useEditorStore.getState().setLivePreview(null);
             onUpdateLayers([layer.id], {
               fontFamily,
               ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily)
                 ? { fontStyle: 'normal' }
                 : {}),
-            })
-          }
+            });
+          }}
           onUploadFont={onUploadFont}
         />
       </div>

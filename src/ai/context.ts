@@ -87,6 +87,11 @@ export interface SceneContext {
     orientation: 'horizontal' | 'vertical';
     position: number;
   }>;
+  snapshots?: Array<{
+    id: string;
+    name: string;
+    createdAt: number;
+  }>;
   selectedIds: string[];
   layers: SceneContextLayer[];
 }
@@ -225,6 +230,15 @@ export function buildSceneContext(
             id: g.id,
             orientation: g.orientation,
             position: round(g.position),
+          })),
+        }
+      : {}),
+    ...(scene.snapshots && scene.snapshots.length > 0
+      ? {
+          snapshots: scene.snapshots.map((s) => ({
+            id: s.id,
+            name: s.name,
+            createdAt: s.createdAt,
           })),
         }
       : {}),

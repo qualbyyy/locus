@@ -42,6 +42,7 @@ import {
   resolveEffectivePathGeometry,
 } from '../engine/effects';
 import {
+  PDFArray,
   PDFDict,
   PDFDocument,
   PDFFont,
@@ -52,6 +53,7 @@ import {
   PDFOperatorNames,
   PDFPage,
   PDFRef,
+  PDFString,
   cmyk,
   rgb,
   appendBezierCurve,
@@ -85,6 +87,11 @@ import {
   subPathToCubicSegments,
   type MappedPoint,
 } from './pathData';
+import {
+  LOCUS_ROUNDTRIP_FILENAME,
+  serializeRoundTripBytes,
+} from './roundTrip';
+import { buildRoundedRectSubPath } from '../engine/geometry';
 
 export type PdfColorSpace = 'rgb' | 'cmyk';
 
@@ -97,6 +104,8 @@ export interface AiExportOptions {
   includeBleed?: boolean;
   cropMarks?: boolean;
   outlineText?: boolean;
+  includeLayers?: boolean;
+  embedLocusProject?: boolean;
 }
 
 export interface PrintExportInspection {
@@ -956,6 +965,68 @@ async function drawImageLayer(
   page.pushOperators(popGraphicsState());
 }
 
+interface PdfOcgRegistry {
+  ocgs: PDFRef[];
+  counter: number;
+}
+
+function registerPageLayerOcg(
+  doc: PDFDocument,
+  page: PDFPage,
+  registry: PdfOcgRegistry,
+  layerName: string
+): PDFName {
+  const ctx = doc.context;
+  const ocgDict = ctx.obj({
+    Type: 'OCG',
+    Name: PDFString.of(layerName || 'Layer'),
+  });
+  const ocgRef = ctx.register(ocgDict);
+  registry.ocgs.push(ocgRef);
+
+  const propName = PDFName.of(`OC${registry.counter++}`);
+  let resources = page.node.get(PDFName.of('Resources'));
+  if (resources instanceof PDFRef) resources = ctx.lookup(resources);
+  if (!(resources instanceof PDFDict)) {
+    resources = ctx.obj({});
+    page.node.set(PDFName.of('Resources'), resources);
+  }
+  let props = (resources as PDFDict).get(PDFName.of('Properties'));
+  if (props instanceof PDFRef) props = ctx.lookup(props);
+  if (!(props instanceof PDFDict)) {
+    props = ctx.obj({});
+    (resources as PDFDict).set(PDFName.of('Properties'), props);
+  }
+  (props as PDFDict).set(propName, ocgRef);
+  return propName;
+}
+
+function finalizeDocumentOcProperties(
+  doc: PDFDocument,
+  registry: PdfOcgRegistry
+): void {
+  if (registry.ocgs.length === 0) return;
+  const ctx = doc.context;
+  const ocgsArray = PDFArray.withContext(ctx);
+  const orderArray = PDFArray.withContext(ctx);
+  const onArray = PDFArray.withContext(ctx);
+  for (const ref of registry.ocgs) {
+    ocgsArray.push(ref);
+    orderArray.push(ref);
+    onArray.push(ref);
+  }
+  const defaultDict = ctx.obj({
+    Name: PDFString.of('Default'),
+    Order: orderArray,
+    ON: onArray,
+  });
+  const ocProperties = ctx.obj({
+    OCGs: ocgsArray,
+    D: defaultDict,
+  });
+  doc.catalog.set(PDFName.of('OCProperties'), ocProperties);
+}
+
 async function drawLayerList(
   page: PDFPage,
   doc: PDFDocument,
@@ -968,7 +1039,8 @@ async function drawLayerList(
   colorSpace: PdfColorSpace,
   swatchCmykByHex?: Map<string, CmykColor>,
   sceneLayers: Layer[] = layers,
-  parentOpacity = 1
+  parentOpacity = 1,
+  ocgRegistry?: PdfOcgRegistry | null
 ): Promise<void> {
   const maskLayers = collectMaskLayersInList(layers);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));
@@ -1008,6 +1080,18 @@ async function drawLayerList(
     const worldMatrix = multiplyMatrices(parentMatrix, getLayerMatrix(layer));
     const effectiveOpacity = clamp(parentOpacity * layer.opacity, 0, 1);
 
+    const ocgName = ocgRegistry
+      ? registerPageLayerOcg(doc, page, ocgRegistry, layer.name)
+      : null;
+    if (ocgName) {
+      page.pushOperators(
+        PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [
+          PDFName.of('OC'),
+          ocgName,
+        ])
+      );
+    }
+
     if (layer.type === 'group') {
       const groupBm =
         layer.blendMode &&
@@ -1031,7 +1115,65 @@ async function drawLayerList(
         colorSpace,
         swatchCmykByHex,
         sceneLayers,
-        effectiveOpacity
+        effectiveOpacity,
+        null
+      );
+      page.pushOperators(popGraphicsState());
+    } else if (layer.type === 'frame' || layer.type === 'instance') {
+      const rectSp = buildRoundedRectSubPath(
+        layer.width,
+        layer.height,
+        layer.cornerRadius ?? 0
+      );
+      const frameAsPath: PathLayer = {
+        id: layer.id,
+        name: layer.name,
+        type: 'path',
+        visible: layer.visible,
+        locked: layer.locked,
+        x: layer.x,
+        y: layer.y,
+        rotation: layer.rotation,
+        scaleX: layer.scaleX,
+        scaleY: layer.scaleY,
+        opacity: layer.opacity,
+        subpaths: [rectSp],
+        fill: layer.fill ?? null,
+        stroke: layer.stroke ?? null,
+        fillRule: 'nonzero',
+      };
+      const gs = layerGraphicsState(page, layer, effectiveOpacity);
+      if (layer.fill || (layer.stroke && layer.stroke.width > 0)) {
+        paintPath(
+          page,
+          frameAsPath,
+          worldMatrix,
+          sceneHeight,
+          scale,
+          gs,
+          patternCounter,
+          colorSpace,
+          swatchCmykByHex
+        );
+      }
+      page.pushOperators(pushGraphicsState());
+      if (layer.clipContent !== false) {
+        traceClipMask(page, frameAsPath, worldMatrix, sceneHeight, scale);
+      }
+      await drawLayerList(
+        page,
+        doc,
+        layer.children,
+        sceneHeight,
+        scale,
+        worldMatrix,
+        fontCache,
+        patternCounter,
+        colorSpace,
+        swatchCmykByHex,
+        sceneLayers,
+        effectiveOpacity,
+        null
       );
       page.pushOperators(popGraphicsState());
     } else if (layer.type === 'path') {
@@ -1066,6 +1208,10 @@ async function drawLayerList(
         graphicsState
       );
     }
+
+    if (ocgName) {
+      page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
+    }
   }
   closeClip();
 }
@@ -1076,7 +1222,7 @@ async function outlineLayerTree(
 ): Promise<Layer[]> {
   const result: Layer[] = [];
   for (const layer of layers) {
-    if (layer.type === 'group') {
+    if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
       result.push({
         ...layer,
         children: await outlineLayerTree(layer.children, rootLayers),
@@ -1161,7 +1307,8 @@ async function renderScenePage(
   doc: PDFDocument,
   pageScene: Scene,
   options: AiExportOptions,
-  fontCache: FontCache
+  fontCache: FontCache,
+  ocgRegistry?: PdfOcgRegistry | null
 ): Promise<void> {
   const scale = ptPerPx(pageScene);
   const colorSpace: PdfColorSpace = options.colorSpace === 'cmyk' ? 'cmyk' : 'rgb';
@@ -1249,7 +1396,10 @@ async function renderScenePage(
     fontCache,
     patternCounter,
     colorSpace,
-    swatchCmykByHex
+    swatchCmykByHex,
+    renderLayers,
+    1,
+    ocgRegistry
   );
 
   if (hasBoxWrapper) {
@@ -1285,16 +1435,42 @@ export async function sceneToAiPdf(
     fonts: new Map(),
     pageNames: new WeakMap(),
   };
+  const ocgRegistry: PdfOcgRegistry | null =
+    options.includeLayers !== false ? { ocgs: [], counter: 0 } : null;
 
   if (options.artboardId === 'all') {
     for (const ab of getSceneArtboards(scene)) {
-      await renderScenePage(doc, extractArtboardScene(scene, ab), options, fontCache);
+      await renderScenePage(
+        doc,
+        extractArtboardScene(scene, ab),
+        options,
+        fontCache,
+        ocgRegistry
+      );
     }
   } else if (options.artboardId) {
     const ab = getActiveArtboard(scene, options.artboardId);
-    await renderScenePage(doc, extractArtboardScene(scene, ab), options, fontCache);
+    await renderScenePage(
+      doc,
+      extractArtboardScene(scene, ab),
+      options,
+      fontCache,
+      ocgRegistry
+    );
   } else {
-    await renderScenePage(doc, scene, options, fontCache);
+    await renderScenePage(doc, scene, options, fontCache, ocgRegistry);
+  }
+
+  if (ocgRegistry) {
+    finalizeDocumentOcProperties(doc, ocgRegistry);
+  }
+
+  if (options.embedLocusProject !== false) {
+    const rtBytes = await serializeRoundTripBytes(scene);
+    await doc.attach(rtBytes, LOCUS_ROUNDTRIP_FILENAME, {
+      mimeType: 'application/json',
+      description: 'Locus editable project data',
+    });
   }
 
   return doc;

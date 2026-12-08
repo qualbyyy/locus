@@ -585,6 +585,56 @@ export function computeOffsetPath(
   });
 }
 
+export function computeLocalOffsetSubPaths(
+  subpaths: SubPath[],
+  fillRule: PathLayer['fillRule'],
+  distance: number,
+  join: 'round' | 'miter' | 'bevel' = 'round'
+): SubPath[] | null {
+  if (Math.abs(distance) < 1e-4 || subpaths.length === 0) {
+    return null;
+  }
+
+  const identityLayer: PathLayer = {
+    id: '__live_offset__',
+    name: '__live_offset__',
+    type: 'path',
+    visible: true,
+    locked: false,
+    x: 0,
+    y: 0,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    subpaths,
+    fillRule,
+    fill: null,
+    stroke: null,
+  };
+
+  return withHeadlessProject((scope) => {
+    const item = buildWorldPathItem(scope, identityLayer, false);
+    if (!item) return null;
+
+    if (
+      item instanceof scope.CompoundPath &&
+      fillRule === 'evenodd' &&
+      item.children.every((c) => c instanceof scope.Path && c.closed)
+    ) {
+      item.reorient(false, true);
+    }
+
+    const res = item.offset(distance, {
+      join,
+      miterLimit: 10,
+      insert: false,
+    });
+    const localSubpaths = extractSubPathsFromItem(scope, res);
+    return localSubpaths.length > 0 ? localSubpaths : null;
+  });
+}
+
 export function computeOutlineStroke(layer: PathLayer): BooleanResult | null {
   if (!layer.stroke || layer.stroke.width <= 0) {
     return null;

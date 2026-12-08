@@ -6,6 +6,7 @@ import {
   hasActiveColorAdjust,
   hasRasterEffects,
 } from '../../engine/effects';
+import { parseColorToRgba } from '../pathData';
 import { createCanvas, isCanvas2dSupported, zeroCanvas } from './canvasPool';
 
 function buildColorAdjustFilter(effects?: LayerEffects): string {
@@ -188,6 +189,11 @@ export function needsOffscreenEffectSurface(effects?: LayerEffects): boolean {
   if (!effects) return false;
   return Boolean(
     effects.innerShadow ||
+      effects.innerGlow ||
+      (effects.feather && effects.feather.radius > 0.1) ||
+      (effects.grain && effects.grain.intensity > 0.5) ||
+      (effects.posterize && effects.posterize.levels >= 2 && effects.posterize.levels < 16) ||
+      (effects.duotone && effects.duotone.intensity > 0.01) ||
       (effects.motionBlur && effects.motionBlur.amount > 0.1) ||
       (effects.blur && effects.blur > 0.1 && !supportsCanvasFilter()) ||
       (effects.dropShadow && effects.outerGlow && effects.outerGlow.blur > 0 && !supportsCanvasFilter())
@@ -286,6 +292,154 @@ export function finishLayerEffectSurface(
       } finally {
         zeroCanvas(invCanvas);
         zeroCanvas(shadowCanvas);
+      }
+    }
+
+    if (effects?.innerGlow && effects.innerGlow.opacity > 0.005) {
+      const ig = effects.innerGlow;
+      const invCanvas = createCanvas(pw, ph);
+      const glowCanvas = createCanvas(pw, ph);
+      try {
+        const invCtx = invCanvas.getContext('2d');
+        const glowCtx = glowCanvas.getContext('2d');
+        const activeCtx = activeCanvas.getContext('2d');
+        if (invCtx && glowCtx && activeCtx) {
+          if (ig.source === 'center') {
+            invCtx.drawImage(activeCanvas, 0, 0);
+            invCtx.globalCompositeOperation = 'source-in';
+            invCtx.fillStyle = colorWithOpacity(ig.color, ig.opacity);
+            invCtx.fillRect(0, 0, pw, ph);
+          } else {
+            invCtx.fillStyle = colorWithOpacity(ig.color, ig.opacity);
+            invCtx.fillRect(0, 0, pw, ph);
+            invCtx.globalCompositeOperation = 'destination-out';
+            invCtx.drawImage(activeCanvas, 0, 0);
+          }
+
+          if (ig.blur > 0.1 && useNativeFilter) {
+            glowCtx.filter = `blur(${(ig.blur * scale).toFixed(2)}px)`;
+            glowCtx.drawImage(invCanvas, 0, 0);
+          } else {
+            glowCtx.drawImage(invCanvas, 0, 0);
+            if (ig.blur > 0.1) {
+              applyBoxBlurToCanvas(glowCanvas, ig.blur * scale);
+            }
+          }
+
+          activeCtx.save();
+          activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+          activeCtx.filter = 'none';
+          activeCtx.globalCompositeOperation = 'source-atop';
+          activeCtx.drawImage(glowCanvas, 0, 0);
+          activeCtx.restore();
+        }
+      } finally {
+        zeroCanvas(invCanvas);
+        zeroCanvas(glowCanvas);
+      }
+    }
+
+    if (effects?.feather && effects.feather.radius > 0.1) {
+      const featherCanvas = createCanvas(pw, ph);
+      try {
+        const featherCtx = featherCanvas.getContext('2d');
+        const activeCtx = activeCanvas.getContext('2d');
+        if (featherCtx && activeCtx) {
+          const r = effects.feather.radius * scale;
+          if (useNativeFilter) {
+            featherCtx.filter = `blur(${r.toFixed(2)}px)`;
+            featherCtx.drawImage(activeCanvas, 0, 0);
+          } else {
+            featherCtx.drawImage(activeCanvas, 0, 0);
+            applyBoxBlurToCanvas(featherCanvas, r);
+          }
+          activeCtx.save();
+          activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+          activeCtx.filter = 'none';
+          activeCtx.globalCompositeOperation = 'destination-in';
+          activeCtx.drawImage(featherCanvas, 0, 0);
+          activeCtx.restore();
+        }
+      } finally {
+        zeroCanvas(featherCanvas);
+      }
+    }
+
+    const hasPixelFx = Boolean(
+      (effects?.duotone && effects.duotone.intensity > 0.01) ||
+        (effects?.posterize && effects.posterize.levels >= 2 && effects.posterize.levels < 16) ||
+        (effects?.grain && effects.grain.intensity > 0.5)
+    );
+    if (hasPixelFx && effects) {
+      const activeCtx = activeCanvas.getContext('2d');
+      if (activeCtx) {
+        const imgData = activeCtx.getImageData(0, 0, pw, ph);
+        const data = imgData.data;
+        const duo = effects.duotone && effects.duotone.intensity > 0.01 ? effects.duotone : null;
+        const duoShadow = duo ? parseColorToRgba(duo.shadowColor) ?? [20, 20, 40, 1] : null;
+        const duoHi = duo ? parseColorToRgba(duo.highlightColor) ?? [245, 220, 170, 1] : null;
+        const duoInt = duo ? clamp(duo.intensity, 0, 1) : 0;
+        const levels =
+          effects.posterize && effects.posterize.levels >= 2 && effects.posterize.levels < 16
+            ? Math.round(effects.posterize.levels)
+            : 0;
+        const grain = effects.grain && effects.grain.intensity > 0.5 ? effects.grain : null;
+        const grainSize = grain ? clamp(Math.round(grain.size), 1, 6) : 1;
+        const grainAmp = grain ? (clamp(grain.intensity, 0, 100) / 100) * 95 : 0;
+        const grainSeed = grain ? Math.floor(grain.seed) | 0 : 1;
+
+        const hashNoise = (gx: number, gy: number, ch: number): number => {
+          let h = (gx * 374761393 + gy * 668265263 + ch * 1442695041 + grainSeed * 2147483647) | 0;
+          h = ((h ^ (h >> 13)) * 1274126177) | 0;
+          return ((h ^ (h >> 16)) >>> 0) / 4294967295 * 2 - 1;
+        };
+
+        for (let y = 0; y < ph; y += 1) {
+          const gy = grain ? Math.floor(y / grainSize) : 0;
+          for (let x = 0; x < pw; x += 1) {
+            const idx = (y * pw + x) * 4;
+            if (data[idx + 3] === 0) continue;
+            let r = data[idx];
+            let g = data[idx + 1];
+            let b = data[idx + 2];
+
+            if (duoShadow && duoHi) {
+              const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+              const dr = duoShadow[0] + (duoHi[0] - duoShadow[0]) * lum;
+              const dg = duoShadow[1] + (duoHi[1] - duoShadow[1]) * lum;
+              const db = duoShadow[2] + (duoHi[2] - duoShadow[2]) * lum;
+              r = r + (dr - r) * duoInt;
+              g = g + (dg - g) * duoInt;
+              b = b + (db - b) * duoInt;
+            }
+
+            if (levels >= 2) {
+              const step = 255 / (levels - 1);
+              r = Math.round(r / step) * step;
+              g = Math.round(g / step) * step;
+              b = Math.round(b / step) * step;
+            }
+
+            if (grain) {
+              const gx = Math.floor(x / grainSize);
+              if (grain.monochrome) {
+                const n = hashNoise(gx, gy, 0) * grainAmp;
+                r += n;
+                g += n;
+                b += n;
+              } else {
+                r += hashNoise(gx, gy, 0) * grainAmp;
+                g += hashNoise(gx, gy, 1) * grainAmp;
+                b += hashNoise(gx, gy, 2) * grainAmp;
+              }
+            }
+
+            data[idx] = clamp(Math.round(r), 0, 255);
+            data[idx + 1] = clamp(Math.round(g), 0, 255);
+            data[idx + 2] = clamp(Math.round(b), 0, 255);
+          }
+        }
+        activeCtx.putImageData(imgData, 0, 0);
       }
     }
 

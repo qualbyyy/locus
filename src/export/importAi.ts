@@ -2,10 +2,12 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFRawStream,
   PDFRef,
   PDFStream,
+  PDFString,
   decodePDFRawStream,
 } from 'pdf-lib';
 import { ARTBOARD_DEFAULT_GAP, PRIMARY_ARTBOARD_ID } from '../core/artboards';
@@ -13,6 +15,11 @@ import { cmykToHex } from '../core/colorCmyk';
 import { createLayerId } from '../core/commands';
 import { clamp, computeSubPathsBBox } from '../core/math';
 import { rgbToHex } from '../core/themes';
+import {
+  LOCUS_ROUNDTRIP_FILENAME,
+  parseRoundTripBytes,
+  restoreRoundTripBundle,
+} from './roundTrip';
 import type {
   AnchorPoint,
   Artboard,
@@ -27,6 +34,7 @@ import type {
 export interface ImportedSceneResult {
   scene: Scene;
   warnings: string[];
+  isRoundTrip?: boolean;
 }
 
 type Matrix6 = [number, number, number, number, number, number];
@@ -900,9 +908,71 @@ function importLegacyPostScriptAi(text: string, fileName?: string): ImportedScen
   };
 }
 
+function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null {
+  try {
+    const ctx = pdfDoc.context;
+    const namesRef = pdfDoc.catalog.get(PDFName.of('Names'));
+    const namesDict = namesRef instanceof PDFRef ? ctx.lookup(namesRef) : namesRef;
+    if (!(namesDict instanceof PDFDict)) return null;
+    const efRef = namesDict.get(PDFName.of('EmbeddedFiles'));
+    const efDict = efRef instanceof PDFRef ? ctx.lookup(efRef) : efRef;
+    if (!(efDict instanceof PDFDict)) return null;
+
+    const searchNameTree = (node: PDFDict): Uint8Array | null => {
+      const namesArrRef = node.get(PDFName.of('Names'));
+      const namesArr = namesArrRef instanceof PDFRef ? ctx.lookup(namesArrRef) : namesArrRef;
+      if (namesArr instanceof PDFArray) {
+        for (let i = 0; i + 1 < namesArr.size(); i += 2) {
+          const nameObj = namesArr.get(i);
+          const nameStr =
+            nameObj instanceof PDFString || nameObj instanceof PDFHexString
+              ? nameObj.decodeText()
+              : '';
+          if (nameStr === LOCUS_ROUNDTRIP_FILENAME) {
+            const specRef = namesArr.get(i + 1);
+            const specDict = specRef instanceof PDFRef ? ctx.lookup(specRef) : specRef;
+            if (specDict instanceof PDFDict) {
+              const efSubRef = specDict.get(PDFName.of('EF'));
+              const efSub = efSubRef instanceof PDFRef ? ctx.lookup(efSubRef) : efSubRef;
+              if (efSub instanceof PDFDict) {
+                const fileRef = efSub.get(PDFName.of('F')) ?? efSub.get(PDFName.of('UF'));
+                const fileStream = fileRef instanceof PDFRef ? ctx.lookup(fileRef) : fileRef;
+                if (fileStream instanceof PDFRawStream) {
+                  return decodePDFRawStream(fileStream).decode();
+                }
+                if (fileStream instanceof PDFStream) {
+                  return fileStream.getContents();
+                }
+              }
+            }
+          }
+        }
+      }
+      const kidsRef = node.get(PDFName.of('Kids'));
+      const kidsArr = kidsRef instanceof PDFRef ? ctx.lookup(kidsRef) : kidsRef;
+      if (kidsArr instanceof PDFArray) {
+        for (let i = 0; i < kidsArr.size(); i += 1) {
+          const kidRef = kidsArr.get(i);
+          const kid = kidRef instanceof PDFRef ? ctx.lookup(kidRef) : kidRef;
+          if (kid instanceof PDFDict) {
+            const found = searchNameTree(kid);
+            if (found) return found;
+          }
+        }
+      }
+      return null;
+    };
+
+    return searchNameTree(efDict);
+  } catch {
+    return null;
+  }
+}
+
 export async function importAiBytes(
   bytes: Uint8Array,
-  fileName?: string
+  fileName?: string,
+  options?: { ignoreRoundTrip?: boolean }
 ): Promise<ImportedSceneResult> {
   if (!bytes || bytes.byteLength === 0) {
     throw new Error('AI-файл пуст');
@@ -914,6 +984,16 @@ export async function importAiBytes(
       ignoreEncryption: true,
       throwOnInvalidObject: false,
     });
+    if (!options?.ignoreRoundTrip) {
+      const embeddedBytes = extractEmbeddedLocusAttachment(pdfDoc);
+      if (embeddedBytes) {
+        const bundle = parseRoundTripBytes(embeddedBytes);
+        if (bundle) {
+          const restored = await restoreRoundTripBundle(bundle);
+          return { scene: restored, warnings: [], isRoundTrip: true };
+        }
+      }
+    }
     const pages = pdfDoc.getPages();
     if (pages.length === 0) {
       throw new Error('В AI-файле не найдено ни одной монтажной области');

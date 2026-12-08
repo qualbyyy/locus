@@ -1,5 +1,5 @@
 import { commitScene } from './commands/helpers';
-import { getLayerWorldMatrix, mapLayerTree } from './layerTree';
+import { findLayerById, mapLayerTree } from './layerTree';
 import { computeLayerBBoxWithMatrix, IDENTITY_MATRIX } from './math';
 import type { BBox, Layer } from './types';
 import { useEditorStore } from './store';
@@ -9,6 +9,13 @@ export interface SmartSelectionInfo {
   gap: number;
   orderedIds: string[];
   handles: Array<{ x: number; y: number }>;
+}
+
+export interface TidyUpOptions {
+  gap?: number;
+  gapX?: number;
+  gapY?: number;
+  columns?: number;
 }
 
 export function detectSmartSelection(
@@ -76,16 +83,12 @@ export function setSmartSelectionGap(
     const idSet = new Set(layerIds);
     const items: Array<{ id: string; box: BBox }> = [];
     for (const id of layerIds) {
-      const m = getLayerWorldMatrix(scene.layers, id);
-      // Use direct scene lookup
-      const found = scene.layers.find((l) => l.id === id);
+      const found = findLayerById(scene.layers, id);
       if (found) {
         items.push({
           id,
           box: computeLayerBBoxWithMatrix(found, IDENTITY_MATRIX, scene.layers),
         });
-      } else {
-        void m;
       }
     }
     if (items.length < 2) return scene;
@@ -122,11 +125,12 @@ export function setSmartSelectionGap(
   });
 }
 
-export function tidyUpLayers(layerIds: string[]): void {
+export function tidyUpLayers(layerIds: string[], options?: TidyUpOptions): void {
   if (layerIds.length < 3) return;
   const st = useEditorStore.getState();
-  const idSet = new Set(layerIds);
-  const targets = st.scene.layers.filter((l) => idSet.has(l.id) && !l.locked);
+  const targets = layerIds
+    .map((id) => findLayerById(st.scene.layers, id))
+    .filter((l): l is Layer => l !== null && !l.locked);
   if (targets.length < 3) return;
 
   const boxes = targets.map((l) => ({
@@ -137,6 +141,65 @@ export function tidyUpLayers(layerIds: string[]): void {
   const ys = boxes.map((b) => b.box.y + b.box.height / 2);
   const spanX = Math.max(...xs) - Math.min(...xs);
   const spanY = Math.max(...ys) - Math.min(...ys);
+  const avgW = boxes.reduce((a, b) => a + b.box.width, 0) / boxes.length;
+  const avgH = boxes.reduce((a, b) => a + b.box.height, 0) / boxes.length;
+
+  const is2DGrid =
+    targets.length >= 4 &&
+    (Boolean(options?.columns && options.columns >= 2) ||
+      (spanX > avgW * 0.65 && spanY > avgH * 0.65));
+
+  if (is2DGrid) {
+    const gapX = Math.max(0, options?.gapX ?? options?.gap ?? 16);
+    const gapY = Math.max(0, options?.gapY ?? options?.gap ?? 16);
+    const cols =
+      options?.columns && options.columns >= 2
+        ? Math.min(targets.length, Math.round(options.columns))
+        : Math.max(2, Math.ceil(Math.sqrt(targets.length)));
+    const sortedGrid = [...boxes].sort((a, b) => {
+      const rowDiff = a.box.y - b.box.y;
+      if (Math.abs(rowDiff) > avgH * 0.45) return rowDiff;
+      return a.box.x - b.box.x;
+    });
+    const startX = Math.min(...boxes.map((b) => b.box.x));
+    const startY = Math.min(...boxes.map((b) => b.box.y));
+    const colWidths: number[] = [];
+    const rowHeights: number[] = [];
+    for (let idx = 0; idx < sortedGrid.length; idx += 1) {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const b = sortedGrid[idx].box;
+      colWidths[col] = Math.max(colWidths[col] ?? 0, b.width);
+      rowHeights[row] = Math.max(rowHeights[row] ?? 0, b.height);
+    }
+
+    commitScene((scene) => {
+      const deltas = new Map<string, { dx: number; dy: number }>();
+      for (let idx = 0; idx < sortedGrid.length; idx += 1) {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        let cellX = startX;
+        for (let c = 0; c < col; c += 1) cellX += colWidths[c] + gapX;
+        let cellY = startY;
+        for (let r = 0; r < row; r += 1) cellY += rowHeights[r] + gapY;
+        const item = sortedGrid[idx];
+        const targetX = cellX + (colWidths[col] - item.box.width) / 2;
+        const targetY = cellY + (rowHeights[row] - item.box.height) / 2;
+        deltas.set(item.layer.id, {
+          dx: targetX - item.box.x,
+          dy: targetY - item.box.y,
+        });
+      }
+      const nextLayers = mapLayerTree(scene.layers, (layer) => {
+        const d = deltas.get(layer.id);
+        if (!d) return layer;
+        return { ...layer, x: layer.x + d.dx, y: layer.y + d.dy };
+      });
+      return { ...scene, layers: nextLayers };
+    });
+    return;
+  }
+
   const axis: 'horizontal' | 'vertical' = spanX >= spanY ? 'horizontal' : 'vertical';
 
   const sorted = [...boxes].sort((a, b) =>
@@ -152,10 +215,13 @@ export function tidyUpLayers(layerIds: string[]): void {
         : nxt.y - (cur.y + cur.height)
     );
   }
-  const avgGap = Math.max(
-    8,
-    Math.round(gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length))
-  );
+  const avgGap =
+    options?.gap !== undefined
+      ? Math.max(0, options.gap)
+      : Math.max(
+          8,
+          Math.round(gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length))
+        );
   const crossCenter =
     axis === 'horizontal'
       ? sorted.reduce((acc, b) => acc + b.box.y + b.box.height / 2, 0) / sorted.length

@@ -9,6 +9,7 @@ const isWebDemo = process.env.VITE_WEB_DEMO === 'true';
 const WEB_DEMO_PKG_STUBS: Record<string, string> = {
   'ag-psd': 'export default {};',
   'pdf-lib': 'export default {};',
+  fzstd: 'export const decompress = () => { throw new Error("Недоступно в веб-демо"); };',
   '@pdf-lib/fontkit':
     'export const create = () => { throw new Error("Недоступно в веб-демо"); }; export default { create };',
 };
@@ -37,6 +38,8 @@ const WEB_DEMO_SRC_STUBS: Record<string, string> = {
     'export const importAiBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
   '/src/export/importFig':
     'export const importFigBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
+  '/src/export/toFig':
+    'export const sceneToFigBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
 };
 
 function webDemoStripPlugin(): Plugin {

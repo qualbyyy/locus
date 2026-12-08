@@ -58,6 +58,7 @@ export interface UseGlobalShortcutsOptions {
   isAcademyOpen: boolean;
   isCommandBarOpen: boolean;
   rasterExportOpen: boolean;
+  vectorExportOpen?: boolean;
   printExportOpen?: boolean;
   preflightOpen?: boolean;
   aiDisabled?: boolean;
@@ -73,6 +74,7 @@ export interface UseGlobalShortcutsOptions {
   toggleSettingsModal: () => void;
   openCommandBar: () => void;
   openRasterExport: (format: 'png' | 'jpg', scope?: 'artboard' | 'selection') => void;
+  openVectorExport: () => void;
   requestNewProject: () => void;
   requestOpenProject: () => void;
   handleSaveProject: () => Promise<void> | void;
@@ -97,6 +99,7 @@ export function useGlobalShortcuts({
   isAcademyOpen,
   isCommandBarOpen,
   rasterExportOpen,
+  vectorExportOpen = false,
   printExportOpen = false,
   preflightOpen = false,
   aiDisabled = false,
@@ -112,6 +115,7 @@ export function useGlobalShortcuts({
   toggleSettingsModal,
   openCommandBar,
   openRasterExport,
+  openVectorExport,
   requestNewProject,
   requestOpenProject,
   handleSaveProject,
@@ -174,6 +178,7 @@ export function useGlobalShortcuts({
         isAcademyOpen ||
         isCommandBarOpen ||
         rasterExportOpen ||
+        vectorExportOpen ||
         printExportOpen ||
         preflightOpen
       ) {
@@ -250,7 +255,7 @@ export function useGlobalShortcuts({
 
       if (action === 'file.saveAs') {
         event.preventDefault();
-        void handleSaveProject();
+        openVectorExport();
         return;
       }
 
@@ -379,6 +384,9 @@ export function useGlobalShortcuts({
             return;
           case 'view.toggleOutline':
             setOutlineMode((prev) => !prev);
+            return;
+          case 'view.toggleTrimView':
+            useEditorStore.getState().setTrimView(!useEditorStore.getState().trimView);
             return;
           case 'vector.textToOutlines':
             void handleConvertToOutlines(st.selectedIds);

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -32,6 +33,7 @@ export function Select({
   className = '',
   ariaLabel,
   disabled,
+  onHoverOption,
 }: {
   value: string;
   options: readonly SelectOption[];
@@ -39,6 +41,7 @@ export function Select({
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  onHoverOption?: (value: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const currentIndex = Math.max(
@@ -47,10 +50,20 @@ export function Select({
   );
   const [activeIndex, setActiveIndex] = useState(currentIndex);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const onHoverRef = useRef(onHoverOption);
+  onHoverRef.current = onHoverOption;
+  const wasOpenRef = useRef(false);
   const selected = options[currentIndex];
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onHoverRef.current?.(null);
+      }
+      return;
+    }
+    wasOpenRef.current = true;
     setActiveIndex(currentIndex);
     const handlePointerDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) {
@@ -60,6 +73,16 @@ export function Select({
     window.addEventListener('mousedown', handlePointerDown);
     return () => window.removeEventListener('mousedown', handlePointerDown);
   }, [open, currentIndex]);
+
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onHoverRef.current?.(null);
+      }
+    },
+    []
+  );
 
   const commit = useCallback(
     (index: number) => {
@@ -137,6 +160,7 @@ export function Select({
         <div
           role="listbox"
           aria-label={ariaLabel}
+          onMouseLeave={() => onHoverOption?.(null)}
           className="animate-menu-in absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
         >
           {options.map((option, index) => {
@@ -148,8 +172,14 @@ export function Select({
                 type="button"
                 role="option"
                 aria-selected={active}
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => commit(index)}
+                onMouseEnter={() => {
+                  setActiveIndex(index);
+                  onHoverOption?.(option.value);
+                }}
+                onClick={() => {
+                  onHoverOption?.(null);
+                  commit(index);
+                }}
                 className={`flex h-7 w-full items-center justify-between gap-2 px-2.5 text-left text-[12px] ${
                   highlighted ? 'bg-paper-hover' : ''
                 } ${active ? 'font-medium text-paper-ink' : 'text-paper-ink'}`}
@@ -400,6 +430,9 @@ export function Slider({
   className = '',
   ariaLabel,
   disabled,
+  size = 'sm',
+  ticks,
+  showTicks = true,
 }: {
   value: number;
   min: number;
@@ -411,34 +444,62 @@ export function Slider({
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  size?: 'sm' | 'md';
+  ticks?: readonly number[];
+  showTicks?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const safeMax = max > min ? max : min + 1;
+  const safeStep = step > 0 && Number.isFinite(step) ? step : 1;
   const clamped = Math.min(safeMax, Math.max(min, value));
-  const percent = ((clamped - min) / (safeMax - min)) * 100;
+  const ratio = (clamped - min) / (safeMax - min);
+  const thumbCss = size === 'md' ? '1.25rem' : '0.875rem';
+  const thumbHalfCss = size === 'md' ? '0.625rem' : '0.4375rem';
+
+  const resolvedTicks = useMemo(() => {
+    if (ticks) return ticks;
+    if (!showTicks) return undefined;
+    const stepCount = Math.round((safeMax - min) / safeStep);
+    if (
+      stepCount >= 2 &&
+      stepCount <= 15 &&
+      Math.abs(min + stepCount * safeStep - safeMax) < 1e-4
+    ) {
+      return Array.from({ length: stepCount + 1 }, (_, idx) =>
+        roundStepped(min + idx * safeStep, min, safeStep)
+      );
+    }
+    return [0, 0.25, 0.5, 0.75, 1].map((t) => min + (safeMax - min) * t);
+  }, [ticks, showTicks, safeStep, min, safeMax]);
 
   const updateFromClientX = useCallback(
     (clientX: number) => {
-      const rect = rootRef.current?.getBoundingClientRect();
+      const rect = (trackRef.current ?? rootRef.current)?.getBoundingClientRect();
       if (!rect || rect.width === 0) return;
-      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-      onChange(roundStepped(min + (safeMax - min) * ratio, min, step));
+      const liveThumbPx = rect.height > 0 ? rect.height : size === 'md' ? 20 : 14;
+      const usableWidth = Math.max(1, rect.width - liveThumbPx);
+      const nextRatio = Math.min(
+        1,
+        Math.max(0, (clientX - rect.left - liveThumbPx / 2) / usableWidth)
+      );
+      onChange(roundStepped(min + (safeMax - min) * nextRatio, min, safeStep));
     },
-    [max, min, onChange, safeMax, step]
+    [min, onChange, safeMax, safeStep, size]
   );
 
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (disabled) return;
     let next: number | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-      next = clamped - step;
+      next = clamped - safeStep;
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-      next = clamped + step;
+      next = clamped + safeStep;
     } else if (event.key === 'PageDown') {
-      next = clamped - step * 10;
+      next = clamped - safeStep * 10;
     } else if (event.key === 'PageUp') {
-      next = clamped + step * 10;
+      next = clamped + safeStep * 10;
     } else if (event.key === 'Home') {
       next = min;
     } else if (event.key === 'End') {
@@ -446,8 +507,14 @@ export function Slider({
     }
     if (next === null) return;
     event.preventDefault();
-    onChange(roundStepped(Math.min(safeMax, Math.max(min, next)), min, step));
+    onChange(roundStepped(Math.min(safeMax, Math.max(min, next)), min, safeStep));
   };
+
+  const trackHeightClass = size === 'md' ? 'h-5' : 'h-3.5';
+  const thumbSizeClass = size === 'md' ? 'h-5 w-5' : 'h-3.5 w-3.5';
+  const dotSizeClass = size === 'md' ? 'h-1 w-1' : 'h-0.5 w-0.5';
+  const fillWidth = `calc(${thumbCss} + ${ratio} * (100% - ${thumbCss}))`;
+  const thumbLeft = `calc(${thumbHalfCss} + ${ratio} * (100% - ${thumbCss}))`;
 
   return (
     <div
@@ -487,20 +554,39 @@ export function Slider({
           onChangeEnd?.();
         }
       }}
-      className={`relative flex h-5 w-full cursor-pointer items-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
-        disabled ? 'cursor-default opacity-50' : ''
-      } ${className}`}
+      className={`relative flex w-full cursor-pointer select-none items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
+        size === 'md' ? 'h-6' : 'h-5'
+      } ${disabled ? 'cursor-default opacity-50' : ''} ${className}`}
     >
-      <div className="relative h-1 w-full rounded-full bg-paper-border">
+      <div
+        ref={trackRef}
+        className={`relative w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-seg-track)] ${trackHeightClass}`}
+      >
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-paper-accent"
-          style={{ width: `${percent}%` }}
+          className="absolute inset-y-0 left-0 rounded-full bg-paper-ink/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+          style={{ width: fillWidth }}
         />
-        <div
-          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-paper-panel bg-paper-accent"
-          style={{ left: `${percent}%` }}
-        />
+        {resolvedTicks?.map((tick) => {
+          const tickRatio = Math.min(1, Math.max(0, (tick - min) / (safeMax - min)));
+          const active = tick <= clamped + 1e-6;
+          return (
+            <span
+              key={tick}
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ${dotSizeClass} ${
+                active ? 'bg-paper-ink/55' : 'bg-paper-muted/45'
+              }`}
+              style={{
+                left: `calc(${thumbHalfCss} + ${tickRatio} * (100% - ${thumbCss}))`,
+              }}
+            />
+          );
+        })}
       </div>
+      <div
+        className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tool-active-bg)] shadow-[0_1px_4px_rgba(0,0,0,0.45)] ring-1 ring-black/15 ${thumbSizeClass}`}
+        style={{ left: thumbLeft }}
+      />
     </div>
   );
 }

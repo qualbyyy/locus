@@ -8,13 +8,20 @@ import {
   BlurEffectFields,
   ColorAdjustEffectFields,
   DistortEffectFields,
+  DuotoneEffectFields,
   Effect3DFields,
   type EffectFieldCallbacks,
   type EffectTarget,
+  FeatherEffectFields,
   getEffectTitle,
+  GrainEffectFields,
+  InnerGlowEffectFields,
   isVectorEffectKind,
+  LiveOffsetEffectFields,
+  LiveTransformEffectFields,
   MotionBlurEffectFields,
   OuterGlowEffectFields,
+  PosterizeEffectFields,
   resolveEffectTargetPatch,
   ShadowEffectFields,
   WarpEffectFields,
@@ -230,6 +237,18 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           {draftPatch.distort && (
             <DistortEffectFields distort={draftPatch.distort} callbacks={callbacks} />
           )}
+          {draftPatch.liveTransform && (
+            <LiveTransformEffectFields
+              liveTransform={draftPatch.liveTransform}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.liveOffset && (
+            <LiveOffsetEffectFields
+              liveOffset={draftPatch.liveOffset}
+              callbacks={callbacks}
+            />
+          )}
           {draftPatch.effect3d && (
             <Effect3DFields effect3d={draftPatch.effect3d} callbacks={callbacks} />
           )}
@@ -263,6 +282,36 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           {draftPatch.outerGlow && (
             <OuterGlowEffectFields
               outerGlow={draftPatch.outerGlow}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.innerGlow && (
+            <InnerGlowEffectFields
+              innerGlow={draftPatch.innerGlow}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.feather && (
+            <FeatherEffectFields
+              feather={draftPatch.feather}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.grain && (
+            <GrainEffectFields
+              grain={draftPatch.grain}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.posterize && (
+            <PosterizeEffectFields
+              posterize={draftPatch.posterize}
+              callbacks={callbacks}
+            />
+          )}
+          {draftPatch.duotone && (
+            <DuotoneEffectFields
+              duotone={draftPatch.duotone}
               callbacks={callbacks}
             />
           )}

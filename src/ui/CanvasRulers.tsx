@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Ruler } from 'lucide-react';
+import {
+  getEffectiveCanvasDpr,
+  resolvePerformanceConfig,
+} from '../core/performance';
+import { useSettingsStore } from '../core/settings';
 import type { DocumentUnit, Point2D } from '../core/types';
 import {
   getRulerStepForUnit,
@@ -47,6 +52,7 @@ export function CanvasRulers({
   const topCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const resolvedDpi = safeDpi(dpi);
+  const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
 
   const drawRulers = useCallback(() => {
     const topCanvas = topCanvasRef.current;
@@ -54,7 +60,7 @@ export function CanvasRulers({
     const rootEl = rootRef.current;
     if (!topCanvas || !leftCanvas || !rootEl) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = getEffectiveCanvasDpr(resolvePerformanceConfig(performanceMode));
     const style = getComputedStyle(document.documentElement);
     const panelBg = style.getPropertyValue('--color-paper-panel').trim() || '#f7f5f0';
     const borderColor = style.getPropertyValue('--color-paper-border').trim() || '#ded8ce';
@@ -219,7 +225,7 @@ export function CanvasRulers({
         ctx.restore();
       }
     }
-  }, [cursorProjectPos, projectToView, resolvedDpi, unit, viewToProject]);
+  }, [cursorProjectPos, performanceMode, projectToView, resolvedDpi, unit, viewToProject]);
 
   useEffect(() => {
     drawRulers();

@@ -2,6 +2,7 @@ import { create, useStore } from 'zustand';
 import { temporal, type ZundoOptions } from 'zundo';
 import {
   createDefaultScene,
+  type Layer,
   type Paint,
   type Scene,
   type SelectedNodeRef,
@@ -50,6 +51,8 @@ export interface EditorState {
   defaultStroke: StrokeStyle | null;
   zoomPercent: number;
   isDirty: boolean;
+  trimView: boolean;
+  livePreview: { layerIds: string[]; patch: Partial<Layer> } | null;
   workTelemetry: WorkTelemetry;
 
   setSelectedIds: (ids: string[]) => void;
@@ -66,6 +69,8 @@ export interface EditorState {
   setDefaultStroke: (stroke: StrokeStyle | null) => void;
   setZoomPercent: (zoomPercent: number) => void;
   setDirty: (isDirty: boolean) => void;
+  setTrimView: (trimView: boolean) => void;
+  setLivePreview: (preview: { layerIds: string[]; patch: Partial<Layer> } | null) => void;
   recordWorkCommand: () => void;
   tickActiveWorkTime: (deltaSeconds: number) => void;
   markExternalVectorImported: () => void;
@@ -105,6 +110,8 @@ export const useEditorStore = create<EditorState>()(
       defaultStroke: null,
       zoomPercent: 100,
       isDirty: false,
+      trimView: false,
+      livePreview: null,
       workTelemetry: createEmptyWorkTelemetry(),
 
       setSelectedIds: (ids) =>
@@ -163,6 +170,14 @@ export const useEditorStore = create<EditorState>()(
       setZoomPercent: (zoomPercent) => set({ zoomPercent }),
 
       setDirty: (isDirty) => set({ isDirty }),
+
+      setTrimView: (trimView) =>
+        set((state) => (state.trimView === trimView ? state : { trimView })),
+
+      setLivePreview: (livePreview) =>
+        set((state) =>
+          state.livePreview === null && livePreview === null ? state : { livePreview }
+        ),
 
       recordWorkCommand: () =>
         set((state) => ({

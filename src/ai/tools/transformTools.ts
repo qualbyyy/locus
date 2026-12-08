@@ -8,6 +8,7 @@ import {
   rotateLayersBy,
 } from '../../core/commands';
 import { flattenLayers } from '../../core/layerTree';
+import { tidyUpLayers } from '../../core/smartSelection';
 import { useEditorStore } from '../../core/store';
 import {
   LAYER_IDS_SCHEMA,
@@ -113,6 +114,23 @@ function placeInBoundsTool(args: Record<string, unknown>): Record<string, unknow
     summary: `Вписано в прямоугольник ${box.width}×${box.height}: ${ids.length - locked} сл. (${mode})`,
     layerIds: ids,
     box,
+  };
+}
+
+function tidyUpLayersTool(args: Record<string, unknown>): Record<string, unknown> {
+  const ids = selectedOrGivenLayerIds(args);
+  if (ids.length < 3) {
+    fail('Для tidy_up_layers нужно минимум 3 слоя');
+  }
+  const gap = args.gap !== undefined ? optionalNumber(args, 'gap', 0, 500, 16) : undefined;
+  const gapX = args.gapX !== undefined ? optionalNumber(args, 'gapX', 0, 500, 16) : undefined;
+  const gapY = args.gapY !== undefined ? optionalNumber(args, 'gapY', 0, 500, 16) : undefined;
+  const columns =
+    args.columns !== undefined ? Math.round(optionalNumber(args, 'columns', 2, 20, 3)) : undefined;
+  tidyUpLayers(ids, { gap, gapX, gapY, columns });
+  return {
+    arranged: ids.length,
+    summary: `Выровнено в аккуратный порядок: ${ids.length} сл.`,
   };
 }
 
@@ -231,6 +249,25 @@ export const TRANSFORM_TOOLS: ToolSpec[] = [
           mode: { type: 'string', enum: ['fit', 'fill'] },
         },
         required: ['x', 'y', 'width', 'height'],
+      },
+    },
+  },
+  {
+    label: 'Умная сетка (Tidy Up)',
+    handler: tidyUpLayersTool,
+    definition: {
+      name: 'tidy_up_layers',
+      description:
+        'Аккуратно выровнять 3+ слоёв в ряд, колонку или 2D-сетку с ровными зазорами (gap / gapX / gapY / columns).',
+      parameters: {
+        type: 'object',
+        properties: {
+          layerIds: LAYER_IDS_SCHEMA,
+          gap: { type: 'number', description: 'Общий зазор в px' },
+          gapX: { type: 'number', description: 'Горизонтальный зазор для 2D-сетки, px' },
+          gapY: { type: 'number', description: 'Вертикальный зазор для 2D-сетки, px' },
+          columns: { type: 'integer', description: 'Число колонок для 2D-сетки' },
+        },
       },
     },
   },

@@ -133,6 +133,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       rulerViewToProject: viewport.rulerViewToProject,
       zoomAtViewPoint: viewport.zoomAtViewPoint,
       panByViewDelta: viewport.panByViewDelta,
+      flushPendingViewport: viewport.flushPendingViewport,
       onBeforeDestroyRef,
     });
 

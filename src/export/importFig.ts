@@ -1,11 +1,4 @@
 import JSZip from 'jszip';
-import {
-  PDFContext,
-  PDFDict,
-  PDFName,
-  PDFRawStream,
-  decodePDFRawStream,
-} from 'pdf-lib';
 import { ARTBOARD_DEFAULT_GAP, PRIMARY_ARTBOARD_ID } from '../core/artboards';
 import { inferImageMimeType, registerAssetFromBytes } from '../core/assets';
 import { createLayerId } from '../core/commands';
@@ -14,10 +7,13 @@ import { rgbToHex } from '../core/themes';
 import type {
   Artboard,
   AutoLayoutConfig,
+  BlendMode,
   FrameLayer,
+  GradientStop,
   GroupLayer,
   ImageLayer,
   Layer,
+  LayerEffects,
   Paint,
   PathLayer,
   StrokeStyle,
@@ -30,281 +26,18 @@ import {
   createPolygonSubPaths,
   createStarSubPaths,
 } from '../engine/geometry';
+import {
+  ByteReader,
+  decodeKiwiMessage,
+  decodeKiwiSchema,
+  inflateChunk,
+} from './figKiwi';
+import {
+  LOCUS_ROUNDTRIP_FILENAME,
+  parseRoundTripBytes,
+  restoreRoundTripBundle,
+} from './roundTrip';
 import type { ImportedSceneResult } from './importAi';
-
-/* ── Compact Figma Kiwi binary decoder ──────────────────────────────────────── */
-
-interface KiwiField {
-  name: string;
-  typeId: number;
-  isArray: boolean;
-  value: number;
-}
-
-interface KiwiDefinition {
-  name: string;
-  kind: 0 | 1 | 2; // 0 = ENUM, 1 = STRUCT, 2 = MESSAGE
-  fields: KiwiField[];
-}
-
-class ByteReader {
-  private view: DataView;
-  offset = 0;
-
-  constructor(private bytes: Uint8Array) {
-    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-
-  get remaining(): number {
-    return this.bytes.byteLength - this.offset;
-  }
-
-  readByte(): number {
-    if (this.offset >= this.bytes.byteLength) {
-      throw new Error('Unexpected EOF in Kiwi stream');
-    }
-    return this.bytes[this.offset++];
-  }
-
-  readVarUint(): number {
-    let value = 0;
-    let shift = 0;
-    for (let i = 0; i < 6; i += 1) {
-      const byte = this.readByte();
-      value |= (byte & 0x7f) << shift;
-      if ((byte & 0x80) === 0) return value >>> 0;
-      shift += 7;
-    }
-    return value >>> 0;
-  }
-
-  readVarInt(): number {
-    const u = this.readVarUint();
-    return (u >>> 1) ^ -(u & 1);
-  }
-
-  readVarUint64(): number {
-    let result = 0;
-    let mult = 1;
-    for (let i = 0; i < 10; i += 1) {
-      const byte = this.readByte();
-      result += (byte & 0x7f) * mult;
-      if ((byte & 0x80) === 0) break;
-      mult *= 128;
-    }
-    return result;
-  }
-
-  readVarInt64(): number {
-    const u = this.readVarUint64();
-    return u % 2 === 0 ? u / 2 : -(u + 1) / 2;
-  }
-
-  readVarFloat(): number {
-    const first = this.readByte();
-    if (first === 0) return 0;
-    const b1 = this.readByte();
-    const b2 = this.readByte();
-    const b3 = this.readByte();
-    const rotated = (first | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
-    const bits = ((rotated << 23) | (rotated >>> 9)) >>> 0;
-    const buf = new ArrayBuffer(4);
-    const dv = new DataView(buf);
-    dv.setUint32(0, bits, true);
-    return dv.getFloat32(0, true);
-  }
-
-  readString(): string {
-    const start = this.offset;
-    while (this.offset < this.bytes.byteLength && this.bytes[this.offset] !== 0) {
-      this.offset += 1;
-    }
-    const slice = this.bytes.subarray(start, this.offset);
-    if (this.offset < this.bytes.byteLength) this.offset += 1; // consume NUL
-    return new TextDecoder('utf-8').decode(slice);
-  }
-
-  readUint32LE(): number {
-    if (this.offset + 4 > this.bytes.byteLength) {
-      throw new Error('Unexpected EOF reading uint32');
-    }
-    const v = this.view.getUint32(this.offset, true);
-    this.offset += 4;
-    return v;
-  }
-}
-
-function decodeKiwiSchema(bytes: Uint8Array): KiwiDefinition[] {
-  const reader = new ByteReader(bytes);
-  const definitionCount = reader.readVarUint();
-  const defs: KiwiDefinition[] = [];
-  for (let i = 0; i < definitionCount; i += 1) {
-    const name = reader.readString();
-    const kind = reader.readByte() as 0 | 1 | 2;
-    const fieldCount = reader.readVarUint();
-    const fields: KiwiField[] = [];
-    for (let j = 0; j < fieldCount; j += 1) {
-      const fName = reader.readString();
-      const typeId = reader.readVarInt();
-      const isArray = (reader.readByte() & 1) !== 0;
-      const value = reader.readVarUint();
-      fields.push({ name: fName, typeId, isArray, value });
-    }
-    defs.push({ name, kind, fields });
-  }
-  return defs;
-}
-
-function decodeKiwiMessage(
-  defs: KiwiDefinition[],
-  rootTypeName: string,
-  bytes: Uint8Array
-): Record<string, unknown> {
-  const reader = new ByteReader(bytes);
-  const enumMaps = defs.map((def) => {
-    if (def.kind !== 0) return null;
-    const map = new Map<number, string>();
-    for (const f of def.fields) map.set(f.value, f.name);
-    return map;
-  });
-  const msgFieldMaps = defs.map((def) => {
-    if (def.kind !== 2) return null;
-    const map = new Map<number, KiwiField>();
-    for (const f of def.fields) map.set(f.value, f);
-    return map;
-  });
-
-  const readValue = (typeId: number): unknown => {
-    if (typeId < 0) {
-      switch (typeId) {
-        case -1:
-          return reader.readByte() !== 0; // bool
-        case -2:
-          return reader.readByte(); // byte
-        case -3:
-          return reader.readVarInt(); // int
-        case -4:
-          return reader.readVarUint(); // uint
-        case -5:
-          return reader.readVarFloat(); // float
-        case -6:
-          return reader.readString(); // string
-        case -7:
-          return reader.readVarInt64(); // int64
-        case -8:
-          return reader.readVarUint64(); // uint64
-        default:
-          throw new Error(`Unknown Kiwi primitive typeId: ${typeId}`);
-      }
-    }
-
-    const def = defs[typeId];
-    if (!def) throw new Error(`Unknown Kiwi definition index: ${typeId}`);
-
-    if (def.kind === 0) {
-      const val = reader.readVarUint();
-      return enumMaps[typeId]?.get(val) ?? val;
-    }
-
-    if (def.kind === 1) {
-      const obj: Record<string, unknown> = {};
-      for (const field of def.fields) {
-        obj[field.name] = readField(field);
-      }
-      return obj;
-    }
-
-    // MESSAGE
-    const obj: Record<string, unknown> = {};
-    const fMap = msgFieldMaps[typeId]!;
-    while (reader.remaining > 0) {
-      const tag = reader.readVarUint();
-      if (tag === 0) break;
-      const field = fMap.get(tag);
-      if (!field) {
-        throw new Error(`Unknown field tag ${tag} in Kiwi message ${def.name}`);
-      }
-      obj[field.name] = readField(field);
-    }
-    return obj;
-  };
-
-  const readField = (field: KiwiField): unknown => {
-    if (!field.isArray) return readValue(field.typeId);
-    const len = reader.readVarUint();
-    if (field.typeId === -2) {
-      // byte[] -> Uint8Array
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i += 1) out[i] = reader.readByte();
-      return out;
-    }
-    const arr: unknown[] = [];
-    for (let i = 0; i < len; i += 1) {
-      arr.push(readValue(field.typeId));
-    }
-    return arr;
-  };
-
-  const rootIdx = defs.findIndex((d) => d.name === rootTypeName);
-  if (rootIdx < 0) {
-    throw new Error(`Kiwi root type "${rootTypeName}" not found`);
-  }
-  return readValue(rootIdx) as Record<string, unknown>;
-}
-
-function inflateWithPdfLib(chunk: Uint8Array, hasZlibHeader: boolean): Uint8Array {
-  let payload = chunk;
-  if (!hasZlibHeader) {
-    payload = new Uint8Array(chunk.byteLength + 2);
-    payload[0] = 0x78;
-    payload[1] = 0x9c;
-    payload.set(chunk, 2);
-  }
-  const ctx = PDFContext.create();
-  const dict = PDFDict.withContext(ctx);
-  dict.set(PDFName.of('Filter'), PDFName.of('FlateDecode'));
-  const stream = PDFRawStream.of(dict, payload);
-  return decodePDFRawStream(stream).decode();
-}
-
-async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
-  // Check for zstd magic: 28 B5 2F FD
-  if (
-    chunk.byteLength >= 4 &&
-    chunk[0] === 0x28 &&
-    chunk[1] === 0xb5 &&
-    chunk[2] === 0x2f &&
-    chunk[3] === 0xfd
-  ) {
-    throw new Error('ZSTD_UNSUPPORTED');
-  }
-
-  if (typeof DecompressionStream !== 'undefined') {
-    const runStream = async (format: 'deflate-raw' | 'deflate'): Promise<Uint8Array> => {
-      const ds = new DecompressionStream(format);
-      const writer = ds.writable.getWriter();
-      await writer.write(new Uint8Array(chunk));
-      await writer.close();
-      const buf = await new Response(ds.readable).arrayBuffer();
-      return new Uint8Array(buf);
-    };
-    try {
-      return await runStream('deflate-raw');
-    } catch {
-      try {
-        return await runStream('deflate');
-      } catch {
-        // Fall through to pure-JS pdf-lib FlateDecode
-      }
-    }
-  }
-
-  try {
-    return inflateWithPdfLib(chunk, false);
-  } catch {
-    return inflateWithPdfLib(chunk, true);
-  }
-}
 
 /* ── Figma Node -> Locus Scene mapping ──────────────────────────────────────── */
 
@@ -313,12 +46,27 @@ interface FigGuid {
   localID?: number;
 }
 
+interface FigColorStop {
+  color?: { r?: number; g?: number; b?: number; a?: number };
+  position?: number;
+}
+
 interface FigPaint {
   type?: string;
   color?: { r?: number; g?: number; b?: number; a?: number };
   opacity?: number;
   visible?: boolean;
+  stops?: FigColorStop[];
+  transform?: { m00?: number; m10?: number };
   image?: { hash?: Uint8Array };
+}
+
+interface FigEffect {
+  type?: string;
+  color?: { r?: number; g?: number; b?: number; a?: number };
+  offset?: { x?: number; y?: number };
+  radius?: number;
+  visible?: boolean;
 }
 
 interface FigNode {
@@ -329,6 +77,7 @@ interface FigNode {
   visible?: boolean;
   locked?: boolean;
   opacity?: number;
+  blendMode?: string;
   size?: { x?: number; y?: number };
   transform?: {
     m00?: number;
@@ -341,6 +90,7 @@ interface FigNode {
   fillPaints?: FigPaint[];
   strokePaints?: FigPaint[];
   strokeWeight?: number;
+  effects?: FigEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;
   rectangleTopRightCornerRadius?: number;
@@ -382,11 +132,38 @@ function figColorToHex(c?: { r?: number; g?: number; b?: number }): string {
   );
 }
 
-function extractFirstSolidColor(paints?: FigPaint[]): {
-  color: string | null;
+const FIG_BLEND_MODE_MAP: Record<string, BlendMode> = {
+  PASS_THROUGH: 'normal',
+  NORMAL: 'normal',
+  DARKEN: 'darken',
+  MULTIPLY: 'multiply',
+  COLOR_BURN: 'color-burn',
+  LIGHTEN: 'lighten',
+  SCREEN: 'screen',
+  COLOR_DODGE: 'color-dodge',
+  OVERLAY: 'overlay',
+  SOFT_LIGHT: 'soft-light',
+  HARD_LIGHT: 'hard-light',
+  DIFFERENCE: 'difference',
+  EXCLUSION: 'exclusion',
+  HUE: 'hue',
+  SATURATION: 'saturation',
+  COLOR: 'color',
+  LUMINOSITY: 'luminosity',
+};
+
+function mapFigBlendMode(raw?: string): BlendMode | undefined {
+  if (!raw) return undefined;
+  const mapped = FIG_BLEND_MODE_MAP[raw];
+  return mapped && mapped !== 'normal' ? mapped : undefined;
+}
+
+function extractFirstPaint(paints?: FigPaint[]): {
+  paint: Paint | null;
+  solidHex: string | null;
   imageHash: string | null;
 } {
-  if (!Array.isArray(paints)) return { color: null, imageHash: null };
+  if (!Array.isArray(paints)) return { paint: null, solidHex: null, imageHash: null };
   let imageHash: string | null = null;
   for (let i = paints.length - 1; i >= 0; i -= 1) {
     const p = paints[i];
@@ -397,10 +174,80 @@ function extractFirstSolidColor(paints?: FigPaint[]): {
       imageHash = bytesToHex(p.image.hash);
     }
     if (p.type === 'SOLID' && p.color) {
-      return { color: figColorToHex(p.color), imageHash };
+      const hex = figColorToHex(p.color);
+      return { paint: hex, solidHex: hex, imageHash };
+    }
+    if (
+      (p.type === 'GRADIENT_LINEAR' ||
+        p.type === 'GRADIENT_RADIAL' ||
+        p.type === 'GRADIENT_ANGULAR' ||
+        p.type === 'GRADIENT_DIAMOND') &&
+      Array.isArray(p.stops) &&
+      p.stops.length >= 2
+    ) {
+      const stops: GradientStop[] = p.stops.map((s, idx) => ({
+        color: figColorToHex(s.color),
+        offset: clamp(
+          typeof s.position === 'number' ? s.position : idx / Math.max(1, p.stops!.length - 1),
+          0,
+          1
+        ),
+        ...(typeof s.color?.a === 'number' && s.color.a < 0.999
+          ? { opacity: clamp(s.color.a, 0, 1) }
+          : {}),
+      }));
+      const rad = p.transform
+        ? Math.atan2(p.transform.m10 ?? 0, p.transform.m00 ?? 1)
+        : 0;
+      const dx = Math.cos(rad) * 0.5;
+      const dy = Math.sin(rad) * 0.5;
+      return {
+        paint: {
+          kind: p.type === 'GRADIENT_RADIAL' ? 'radial' : 'linear',
+          start: { x: 0.5 - dx, y: 0.5 - dy },
+          end: { x: 0.5 + dx, y: 0.5 + dy },
+          stops,
+        },
+        solidHex: stops[0]?.color ?? null,
+        imageHash,
+      };
     }
   }
-  return { color: null, imageHash };
+  return { paint: null, solidHex: null, imageHash };
+}
+
+function extractFigEffects(effects?: FigEffect[]): LayerEffects | undefined {
+  if (!Array.isArray(effects) || effects.length === 0) return undefined;
+  const out: LayerEffects = {};
+  let hasAny = false;
+  for (const fx of effects) {
+    if (!fx || fx.visible === false) continue;
+    if (fx.type === 'DROP_SHADOW') {
+      out.dropShadow = {
+        color: figColorToHex(fx.color),
+        opacity: clamp(fx.color?.a ?? 0.35, 0, 1),
+        blur: Math.max(0, Number((fx.radius ?? 4).toFixed(2))),
+        offsetX: Number((fx.offset?.x ?? 0).toFixed(2)),
+        offsetY: Number((fx.offset?.y ?? 4).toFixed(2)),
+      };
+      hasAny = true;
+    } else if (fx.type === 'INNER_SHADOW') {
+      out.innerShadow = {
+        color: figColorToHex(fx.color),
+        opacity: clamp(fx.color?.a ?? 0.35, 0, 1),
+        blur: Math.max(0, Number((fx.radius ?? 4).toFixed(2))),
+        offsetX: Number((fx.offset?.x ?? 0).toFixed(2)),
+        offsetY: Number((fx.offset?.y ?? 2).toFixed(2)),
+      };
+      hasAny = true;
+    } else if (fx.type === 'FOREGROUND_BLUR' || fx.type === 'LAYER_BLUR') {
+      if (typeof fx.radius === 'number' && fx.radius > 0.1) {
+        out.blur = Number(fx.radius.toFixed(2));
+        hasAny = true;
+      }
+    }
+  }
+  return hasAny ? out : undefined;
 }
 
 function extractNodePose(node: FigNode): {
@@ -504,12 +351,14 @@ async function convertFigNodeToLayer(
   const cy = Number((offsetY + pose.y + pose.h / 2).toFixed(2));
   const name = (node.name ?? '').trim() || node.type || 'Слой';
 
-  const fillInfo = extractFirstSolidColor(node.fillPaints);
-  const strokeInfo = extractFirstSolidColor(node.strokePaints);
+  const fillInfo = extractFirstPaint(node.fillPaints);
+  const strokeInfo = extractFirstPaint(node.strokePaints);
+  const effects = extractFigEffects(node.effects);
+  const blendMode = mapFigBlendMode(node.blendMode);
   const stroke: StrokeStyle | null =
-    strokeInfo.color && (node.strokeWeight ?? 0) > 0
+    strokeInfo.paint && (node.strokeWeight ?? 0) > 0
       ? {
-          color: strokeInfo.color,
+          color: strokeInfo.paint,
           width: Math.max(0.5, Number((node.strokeWeight ?? 1).toFixed(2))),
           lineCap: 'round',
           lineJoin: 'round',
@@ -520,7 +369,9 @@ async function convertFigNodeToLayer(
     const content = node.textData?.characters?.trim() ?? '';
     if (!content) return null;
     const fontSize = clamp(Math.round(node.fontSize ?? 16), 6, 400);
-    const isBold = /bold|semibold|heavy|black|700|800|900/i.test(node.fontName?.style ?? '');
+    const fontStyleRaw = node.fontName?.style ?? '';
+    const isBold = /bold|semibold|heavy|black|700|800|900/i.test(fontStyleRaw);
+    const isItalic = /italic|oblique/i.test(fontStyleRaw);
     const textLayer: TextLayer = {
       id: createLayerId('fig_txt'),
       name: name.slice(0, 40),
@@ -533,12 +384,16 @@ async function convertFigNodeToLayer(
       scaleX: 1,
       scaleY: 1,
       opacity,
+      ...(blendMode ? { blendMode } : {}),
+      ...(effects ? { effects } : {}),
       content,
       fontSize,
-      fontFamily: 'Lytkin',
+      fontFamily: node.fontName?.family?.trim() || 'Lytkin',
       fontWeight: isBold ? 700 : 400,
+      ...(isItalic ? { fontStyle: 'italic' as const } : {}),
       lineHeight: 1.25,
-      fill: (fillInfo.color ?? '#111111') as Paint,
+      fill: (fillInfo.paint ?? '#111111') as Paint,
+      ...(stroke ? { stroke } : {}),
       align: mapTextAlign(node.textAlignHorizontal),
       ...(pose.w > 20 ? { boxWidth: Math.round(pose.w) } : {}),
     };
@@ -626,8 +481,10 @@ async function convertFigNodeToLayer(
       opacity,
       width: Math.round(pose.w),
       height: Math.round(pose.h),
-      fill: fillInfo.color,
+      fill: fillInfo.paint,
       stroke,
+      ...(blendMode ? { blendMode } : {}),
+      ...(effects ? { effects } : {}),
       ...(radius > 0 ? { cornerRadius: radius } : {}),
       clipContent: node.frameMaskDisabled !== true,
       ...(autoLayout ? { autoLayout } : {}),
@@ -708,8 +565,10 @@ async function convertFigNodeToLayer(
     scaleX: 1,
     scaleY: 1,
     opacity,
+    ...(blendMode ? { blendMode } : {}),
+    ...(effects ? { effects } : {}),
     subpaths,
-    fill: fillInfo.color,
+    fill: fillInfo.paint,
     stroke,
     fillRule: 'nonzero',
   };
@@ -718,7 +577,8 @@ async function convertFigNodeToLayer(
 
 export async function importFigBytes(
   bytes: Uint8Array,
-  fileName?: string
+  fileName?: string,
+  options?: { ignoreRoundTrip?: boolean }
 ): Promise<ImportedSceneResult> {
   if (!bytes || bytes.byteLength < 12) {
     throw new Error('Файл .fig пуст или повреждён');
@@ -732,6 +592,16 @@ export async function importFigBytes(
 
   if (isZipBytes(bytes)) {
     const zip = await JSZip.loadAsync(bytes);
+    if (!options?.ignoreRoundTrip) {
+      const roundTripEntry = zip.file(LOCUS_ROUNDTRIP_FILENAME);
+      if (roundTripEntry) {
+        const bundle = parseRoundTripBytes(await roundTripEntry.async('uint8array'));
+        if (bundle) {
+          const restored = await restoreRoundTripBundle(bundle);
+          return { scene: restored, warnings: [], isRoundTrip: true };
+        }
+      }
+    }
     const metaEntry = zip.file('meta.json');
     if (metaEntry) {
       try {
@@ -865,7 +735,7 @@ export async function importFigBytes(
       const abY = 0;
       cursorX += width + ARTBOARD_DEFAULT_GAP;
 
-      const bgInfo = extractFirstSolidColor(screen.fillPaints);
+      const bgInfo = extractFirstPaint(screen.fillPaints);
       artboards.push({
         id: i === 0 ? PRIMARY_ARTBOARD_ID : `artboard_${i + 1}`,
         name: (screen.name ?? '').trim() || `Экран ${i + 1}`,
@@ -873,7 +743,7 @@ export async function importFigBytes(
         y: abY,
         width,
         height,
-        background: bgInfo.color ?? '#ffffff',
+        background: bgInfo.solidHex ?? '#ffffff',
       });
 
       const screenChildren = childrenMap.get(guidKey(screen.guid)) ?? [];

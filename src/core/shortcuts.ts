@@ -31,6 +31,7 @@ export type ShortcutActionId =
   | 'view.toggleRulers'
   | 'view.toggleSnap'
   | 'view.toggleOutline'
+  | 'view.toggleTrimView'
   | 'app.openSettings'
   | 'app.commandBar'
   | 'app.openTutorial'
@@ -245,6 +246,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Режим каркаса (Outline)',
     category: 'view',
     defaultCombo: 'Ctrl+KeyY',
+  },
+  {
+    id: 'view.toggleTrimView',
+    label: 'Режим обрезки (Trim View)',
+    category: 'view',
+    defaultCombo: 'Shift+KeyW',
   },
   {
     id: 'app.openSettings',

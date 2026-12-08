@@ -71,9 +71,37 @@ export function renderSelectOverlay(
   draftOverrides: Map<string, Partial<Layer>> | undefined,
   zoom: number,
   accentHex: string,
-  activeGradientTarget: 'fill' | 'stroke' = 'fill'
+  activeGradientTarget: 'fill' | 'stroke' = 'fill',
+  dragLodActive = false
 ): void {
   if (selectedLayers.length === 0) return;
+
+  if (dragLodActive && draftOverrides && draftOverrides.size > 0) {
+    const rgb = hexToRgb(accentHex) ?? { r: 56, g: 189, b: 248 };
+    const fill = new scope.Color(rgb.r / 255, rgb.g / 255, rgb.b / 255, 0.08);
+    const stroke = new scope.Color(accentHex);
+    for (const layer of selectedLayers) {
+      if (!draftOverrides.has(layer.id)) continue;
+      const { worldM } = getDraftMatrices(scene, layer.id, draftOverrides);
+      const box = resolveLayerLocalBBox(layer, scene.layers, { effectivePath: true });
+      const pts = [
+        applyMatrixToPoint(worldM, { x: box.x, y: box.y }),
+        applyMatrixToPoint(worldM, { x: box.x + box.width, y: box.y }),
+        applyMatrixToPoint(worldM, { x: box.x + box.width, y: box.y + box.height }),
+        applyMatrixToPoint(worldM, { x: box.x, y: box.y + box.height }),
+      ];
+      const proxy = new scope.Path({
+        segments: pts.map((p) => new scope.Point(p.x, p.y)),
+        closed: true,
+        applyMatrix: false,
+      });
+      proxy.fillColor = fill;
+      proxy.strokeColor = stroke;
+      proxy.strokeWidth = 1 / zoom;
+      proxy.dashArray = [4 / zoom, 3 / zoom];
+      overlayLayer.addChild(proxy);
+    }
+  }
 
   const strokeW = 1 / zoom;
   const handleSize = 6.5 / zoom;
@@ -345,6 +373,32 @@ export function renderSelectOverlay(
         },
       };
       overlayLayer.addChild(gh);
+    }
+    if (smartInfo.handles.length > 0) {
+      const anchor = smartInfo.handles[0];
+      const padX = 5 / zoom;
+      const pillW = 36 / zoom;
+      const pillH = 15 / zoom;
+      const pillX = anchor.x - pillW / 2;
+      const pillY = anchor.y - 14 / zoom - pillH;
+      const badgeBg = new scope.Path.Rectangle(
+        new scope.Rectangle(pillX, pillY, pillW, pillH),
+        new scope.Size(4 / zoom, 4 / zoom)
+      );
+      badgeBg.fillColor = pink;
+      badgeBg.locked = true;
+      overlayLayer.addChild(badgeBg);
+
+      const label = new scope.PointText({
+        point: new scope.Point(pillX + padX + (pillW - padX * 2) / 2, pillY + pillH * 0.72),
+        content: `${smartInfo.gap} px`,
+        justification: 'center',
+        fontFamily: 'Inter',
+        fontSize: 9.5 / zoom,
+        fillColor: new scope.Color(WHITE_HEX),
+      });
+      label.locked = true;
+      overlayLayer.addChild(label);
     }
   }
 }

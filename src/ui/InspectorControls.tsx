@@ -252,10 +252,12 @@ export function FontFamilySelect({
   value,
   onChange,
   onUploadFont,
+  onHoverFamily,
 }: {
   value: FontFamily;
   onChange: (family: FontFamily) => void;
   onUploadFont?: () => void;
+  onHoverFamily?: (family: FontFamily | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -263,6 +265,9 @@ export function FontFamilySelect({
   const [systemFamilies, setSystemFamilies] = useState(() => getSystemFontFamilies());
   const rootRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const onHoverRef = useRef(onHoverFamily);
+  onHoverRef.current = onHoverFamily;
+  const wasOpenRef = useRef(false);
 
   useEffect(
     () =>
@@ -276,8 +281,13 @@ export function FontFamilySelect({
   useEffect(() => {
     if (!open) {
       setQuery('');
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onHoverRef.current?.(null);
+      }
       return;
     }
+    wasOpenRef.current = true;
     const raf = window.requestAnimationFrame(() => searchInputRef.current?.focus());
     const handlePointerDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
@@ -298,6 +308,16 @@ export function FontFamilySelect({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
+
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onHoverRef.current?.(null);
+      }
+    },
+    []
+  );
 
   const builtinNames = new Set<string>(BUILTIN_FONTS.map((f) => f.family));
   const customFamilies = Array.from(new Set(projectFonts.map((f) => f.family))).filter(
@@ -350,7 +370,10 @@ export function FontFamilySelect({
             </div>
           </div>
 
-          <div className="panel-scroll min-h-0 flex-1 overflow-y-auto py-1">
+          <div
+            onMouseLeave={() => onHoverFamily?.(null)}
+            className="panel-scroll min-h-0 flex-1 overflow-y-auto py-1"
+          >
             {visibleCustom.length > 0 && (
               <>
                 <div className="px-2.5 py-1 text-[10px] font-medium text-paper-muted">
@@ -367,7 +390,9 @@ export function FontFamilySelect({
                     >
                       <button
                         type="button"
+                        onMouseEnter={() => onHoverFamily?.(family)}
                         onClick={() => {
+                          onHoverFamily?.(null);
                           onChange(family);
                           setOpen(false);
                         }}
@@ -413,7 +438,9 @@ export function FontFamilySelect({
                     <button
                       key={font.family}
                       type="button"
+                      onMouseEnter={() => onHoverFamily?.(font.family)}
                       onClick={() => {
+                        onHoverFamily?.(null);
                         onChange(font.family);
                         setOpen(false);
                       }}
@@ -446,7 +473,12 @@ export function FontFamilySelect({
                     <button
                       key={`sys-${family}`}
                       type="button"
+                      onMouseEnter={() => {
+                        void activateSystemFontFamily(family);
+                        onHoverFamily?.(family);
+                      }}
                       onClick={() => {
+                        onHoverFamily?.(null);
                         onChange(family);
                         void activateSystemFontFamily(family);
                         setOpen(false);

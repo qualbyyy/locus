@@ -17,7 +17,14 @@ import {
 } from '../core/fonts';
 import { flattenLayers, mapLayerTree } from '../core/layerTree';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
-import type { Artboard, FontStyle, Layer, Scene, WorkTelemetry } from '../core/types';
+import type {
+  Artboard,
+  FontStyle,
+  Layer,
+  Scene,
+  SceneSnapshot,
+  WorkTelemetry,
+} from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
 import { useTaskStore } from '../education/taskStore';
 import type { SubmissionMetadata } from '../education/taskTypes';
@@ -27,6 +34,8 @@ export const LOCUS_SUBMISSION_ENTRY = 'submission.json';
 export const LOCUS_ASSET_DIR = 'assets';
 export const LOCUS_FONT_DIR = 'fonts';
 export const LOCUS_FONT_MANIFEST = 'fonts/manifest.json';
+export const LOCUS_SNAPSHOT_DIR = 'snapshots';
+export const LOCUS_SNAPSHOT_MANIFEST = 'snapshots/manifest.json';
 
 const MAX_ZIP_ENTRIES = 2000;
 const MAX_SINGLE_ENTRY_BYTES = 64 * 1024 * 1024;
@@ -49,6 +58,15 @@ export function collectUsedAssetIds(scene: Scene): Set<string> {
   for (const layer of flattenLayers(scene.layers)) {
     if (layer.type === 'image' && layer.assetId) {
       used.add(layer.assetId);
+    }
+  }
+  if (scene.snapshots) {
+    for (const snap of scene.snapshots) {
+      for (const layer of flattenLayers(snap.data.layers)) {
+        if (layer.type === 'image' && layer.assetId) {
+          used.add(layer.assetId);
+        }
+      }
     }
   }
   return used;
@@ -445,6 +463,25 @@ export async function buildLocusArchive(
     zip.file(LOCUS_FONT_MANIFEST, JSON.stringify(manifest));
   }
 
+  const snapshots = scene.snapshots ?? [];
+  if (snapshots.length > 0) {
+    const snapManifest: Array<{ id: string; name: string; createdAt: number; entryName: string }> = [];
+    for (const snap of snapshots) {
+      if (!isSafeArchiveId(snap.id)) continue;
+      const entryName = `${LOCUS_SNAPSHOT_DIR}/${snap.id}.json`;
+      zip.file(entryName, JSON.stringify(snap));
+      snapManifest.push({
+        id: snap.id,
+        name: snap.name,
+        createdAt: snap.createdAt,
+        entryName,
+      });
+    }
+    if (snapManifest.length > 0) {
+      zip.file(LOCUS_SNAPSHOT_MANIFEST, JSON.stringify(snapManifest));
+    }
+  }
+
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
@@ -628,6 +665,48 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
         throw err;
       }
       // Игнорируем повреждённый submission.json и открываем саму сцену
+    }
+  }
+
+  const snapManifestEntry = zip.file(LOCUS_SNAPSHOT_MANIFEST);
+  if (snapManifestEntry) {
+    try {
+      const snapManifestText = new TextDecoder().decode(await readBoundedBytes(snapManifestEntry));
+      const snapManifest = JSON.parse(snapManifestText) as unknown;
+      if (Array.isArray(snapManifest)) {
+        const loadedSnapshots: SceneSnapshot[] = [];
+        for (const item of snapManifest) {
+          if (!item || typeof item !== 'object') continue;
+          const meta = item as { id?: unknown; entryName?: unknown };
+          if (typeof meta.id !== 'string' || typeof meta.entryName !== 'string') continue;
+          if (!isSafeArchiveId(meta.id) || !isSafeArchivePath(meta.entryName)) {
+            throw new Error(`Небезопасный путь снимка в архиве: ${meta.entryName}`);
+          }
+          if (!meta.entryName.startsWith(`${LOCUS_SNAPSHOT_DIR}/`)) continue;
+          const snapFile = zip.file(meta.entryName);
+          if (!snapFile) continue;
+          const snapText = new TextDecoder().decode(await readBoundedBytes(snapFile));
+          const parsedSnap = JSON.parse(snapText) as SceneSnapshot;
+          if (
+            parsedSnap &&
+            typeof parsedSnap.id === 'string' &&
+            typeof parsedSnap.name === 'string' &&
+            parsedSnap.data &&
+            Array.isArray(parsedSnap.data.layers) &&
+            parsedSnap.data.layers.every((l) => isValidLayerNode(l, 0))
+          ) {
+            loadedSnapshots.push(parsedSnap);
+          }
+        }
+        if (loadedSnapshots.length > 0) {
+          scene.snapshots = loadedSnapshots;
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && /превышает|Небезопасный/i.test(err.message)) {
+        throw err;
+      }
+      // Ignore malformed snapshots manifest and continue loading scene.
     }
   }
 

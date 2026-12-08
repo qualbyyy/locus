@@ -13,8 +13,8 @@ import {
 } from '../../core/layerTree';
 import { clamp, computeLayerBBoxWithMatrix, IDENTITY_MATRIX } from '../../core/math';
 import { setSmartSelectionGap } from '../../core/smartSelection';
-import { useEditorStore } from '../../core/store';
-import type { BBox, CornerRadius, Layer } from '../../core/types';
+import { pauseHistory, resumeHistory, useEditorStore } from '../../core/store';
+import type { BBox, CornerRadius, Layer, Scene } from '../../core/types';
 import { normalizeCornerRadii } from '../geometry';
 import { resolveLayerLocalBBox } from '../geometryBounds';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../hitTest';
 import {
   applyDraftToPaper,
+  endDragLod,
   rebuildTextLayerItemInPlace,
   restoreDraftToPaper,
 } from '../liveDraftSync';
@@ -95,6 +96,8 @@ type SmartGapDragMode = {
   axis: 'horizontal' | 'vertical';
   orderedIds: string[];
   startGap: number;
+  lastGap: number;
+  baseScene: Scene;
   startPoint: { x: number; y: number };
   hasMoved: boolean;
 };
@@ -119,8 +122,10 @@ export function createSelectTool(): CanvasToolController {
     draftOverrides = new Map();
     lastHoveredMaskId = null;
     if (ctx) {
+      endDragLod(ctx);
       ctx.redrawOverlay({
         draftOverrides: undefined,
+        dragLodActive: false,
         marquee: null,
         hoveredMaskId: null,
         guides: null,
@@ -229,11 +234,14 @@ export function createSelectTool(): CanvasToolController {
       }
 
       if (hitData?.smartGapHandle) {
+        pauseHistory();
         drag = {
           kind: 'smart-gap',
           axis: hitData.smartGapHandle.axis,
           orderedIds: hitData.smartGapHandle.orderedIds,
           startGap: hitData.smartGapHandle.gap,
+          lastGap: hitData.smartGapHandle.gap,
+          baseScene: state.scene,
           startPoint: { ...event.point },
           hasMoved: false,
         };
@@ -373,11 +381,8 @@ export function createSelectTool(): CanvasToolController {
             ? event.point.x - drag.startPoint.x
             : event.point.y - drag.startPoint.y;
         drag.hasMoved = true;
-        setSmartSelectionGap(
-          drag.orderedIds,
-          drag.axis,
-          Math.max(0, Math.round(drag.startGap + delta))
-        );
+        drag.lastGap = Math.max(0, Math.round(drag.startGap + delta));
+        setSmartSelectionGap(drag.orderedIds, drag.axis, drag.lastGap);
         return;
       }
 
@@ -466,8 +471,21 @@ export function createSelectTool(): CanvasToolController {
     onMouseUp(event: ToolPointerEvent, ctx: ToolContext) {
       if (!drag) return;
 
-      if (drag.kind === 'corner-radius' || drag.kind === 'smart-gap') {
+      if (drag.kind === 'corner-radius') {
         reset(ctx);
+        return;
+      }
+
+      if (drag.kind === 'smart-gap') {
+        const activeDrag = drag;
+        resumeHistory();
+        reset(ctx);
+        if (activeDrag.hasMoved) {
+          pauseHistory();
+          useEditorStore.setState({ scene: activeDrag.baseScene, livePreview: null });
+          resumeHistory();
+          setSmartSelectionGap(activeDrag.orderedIds, activeDrag.axis, activeDrag.lastGap);
+        }
         return;
       }
 
@@ -539,6 +557,13 @@ export function createSelectTool(): CanvasToolController {
     },
 
     cancel(ctx: ToolContext) {
+      if (drag?.kind === 'smart-gap') {
+        const baseScene = drag.baseScene;
+        useEditorStore.setState({ scene: baseScene, livePreview: null });
+        resumeHistory();
+        reset(ctx);
+        return;
+      }
       if (drag?.kind === 'move' && cancelAltDuplicateMove(drag)) {
         reset(ctx);
         return;

@@ -63,29 +63,31 @@ export function renderOverlay(
     const zoom = Math.max(0.05, scope.view.zoom);
     const accentHex = state.accentColor || DEFAULT_ACCENT_HEX;
 
-    if (state.grid) {
-      renderGridOverlay(scope, overlayLayer, state.scene, state.grid, zoom);
-    }
-    renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
-    renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
-    renderPrintMarksOverlay(
-      scope,
-      overlayLayer,
-      state.scene,
-      state.showPrintMarks,
-      zoom,
-      state.forceShowPrintZones
-    );
-    renderFoldLinesOverlay(
-      scope,
-      overlayLayer,
-      state.scene,
-      state.showPrintMarks,
-      zoom,
-      state.forceShowPrintZones
-    );
-    if (state.showDpiBadges) {
-      renderReviewDpiBadgesOverlay(scope, overlayLayer, state.scene, zoom);
+    if (!state.trimView) {
+      if (state.grid) {
+        renderGridOverlay(scope, overlayLayer, state.scene, state.grid, zoom);
+      }
+      renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
+      renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
+      renderPrintMarksOverlay(
+        scope,
+        overlayLayer,
+        state.scene,
+        state.showPrintMarks,
+        zoom,
+        state.forceShowPrintZones
+      );
+      renderFoldLinesOverlay(
+        scope,
+        overlayLayer,
+        state.scene,
+        state.showPrintMarks,
+        zoom,
+        state.forceShowPrintZones
+      );
+      if (state.showDpiBadges) {
+        renderReviewDpiBadgesOverlay(scope, overlayLayer, state.scene, zoom);
+      }
     }
 
     const allLayers = flattenLayers(state.scene.layers);
@@ -118,7 +120,8 @@ export function renderOverlay(
         state.draftOverrides,
         zoom,
         accentHex,
-        state.activeGradientTarget ?? 'fill'
+        state.activeGradientTarget ?? 'fill',
+        Boolean(state.dragLodActive)
       );
     } else if (state.activeTool === 'node') {
       const nodeTarget =

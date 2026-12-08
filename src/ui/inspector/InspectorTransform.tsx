@@ -8,6 +8,7 @@ import {
   Link2Off,
 } from 'lucide-react';
 import type { AlignMode } from '../../core/commands';
+import { useEditorStore } from '../../core/store';
 import {
   applyPathCornerRadius,
   getPathCornerRadius,
@@ -204,9 +205,19 @@ export function InspectorTransform({
           ariaLabel="Режим наложения"
           value={layer.blendMode ?? 'normal'}
           options={BLEND_MODE_OPTIONS}
-          onChange={(mode) =>
-            onUpdateLayers([layer.id], { blendMode: mode as BlendMode })
+          onHoverOption={(mode) =>
+            useEditorStore
+              .getState()
+              .setLivePreview(
+                mode
+                  ? { layerIds: [layer.id], patch: { blendMode: mode as BlendMode } }
+                  : null
+              )
           }
+          onChange={(mode) => {
+            useEditorStore.getState().setLivePreview(null);
+            onUpdateLayers([layer.id], { blendMode: mode as BlendMode });
+          }}
         />
       </div>
 

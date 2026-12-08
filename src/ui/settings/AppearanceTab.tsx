@@ -2,8 +2,16 @@ import { useState } from 'react';
 import { inferImageMimeType } from '../../core/assets';
 import { useCanvasBackdropStore } from '../../core/canvasBackdrop';
 import type { AppSettings, SettingsPatch } from '../../core/settings';
-import { getThemePreset, THEME_PRESETS } from '../../core/themes';
+import {
+  getThemePreset,
+  THEME_PRESETS,
+  UI_SCALE_DEFAULT,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  UI_SCALE_STEP,
+} from '../../core/themes';
 import { pickOpenFile } from '../../platform/io';
+import { Slider } from '../controls';
 import { HexColorRow } from '../InspectorControls';
 
 interface AppearanceTabProps {
@@ -154,20 +162,19 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
               </button>
             )}
           </div>
-          <input
-            type="range"
-            min={85}
-            max={125}
-            step={5}
+          <Slider
+            min={UI_SCALE_MIN}
+            max={UI_SCALE_MAX}
+            step={UI_SCALE_STEP}
+            size="md"
             value={settings.uiScale}
-            aria-label="Размер интерфейса"
-            onChange={(e) => updateSettings({ uiScale: Number(e.target.value) })}
-            className="h-1.5 w-full cursor-pointer accent-[var(--color-paper-accent)]"
+            ariaLabel="Размер интерфейса"
+            onChange={(uiScale) => updateSettings({ uiScale })}
           />
-          <div className="flex justify-between text-[10px] text-paper-muted">
-            <span>85%</span>
-            <span>100%</span>
-            <span>125%</span>
+          <div className="flex justify-between text-[10px] text-paper-muted tabular-nums">
+            <span>{UI_SCALE_MIN}%</span>
+            <span>{UI_SCALE_DEFAULT}%</span>
+            <span>{UI_SCALE_MAX}%</span>
           </div>
         </div>
       </div>

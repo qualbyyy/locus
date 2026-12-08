@@ -5,6 +5,8 @@ import {
   mapLayerTree,
 } from '../core/layerTree';
 import { isGradientPaint } from '../core/paint';
+import { resolvePerformanceConfig } from '../core/performance';
+import { useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Layer, PathLayer, TextLayer } from '../core/types';
 import { resolveLayerLocalBBox } from './geometryBounds';
@@ -33,6 +35,83 @@ export function rebuildTextLayerItemInPlace(
   rebuilt.remove();
 }
 
+interface StashedShadow {
+  shadowBlur: number;
+  shadowColor: paper.Color | null;
+}
+
+interface DragLodSession {
+  hiddenItems: Map<paper.Item, boolean>;
+  stashedShadows: Map<paper.Item, StashedShadow>;
+}
+
+const dragLodSessions = new WeakMap<paper.PaperScope, DragLodSession>();
+
+function getOrCreateDragLodSession(scope: paper.PaperScope): DragLodSession {
+  let session = dragLodSessions.get(scope);
+  if (!session) {
+    session = {
+      hiddenItems: new Map(),
+      stashedShadows: new Map(),
+    };
+    dragLodSessions.set(scope, session);
+  }
+  return session;
+}
+
+function stashItemShadows(item: paper.Item, session: DragLodSession): void {
+  if (!session.stashedShadows.has(item) && (item.shadowBlur > 0 || item.shadowColor)) {
+    session.stashedShadows.set(item, {
+      shadowBlur: item.shadowBlur,
+      shadowColor: item.shadowColor,
+    });
+    item.shadowBlur = 0;
+    item.shadowColor = null;
+  }
+  if (item.children) {
+    for (const child of item.children) {
+      stashItemShadows(child, session);
+    }
+  }
+}
+
+function countLayerAnchors(layer: Layer): number {
+  if (layer.type === 'path') {
+    let total = 0;
+    for (const sp of layer.subpaths) {
+      total += sp.anchors.length;
+    }
+    return total;
+  }
+  if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
+    let total = 0;
+    for (const child of layer.children) {
+      total += countLayerAnchors(child);
+    }
+    return total;
+  }
+  return 1;
+}
+
+export function endDragLod(ctx: ToolContext): void {
+  const session = dragLodSessions.get(ctx.scope);
+  if (!session) return;
+  for (const [item, wasVisible] of session.hiddenItems.entries()) {
+    if (item.project) {
+      item.visible = wasVisible;
+    }
+  }
+  for (const [item, shadow] of session.stashedShadows.entries()) {
+    if (item.project) {
+      item.shadowBlur = shadow.shadowBlur;
+      item.shadowColor = shadow.shadowColor;
+    }
+  }
+  session.hiddenItems.clear();
+  session.stashedShadows.clear();
+  dragLodSessions.delete(ctx.scope);
+}
+
 export function applyDraftToPaper(
   ctx: ToolContext,
   overrides: Map<string, Partial<Layer>>,
@@ -40,11 +119,58 @@ export function applyDraftToPaper(
 ): void {
   const itemMap = ctx.getItemMap();
   const layers = useEditorStore.getState().scene.layers;
+  const perf = resolvePerformanceConfig(
+    useSettingsStore.getState().settings.performanceMode
+  );
+
+  let isTransformDrag = false;
+  let totalAnchors = 0;
+  for (const [layerId, patch] of overrides.entries()) {
+    if (
+      'x' in patch ||
+      'y' in patch ||
+      'rotation' in patch ||
+      'scaleX' in patch ||
+      'scaleY' in patch ||
+      'width' in patch ||
+      'height' in patch
+    ) {
+      isTransformDrag = true;
+    }
+    const base = findLayerById(layers, layerId);
+    if (base) {
+      totalAnchors += countLayerAnchors(base);
+    }
+  }
+
+  const useWireframeLod =
+    isTransformDrag &&
+    (overrides.size >= perf.dragLodLayerThreshold ||
+      totalAnchors > perf.dragLodAnchorThreshold);
+  const suppressShadows = isTransformDrag && perf.suppressDragShadows;
+  const session =
+    useWireframeLod || suppressShadows
+      ? getOrCreateDragLodSession(ctx.scope)
+      : null;
 
   for (const [layerId, patch] of overrides.entries()) {
     const base = findLayerById(layers, layerId);
     const item = itemMap.get(layerId);
     if (!base || !item) continue;
+    item.data = { ...item.data, draftDirty: true };
+
+    if (session && useWireframeLod) {
+      if (!session.hiddenItems.has(item)) {
+        session.hiddenItems.set(item, item.visible);
+      }
+      item.visible = false;
+      continue;
+    }
+
+    if (session && suppressShadows) {
+      stashItemShadows(item, session);
+    }
+
     const merged = { ...base, ...patch } as Layer;
     applyLayerMatrixToItem(ctx.scope, item, merged);
 
@@ -122,7 +248,12 @@ export function applyDraftToPaper(
     }
   }
 
-  ctx.redrawOverlay({ draftOverrides: overrides, marquee: null, guides });
+  ctx.redrawOverlay({
+    draftOverrides: overrides,
+    dragLodActive: useWireframeLod,
+    marquee: null,
+    guides,
+  });
   ctx.scope.view.update();
 }
 

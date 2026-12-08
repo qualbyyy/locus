@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEditorStore } from '../../core/store';
 import {
   Copy,
   Crop,
@@ -142,12 +143,25 @@ export function InspectorMultiSelect({
             ariaLabel="Режим наложения"
             value={selectedLayers[0].blendMode ?? 'normal'}
             options={BLEND_MODE_OPTIONS}
-            onChange={(mode) =>
+            onHoverOption={(mode) =>
+              useEditorStore
+                .getState()
+                .setLivePreview(
+                  mode
+                    ? {
+                        layerIds: selectedLayers.map((l) => l.id),
+                        patch: { blendMode: mode as BlendMode },
+                      }
+                    : null
+                )
+            }
+            onChange={(mode) => {
+              useEditorStore.getState().setLivePreview(null);
               onUpdateLayers(
                 selectedLayers.map((l) => l.id),
                 { blendMode: mode as BlendMode }
-              )
-            }
+              );
+            }}
           />
         </div>
       </div>
