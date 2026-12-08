@@ -278,7 +278,15 @@ export function MenuBar({
           { label: 'Сохранить как…', shortcut: 'Ctrl+Shift+S', onClick: () => actions.onOpenSaveAs?.('locus') },
           { label: 'Снимки версий…', onClick: () => actions.onOpenSnapshots?.() },
           ...(actions.onOpenSubmitWork
-            ? [{ label: 'Сдать преподавателю…', onClick: actions.onOpenSubmitWork }]
+            ? [
+                isTauri()
+                  ? { label: 'Сдать преподавателю…', onClick: actions.onOpenSubmitWork }
+                  : {
+                      label: 'Сдать преподавателю…',
+                      locked: true,
+                      onClick: () => actions.onLockedFeature?.('Сдать преподавателю'),
+                    },
+              ]
             : []),
           { label: 'Импорт изображения…', onClick: actions.onImportImage },
           { label: 'Импорт SVG (вектор)…', onClick: actions.onImportSvg },

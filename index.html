@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" style="background:#0e0e10;color:#f4f4f6;">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,6 +13,54 @@
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <title>Locus</title>
     <style>
+      html,
+      body {
+        margin: 0;
+        background: #0e0e10;
+        color: #f4f4f6;
+      }
+      .locus-splash {
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #0e0e10;
+        color: #f4f4f6;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      .locus-splash-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .locus-splash-title {
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .locus-splash-demo {
+        display: none;
+        border-radius: 9999px;
+        background: #f4f4f6;
+        color: #09090b;
+        padding: 2px 7px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+      }
+      .locus-splash-demo.is-visible {
+        display: inline-block;
+      }
+      .locus-splash-spinner {
+        width: 18px;
+        height: 18px;
+        border-radius: 9999px;
+        border: 2px solid rgba(244, 244, 246, 0.16);
+        border-top-color: #f4f4f6;
+        animation: locus-splash-spin 0.75s linear infinite;
+      }
       @keyframes locus-splash-spin {
         to {
           transform: rotate(360deg);
@@ -20,12 +68,10 @@
       }
     </style>
   </head>
-  <body style="margin:0;background:#0e0e10;color:#f4f4f6;">
+  <body>
     <div id="root">
-      <div
-        style="height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0e0e10;color:#f4f4f6;font-family:system-ui,-apple-system,sans-serif;"
-      >
-        <div style="display:flex;align-items:center;gap:10px;">
+      <div class="locus-splash">
+        <div class="locus-splash-brand">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="80 76 372 350" width="22" height="22" aria-hidden="true">
             <path d="M 199.36 87.36 C 185.87 92.39, 174.50 102.15, 162.24 109.76 C 138.38 126.96, 106.86 138.41, 95.36 168.00 C 93.86 172.64, 92.86 177.40, 91.52 182.08 C 90.03 251.22, 91.27 321.00, 92.16 390.08 C 93.84 398.20, 98.00 406.86, 106.56 409.92 C 110.09 410.89, 113.94 410.48, 117.44 409.60 C 121.39 407.71, 124.25 404.69, 128.00 402.56 C 163.33 372.80, 202.65 341.09, 216.32 295.36 C 217.29 289.60, 218.59 283.92, 219.20 278.08 C 218.75 218.93, 220.08 159.81, 219.20 100.80 C 218.84 99.72, 217.82 98.79, 217.92 97.60 C 214.97 90.07, 207.08 86.46, 199.36 87.36 Z" fill="currentColor"/>
             <path d="M 119.36 413.76 C 128.03 415.42, 137.12 413.63, 145.92 414.40 C 181.14 413.63, 217.07 414.32, 252.16 414.08 C 256.85 414.08, 261.55 414.08, 266.24 414.08 C 303.31 416.21, 339.36 401.49, 362.56 372.16 C 368.30 365.36, 373.17 357.95, 377.28 350.08 C 383.23 340.19, 388.92 330.11, 394.56 320.00 C 403.31 304.65, 411.86 290.11, 420.48 274.56 C 420.36 273.71, 420.78 272.73, 420.16 272.00 C 399.13 270.51, 377.44 271.78, 356.16 271.36 C 334.78 271.61, 313.10 270.55, 292.16 272.64 C 280.34 275.22, 268.48 278.72, 257.60 284.48 C 250.56 288.63, 243.82 293.27, 237.44 298.56 C 233.99 301.82, 230.51 305.03, 227.20 308.48 C 194.65 346.91, 161.92 386.34, 119.36 413.76 Z" fill="currentColor" fill-opacity="0.86"/>
@@ -35,16 +81,13 @@
               <rect x="394.56" y="125.76" width="48.32" height="48.64" rx="14.40" ry="14.40" stroke="none"/>
             </g>
           </svg>
-          <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;">Locus</span>
-          <span id="locus-splash-demo" style="display:none;border-radius:9999px;background:#f4f4f6;color:#09090b;padding:2px 7px;font-size:10px;font-weight:700;letter-spacing:0.06em;">DEMO</span>
+          <span class="locus-splash-title">Locus</span>
+          <span id="locus-splash-demo" class="locus-splash-demo">DEMO</span>
         </div>
-        <div
-          aria-label="Загрузка"
-          style="width:18px;height:18px;border-radius:9999px;border:2px solid rgba(244,244,246,0.16);border-top-color:#f4f4f6;animation:locus-splash-spin 0.75s linear infinite;"
-        ></div>
+        <div aria-label="Загрузка" class="locus-splash-spinner"></div>
       </div>
     </div>
-    <script>if(!('__TAURI_INTERNALS__' in window)){var d=document.getElementById('locus-splash-demo');if(d)d.style.display='inline-block';document.title='Locus — веб-демо';}</script>
+    <script>if(!('__TAURI_INTERNALS__' in window)){var d=document.getElementById('locus-splash-demo');if(d)d.classList.add('is-visible');document.title='Locus — веб-демо';}</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
