@@ -175,13 +175,18 @@ export async function saveProjectDialog(): Promise<string | null> {
   const telemetry = getEffectiveWorkTelemetry(scene);
   const hasTelemetry =
     telemetry.activeSeconds > 0 || telemetry.commandCount > 0 || telemetry.importedExternalVector;
-  const bytes = await buildLocusArchive(hasTelemetry ? { ...scene, telemetry } : scene);
+  const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
+  const activeSubmission = useReviewStore.getState().activeSubmission;
+  const bytes = await buildLocusArchive(sceneToSave, activeSubmission ?? undefined);
   const target = await saveFileBytes(bytes, {
     defaultName: locusFileName(scene.name),
     filters: [{ name: 'Locus Project', extensions: ['locus'] }],
   });
   if (target !== null) {
     useEditorStore.getState().setDirty(false);
+    if (activeSubmission) {
+      useReviewStore.getState().markReviewSaved(bytes);
+    }
     void clearSceneDraft();
   }
   return target;

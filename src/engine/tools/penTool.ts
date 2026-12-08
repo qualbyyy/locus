@@ -78,9 +78,10 @@ export function createPenTool(): CanvasToolController {
     const pathCount =
       flattenLayers(state.scene.layers).filter((l) => l.type === 'path').length + 1;
 
-    const stroke =
-      cloneStroke(state.defaultStroke) ?? (closed ? null : { ...DEFAULT_PEN_STROKE });
     const fill = closed ? clonePaint(state.defaultFill) : null;
+    const stroke =
+      cloneStroke(state.defaultStroke) ??
+      (!closed || !fill ? { ...DEFAULT_PEN_STROKE } : null);
 
     const layer: PathLayer = {
       id: createLayerId('path'),

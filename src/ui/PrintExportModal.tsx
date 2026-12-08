@@ -99,6 +99,9 @@ export function PrintExportModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Печатный PDF"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -115,6 +118,8 @@ export function PrintExportModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Закрыть"
+            title="Закрыть (Esc)"
             className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
@@ -161,7 +166,9 @@ export function PrintExportModal({
               />
             </div>
             <span className="text-[10px] text-paper-muted">
-              Сплошные заливки, обводки и текст записываются в CMYK (чёрный #000000 = 0/0/0/100)
+              {colorSpace === 'cmyk'
+                ? 'Сплошные заливки, обводки и текст записываются в CMYK (чёрный #000000 = 0/0/0/100)'
+                : 'Цвета сохраняются в DeviceRGB для экранов и цифровой печати'}
             </span>
           </div>
 

@@ -177,6 +177,17 @@ export function useCanvasViewport({
     [fitBoxInView, rigRef, sceneRef]
   );
 
+  const focusPoint = useCallback(
+    (x: number, y: number) => {
+      const rig = rigRef.current;
+      if (!rig) return;
+      rig.scope.view.center = new rig.scope.Point(x, y);
+      rig.scope.view.update();
+      setViewTick((t) => t + 1);
+    },
+    [rigRef]
+  );
+
   const fitArtboard = useCallback(() => {
     focusArtboard(activeArtboardIdRef.current);
   }, [activeArtboardIdRef, focusArtboard]);
@@ -367,6 +378,7 @@ export function useCanvasViewport({
     viewTick,
     fitArtboard,
     focusArtboard,
+    focusPoint,
     zoomToSelection,
     resetZoom100,
     zoomIn,

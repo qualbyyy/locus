@@ -19,7 +19,7 @@ import {
   multiplyMatrices,
   type Matrix2D,
 } from '../core/math';
-import { clonePaint, cloneStroke, getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, sanitizeDashArray } from '../core/paint';
+import { clonePaint, cloneStroke, getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, resolveLayerFills, resolveLayerStrokes, sanitizeDashArray } from '../core/paint';
 import { mmToPt } from '../core/units';
 import {
   computeTextOnPathLocalBBox,
@@ -296,7 +296,12 @@ function layerGraphicsState(
   return page.node.newExtGState('GS', dict).toString();
 }
 
-function buildGradientFunction(doc: PDFDocument, grad: GradientPaint): PDFRef {
+function buildGradientFunction(
+  doc: PDFDocument,
+  grad: GradientPaint,
+  colorSpace: PdfColorSpace = 'rgb',
+  swatchCmykByHex?: Map<string, CmykColor>
+): PDFRef {
   let stops = normalizeGradientStops(grad.stops);
   if (stops[0].offset > 1e-6) {
     stops = [{ ...stops[0], offset: 0 }, ...stops];
@@ -306,8 +311,8 @@ function buildGradientFunction(doc: PDFDocument, grad: GradientPaint): PDFRef {
   }
 
   const segments: Array<{
-    from: [number, number, number];
-    to: [number, number, number];
+    from: number[];
+    to: number[];
     endOffset: number;
   }> = [];
 
@@ -315,19 +320,29 @@ function buildGradientFunction(doc: PDFDocument, grad: GradientPaint): PDFRef {
     const a = stops[i];
     const b = stops[i + 1];
     if (b.offset - a.offset <= 1e-6) continue;
-    const ca = parseColorToRgba(a.color) ?? [0, 0, 0, 1];
-    const cb = parseColorToRgba(b.color) ?? [0, 0, 0, 1];
-    segments.push({
-      from: [ca[0] / 255, ca[1] / 255, ca[2] / 255],
-      to: [cb[0] / 255, cb[1] / 255, cb[2] / 255],
-      endOffset: b.offset,
-    });
+    if (colorSpace === 'cmyk') {
+      const ca = toCmykChannels(a.color, swatchCmykByHex);
+      const cb = toCmykChannels(b.color, swatchCmykByHex);
+      segments.push({
+        from: [ca[0], ca[1], ca[2], ca[3]],
+        to: [cb[0], cb[1], cb[2], cb[3]],
+        endOffset: b.offset,
+      });
+    } else {
+      const ca = parseColorToRgba(a.color) ?? [0, 0, 0, 1];
+      const cb = parseColorToRgba(b.color) ?? [0, 0, 0, 1];
+      segments.push({
+        from: [ca[0] / 255, ca[1] / 255, ca[2] / 255],
+        to: [cb[0] / 255, cb[1] / 255, cb[2] / 255],
+        endOffset: b.offset,
+      });
+    }
   }
 
   if (segments.length <= 1) {
     const seg = segments[0] ?? {
-      from: [0, 0, 0] as [number, number, number],
-      to: [1, 1, 1] as [number, number, number],
+      from: colorSpace === 'cmyk' ? [0, 0, 0, 1] : [0, 0, 0],
+      to: colorSpace === 'cmyk' ? [0, 0, 0, 0] : [1, 1, 1],
     };
     return doc.context.register(
       doc.context.obj({
@@ -375,19 +390,23 @@ function registerGradientPattern(
   localBox: BBox,
   sceneHeight: number,
   scale: number,
-  counterRef: { value: number }
+  counterRef: { value: number },
+  colorSpace: PdfColorSpace = 'rgb',
+  swatchCmykByHex?: Map<string, CmykColor>,
+  originOffset = 0
 ): string {
   const map = toPdf(worldMatrix, sceneHeight, scale);
   const endpoints = resolveGradientEndpoints(grad, localBox);
   const p0 = map(endpoints.origin);
   const p1 = map(endpoints.destination);
-  const fnRef = buildGradientFunction(page.doc, grad);
+  const fnRef = buildGradientFunction(page.doc, grad, colorSpace, swatchCmykByHex);
+  const pdfColorSpace = PDFName.of(colorSpace === 'cmyk' ? 'DeviceCMYK' : 'DeviceRGB');
 
   const shading =
     grad.kind === 'radial'
       ? page.doc.context.obj({
           ShadingType: 3,
-          ColorSpace: PDFName.of('DeviceRGB'),
+          ColorSpace: pdfColorSpace,
           Coords: [
             p0.x,
             p0.y,
@@ -401,7 +420,7 @@ function registerGradientPattern(
         })
       : page.doc.context.obj({
           ShadingType: 2,
-          ColorSpace: PDFName.of('DeviceRGB'),
+          ColorSpace: pdfColorSpace,
           Coords: [p0.x, p0.y, p1.x, p1.y],
           Function: fnRef,
           Extend: [true, true],
@@ -412,6 +431,9 @@ function registerGradientPattern(
     Type: PDFName.of('Pattern'),
     PatternType: 2,
     Shading: shadingRef,
+    ...(originOffset > 0
+      ? { Matrix: [1, 0, 0, 1, originOffset, originOffset] }
+      : {}),
   });
   const patternRef = page.doc.context.register(pattern);
 
@@ -493,15 +515,18 @@ function paintPath(
   graphicsState: string | null,
   patternCounter: { value: number },
   colorSpace: PdfColorSpace,
-  swatchCmykByHex?: Map<string, CmykColor>
+  swatchCmykByHex?: Map<string, CmykColor>,
+  originOffset = 0
 ): void {
   const { subpaths, extrudeFaces } = resolveEffectivePathGeometry(layer);
-  const hasFill = !isInvisibleColor(layer.fill);
-  const hasStroke = Boolean(
-    layer.stroke &&
-      layer.stroke.width > 0 &&
-      !isInvisibleColor(layer.stroke.color)
+  const fills = resolveLayerFills(layer).filter(
+    (f) => f.visible && !isInvisibleColor(f.paint)
   );
+  const strokes = resolveLayerStrokes(layer).filter(
+    (s) => s.visible && s.stroke.width > 0 && !isInvisibleColor(s.stroke.color)
+  );
+  const hasFill = fills.length > 0;
+  const hasStroke = strokes.length > 0;
   const localBox = computeSubPathsBBox(subpaths);
 
   page.pushOperators(pushGraphicsState());
@@ -515,16 +540,19 @@ function paintPath(
     page.pushOperators(fill());
   }
 
-  if (hasFill) {
-    if (isGradientPaint(layer.fill)) {
+  const applyFillOp = (paint: Paint) => {
+    if (isGradientPaint(paint)) {
       const patternName = registerGradientPattern(
         page,
-        layer.fill,
+        paint,
         worldMatrix,
         localBox,
         sceneHeight,
         scale,
-        patternCounter
+        patternCounter,
+        colorSpace,
+        swatchCmykByHex,
+        originOffset
       );
       page.pushOperators(
         PDFOperator.of(PDFOperatorNames.NonStrokingColorspace, [
@@ -535,11 +563,11 @@ function paintPath(
         ])
       );
     } else {
-      page.pushOperators(toFillColorOp(layer.fill as string, colorSpace, swatchCmykByHex));
+      page.pushOperators(toFillColorOp(paint as string, colorSpace, swatchCmykByHex));
     }
-  }
-  if (hasStroke) {
-    const s = layer.stroke!;
+  };
+
+  const applyStrokeOp = (s: NonNullable<PathLayer['stroke']>) => {
     if (isGradientPaint(s.color)) {
       const patternName = registerGradientPattern(
         page,
@@ -548,7 +576,10 @@ function paintPath(
         localBox,
         sceneHeight,
         scale,
-        patternCounter
+        patternCounter,
+        colorSpace,
+        swatchCmykByHex,
+        originOffset
       );
       page.pushOperators(
         PDFOperator.of(PDFOperatorNames.StrokingColorspace, [
@@ -575,21 +606,39 @@ function paintPath(
         )
       );
     }
-  }
-
-  traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+  };
 
   const evenOdd = layer.fillRule === 'evenodd';
-  if (hasFill && hasStroke) {
-    page.pushOperators(
-      evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOddAndStroke) : fillAndStroke()
-    );
-  } else if (hasFill) {
-    page.pushOperators(evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
-  } else if (hasStroke) {
-    page.pushOperators(stroke());
+  if (fills.length <= 1 && strokes.length <= 1) {
+    if (hasFill) applyFillOp(fills[0].paint);
+    if (hasStroke) applyStrokeOp(strokes[0].stroke);
+    traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+    if (hasFill && hasStroke) {
+      page.pushOperators(
+        evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOddAndStroke) : fillAndStroke()
+      );
+    } else if (hasFill) {
+      page.pushOperators(evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
+    } else if (hasStroke) {
+      page.pushOperators(stroke());
+    } else {
+      page.pushOperators(endPath());
+    }
   } else {
-    page.pushOperators(endPath());
+    for (const f of fills) {
+      page.pushOperators(pushGraphicsState());
+      applyFillOp(f.paint);
+      traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
+      page.pushOperators(popGraphicsState());
+    }
+    for (const s of strokes) {
+      page.pushOperators(pushGraphicsState());
+      applyStrokeOp(s.stroke);
+      traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(stroke());
+      page.pushOperators(popGraphicsState());
+    }
   }
 
   page.pushOperators(popGraphicsState());
@@ -654,7 +703,8 @@ function drawTextLayer(
   patternCounter: { value: number },
   sceneLayers: Layer[],
   colorSpace: PdfColorSpace,
-  swatchCmykByHex?: Map<string, CmykColor>
+  swatchCmykByHex?: Map<string, CmykColor>,
+  originOffset = 0
 ): void {
   const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);
   const localBox = hostPath
@@ -682,7 +732,10 @@ function drawTextLayer(
         localBox,
         sceneHeight,
         scale,
-        patternCounter
+        patternCounter,
+        colorSpace,
+        swatchCmykByHex,
+        originOffset
       )
     : null;
 
@@ -1040,7 +1093,8 @@ async function drawLayerList(
   swatchCmykByHex?: Map<string, CmykColor>,
   sceneLayers: Layer[] = layers,
   parentOpacity = 1,
-  ocgRegistry?: PdfOcgRegistry | null
+  ocgRegistry?: PdfOcgRegistry | null,
+  originOffset = 0
 ): Promise<void> {
   const maskLayers = collectMaskLayersInList(layers);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));
@@ -1116,7 +1170,8 @@ async function drawLayerList(
         swatchCmykByHex,
         sceneLayers,
         effectiveOpacity,
-        null
+        null,
+        originOffset
       );
       page.pushOperators(popGraphicsState());
     } else if (layer.type === 'frame' || layer.type === 'instance') {
@@ -1153,7 +1208,8 @@ async function drawLayerList(
           gs,
           patternCounter,
           colorSpace,
-          swatchCmykByHex
+          swatchCmykByHex,
+          originOffset
         );
       }
       page.pushOperators(pushGraphicsState());
@@ -1173,12 +1229,13 @@ async function drawLayerList(
         swatchCmykByHex,
         sceneLayers,
         effectiveOpacity,
-        null
+        null,
+        originOffset
       );
       page.pushOperators(popGraphicsState());
     } else if (layer.type === 'path') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
-      paintPath(page, layer, worldMatrix, sceneHeight, scale, graphicsState, patternCounter, colorSpace, swatchCmykByHex);
+      paintPath(page, layer, worldMatrix, sceneHeight, scale, graphicsState, patternCounter, colorSpace, swatchCmykByHex, originOffset);
     } else if (layer.type === 'text') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
       const { font, resourceName } = await resolveFont(page, layer, fontCache);
@@ -1194,7 +1251,8 @@ async function drawLayerList(
         patternCounter,
         sceneLayers,
         colorSpace,
-        swatchCmykByHex
+        swatchCmykByHex,
+        originOffset
       );
     } else if (layer.type === 'image') {
       const graphicsState = layerGraphicsState(page, layer, effectiveOpacity);
@@ -1399,7 +1457,8 @@ async function renderScenePage(
     swatchCmykByHex,
     renderLayers,
     1,
-    ocgRegistry
+    ocgRegistry,
+    originOffset
   );
 
   if (hasBoxWrapper) {

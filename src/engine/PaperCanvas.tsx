@@ -24,6 +24,7 @@ import { type PaperRig, usePaperRig } from './canvas/usePaperRig';
 export interface PaperCanvasHandle {
   fitArtboard: () => void;
   focusArtboard: (artboardId: string) => void;
+  focusPoint: (x: number, y: number) => void;
   zoomToSelection: () => void;
   resetZoom100: () => void;
   zoomIn: () => void;
@@ -142,6 +143,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       () => ({
         fitArtboard: viewport.fitArtboard,
         focusArtboard: viewport.focusArtboard,
+        focusPoint: viewport.focusPoint,
         zoomToSelection: viewport.zoomToSelection,
         resetZoom100: viewport.resetZoom100,
         zoomIn: viewport.zoomIn,
@@ -154,6 +156,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         pointer.finishActiveTool,
         viewport.fitArtboard,
         viewport.focusArtboard,
+        viewport.focusPoint,
         viewport.resetZoom100,
         viewport.zoomIn,
         viewport.zoomOut,

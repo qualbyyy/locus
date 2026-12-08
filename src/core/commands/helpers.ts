@@ -9,6 +9,7 @@ import {
   reconcileLayerRefs,
 } from '../layerTree';
 import { useEditorStore } from '../store';
+import { useReviewStore } from '../../education/reviewStore';
 import type { Layer, Scene, StrokeStyle, TextLayer } from '../types';
 
 let fallbackCounter = 0;
@@ -33,6 +34,9 @@ export const DEFAULT_RESTORE_STROKE: StrokeStyle = {
 
 export function commitScene(recipe: (scene: Scene) => Scene): Scene {
   const prevScene = useEditorStore.getState().scene;
+  if (useReviewStore.getState().isReviewReadOnly) {
+    return prevScene;
+  }
   let nextScene = recipe(prevScene);
   if (nextScene === prevScene) {
     return prevScene;
@@ -151,7 +155,7 @@ function removeTargetsEverywhere(
   const next: Layer[] = [];
   for (const raw of layers) {
     let cur = raw;
-    if (cur.type === 'group') {
+    if (isContainerLayer(cur)) {
       const sub = removeTargetsEverywhere(cur.children, targetIds, anchorId, replacementLayers);
       if (sub.inserted) inserted = true;
       if (sub.next !== cur.children) {
@@ -227,7 +231,7 @@ export function replacePerIdInList(
   const next: Layer[] = [];
   for (const rawLayer of layers) {
     let layer = rawLayer;
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       const nextChildren = replacePerIdInList(layer.children, replacements);
       if (nextChildren !== layer.children) {
         layer = { ...layer, children: nextChildren };

@@ -10,7 +10,7 @@ import {
   type ImageTraceOptions,
 } from '../../engine/imageTrace';
 import { computeKnifeSlice, computeScissorsCut } from '../../engine/knife';
-import { findLayerById, flattenLayers, mapLayerTree } from '../layerTree';
+import { findLayerById, flattenLayers, isContainerLayer, mapLayerTree } from '../layerTree';
 import { normalizePathLayer } from '../math';
 import { clonePaint, cloneStroke } from '../paint';
 import { useEditorStore } from '../store';
@@ -131,7 +131,9 @@ export function outlineStrokeLayers(layerIds: string[]): PathLayer[] {
         subpaths: outlined.subpaths,
         fillRule: outlined.fillRule,
         fill: clonePaint(layer.stroke.color),
+        fills: undefined,
         stroke: null,
+        strokes: [],
       };
       replacements.set(layer.id, [converted]);
       resultSelected.push(converted);
@@ -139,6 +141,7 @@ export function outlineStrokeLayers(layerIds: string[]): PathLayer[] {
       const strippedBase: PathLayer = {
         ...layer,
         stroke: null,
+        strokes: [],
       };
       const strokeLayer: PathLayer = {
         id: createLayerId('path'),
@@ -217,7 +220,7 @@ export function expandLayerAppearance(layerIds: string[]): PathLayer[] {
       const next: Layer[] = [];
 
       for (const layer of layers) {
-        if (layer.type === 'group') {
+        if (isContainerLayer(layer)) {
           const nextChildren = expandInList(layer.children);
           if (nextChildren !== layer.children) {
             changed = true;

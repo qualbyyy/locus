@@ -129,6 +129,9 @@ export function SettingsModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Настройки Locus"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();

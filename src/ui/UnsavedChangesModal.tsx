@@ -28,11 +28,6 @@ export function UnsavedChangesModal({
         event.preventDefault();
         event.stopPropagation();
         if (!isSaving) onCancel();
-        return;
-      }
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        if (!isSaving) onSave();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);

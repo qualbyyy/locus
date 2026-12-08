@@ -223,12 +223,12 @@ export function InspectorText({
                 fontStyle: isItalic ? 'normal' : 'italic',
               })
             }
-            className={`flex h-6 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+            className={`flex h-7 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
               !italicAvailable
-                ? 'cursor-not-allowed border-paper-border bg-paper-bg text-paper-muted opacity-45'
+                ? 'cursor-not-allowed border-transparent bg-ui-control text-paper-muted opacity-45'
                 : isItalic
-                  ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
-                  : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                  ? 'border-transparent ui-seg-active'
+                  : 'border-transparent bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
             }`}
           >
             <Italic className="h-3.5 w-3.5" strokeWidth={1.75} />

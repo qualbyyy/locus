@@ -33,7 +33,9 @@ export function ToggleRow({
       >
         <span
           className={`h-3.5 w-3.5 shrink-0 rounded-full shadow-sm transition-transform duration-200 ease-out ${
-            checked ? 'translate-x-[1.125rem] bg-[var(--tool-active-fg)]' : 'translate-x-0 bg-white'
+            checked
+              ? 'translate-x-[1.125rem] bg-[var(--tool-active-fg)]'
+              : 'translate-x-0 bg-[var(--bg-modal)] ring-1 ring-black/15'
           }`}
         />
       </button>

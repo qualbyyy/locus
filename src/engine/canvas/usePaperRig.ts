@@ -66,6 +66,117 @@ export function applyLivePreviewToScene(
   return nextLayers === scene.layers ? scene : { ...scene, layers: nextLayers };
 }
 
+export interface ReferenceImageCacheEntry {
+  dataUrl: string;
+  img: HTMLImageElement;
+  loaded: boolean;
+}
+
+export function renderReferenceLayer(
+  rig: Pick<PaperRig, 'scope' | 'artboardLayer' | 'referenceLayer' | 'sceneLayer'>,
+  targetScene: Scene,
+  activeAbId: string,
+  refState: TracingReferenceState | null,
+  refImageCacheRef: { current: ReferenceImageCacheEntry | null },
+  onAsyncImageLoaded?: (dataUrl: string) => void
+): void {
+  const { scope, artboardLayer, referenceLayer, sceneLayer } = rig;
+  scope.activate();
+  referenceLayer.removeChildren();
+
+  if (!refState || !refState.visible || !refState.dataUrl) {
+    if (!refState || !refState.dataUrl) {
+      refImageCacheRef.current = null;
+    }
+    referenceLayer.visible = false;
+    sceneLayer.activate();
+    scope.view.update(true);
+    return;
+  }
+
+  referenceLayer.visible = true;
+  // Reposition before activating: Paper.js insertAbove detaches and switches activeLayer
+  if (refState.placement === 'over') {
+    referenceLayer.insertAbove(sceneLayer);
+  } else {
+    referenceLayer.insertAbove(artboardLayer);
+  }
+  referenceLayer.activate();
+
+  const ab = getActiveArtboard(targetScene, activeAbId);
+  const fitRaster = (raster: paper.Raster, w: number, h: number) => {
+    if (raster.parent !== referenceLayer) {
+      referenceLayer.addChild(raster);
+    }
+    const scale = Math.min(
+      ab.width / Math.max(1, w),
+      ab.height / Math.max(1, h)
+    );
+    raster.applyMatrix = false;
+    raster.scaling = new scope.Point(scale, scale);
+    raster.position = new scope.Point(ab.x + ab.width / 2, ab.y + ab.height / 2);
+    raster.opacity = clamp(refState.opacity, 0.1, 0.9);
+    raster.locked = true;
+  };
+
+  const cached = refImageCacheRef.current;
+  if (cached && cached.dataUrl === refState.dataUrl) {
+    if (cached.loaded) {
+      const raster = new scope.Raster(cached.img);
+      fitRaster(raster, cached.img.naturalWidth || 100, cached.img.naturalHeight || 100);
+    }
+    sceneLayer.activate();
+    scope.view.update(true);
+    return;
+  }
+  if (typeof Image !== 'undefined') {
+    const img = new Image();
+    const entry: ReferenceImageCacheEntry = {
+      dataUrl: refState.dataUrl,
+      img,
+      loaded: false,
+    };
+    refImageCacheRef.current = entry;
+    img.onload = () => {
+      if (refImageCacheRef.current !== entry || entry.loaded) return;
+      entry.loaded = true;
+      onAsyncImageLoaded?.(refState.dataUrl);
+    };
+    img.onerror = () => {
+      if (refImageCacheRef.current === entry) {
+        refImageCacheRef.current = null;
+      }
+    };
+    img.src = refState.dataUrl;
+    if (img.complete && img.naturalWidth > 0) {
+      entry.loaded = true;
+      img.onload = null;
+      const raster = new scope.Raster(img);
+      fitRaster(raster, img.naturalWidth, img.naturalHeight);
+    }
+  } else {
+    const raster = new scope.Raster(refState.dataUrl);
+    if (raster.parent !== referenceLayer) {
+      referenceLayer.addChild(raster);
+    }
+    raster.applyMatrix = false;
+    raster.opacity = clamp(refState.opacity, 0.1, 0.9);
+    raster.locked = true;
+    if (raster.loaded) {
+      fitRaster(raster, raster.width || 100, raster.height || 100);
+    } else {
+      raster.onLoad = () => {
+        if (!raster.project) return;
+        fitRaster(raster, raster.width || 100, raster.height || 100);
+        scope.view?.update(true);
+      };
+    }
+  }
+
+  sceneLayer.activate();
+  scope.view.update(true);
+}
+
 export interface PaperRig {
   scope: paper.PaperScope;
   artboardLayer: paper.Layer;
@@ -142,11 +253,7 @@ export function usePaperRig({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rigRef = useRef<PaperRig | null>(null);
-  const refImageCacheRef = useRef<{
-    dataUrl: string;
-    img: HTMLImageElement;
-    loaded: boolean;
-  } | null>(null);
+  const refImageCacheRef = useRef<ReferenceImageCacheEntry | null>(null);
 
   const sceneRef = useRef(scene);
   const selectedIdsRef = useRef(selectedIds);
@@ -341,87 +448,28 @@ export function usePaperRig({
       activeAbId: string,
       refState: TracingReferenceState | null
     ) => {
-      const { scope, artboardLayer, referenceLayer, sceneLayer } = rig;
-      scope.activate();
-      referenceLayer.activate();
-      referenceLayer.removeChildren();
-
-      if (!refState || !refState.visible || !refState.dataUrl) {
-        if (!refState || !refState.dataUrl) {
-          refImageCacheRef.current = null;
-        }
-        sceneLayer.activate();
-        scope.view.update();
-        return;
-      }
-
-      if (refState.placement === 'over') {
-        referenceLayer.insertAbove(sceneLayer);
-      } else {
-        referenceLayer.insertAbove(artboardLayer);
-      }
-
-      const ab = getActiveArtboard(targetScene, activeAbId);
-      const fitRaster = (raster: paper.Raster, w: number, h: number) => {
-        const scale = Math.min(
-          ab.width / Math.max(1, w),
-          ab.height / Math.max(1, h)
-        );
-        raster.applyMatrix = false;
-        raster.scaling = new scope.Point(scale, scale);
-        raster.position = new scope.Point(ab.x + ab.width / 2, ab.y + ab.height / 2);
-        raster.opacity = clamp(refState.opacity, 0.1, 0.9);
-        raster.locked = true;
-      };
-
-      const cached = refImageCacheRef.current;
-      if (cached && cached.dataUrl === refState.dataUrl && cached.loaded) {
-        const raster = new scope.Raster(cached.img);
-        fitRaster(raster, cached.img.naturalWidth || 100, cached.img.naturalHeight || 100);
-      } else if (typeof Image !== 'undefined') {
-        const img = new Image();
-        const entry = { dataUrl: refState.dataUrl, img, loaded: false };
-        refImageCacheRef.current = entry;
-        img.onload = () => {
-          entry.loaded = true;
-          if (rigRef.current === rig && useTaskStore.getState().tracingReference?.dataUrl === refState.dataUrl) {
+      renderReferenceLayer(
+        rig,
+        targetScene,
+        activeAbId,
+        refState,
+        refImageCacheRef,
+        (loadedDataUrl) => {
+          const latest = useTaskStore.getState().tracingReference;
+          if (
+            rigRef.current === rig &&
+            latest?.visible &&
+            latest.dataUrl === loadedDataUrl
+          ) {
             drawReferenceLayer(
               rig,
               sceneRef.current,
               activeArtboardIdRef.current,
-              useTaskStore.getState().tracingReference
+              latest
             );
           }
-        };
-        img.onerror = () => {
-          if (refImageCacheRef.current === entry) {
-            refImageCacheRef.current = null;
-          }
-        };
-        img.src = refState.dataUrl;
-        if (img.complete && img.naturalWidth > 0) {
-          entry.loaded = true;
-          const raster = new scope.Raster(img);
-          fitRaster(raster, img.naturalWidth, img.naturalHeight);
         }
-      } else {
-        const raster = new scope.Raster(refState.dataUrl);
-        raster.applyMatrix = false;
-        raster.opacity = clamp(refState.opacity, 0.1, 0.9);
-        raster.locked = true;
-        if (raster.loaded) {
-          fitRaster(raster, raster.width || 100, raster.height || 100);
-        } else {
-          raster.onLoad = () => {
-            if (!raster.project) return;
-            fitRaster(raster, raster.width || 100, raster.height || 100);
-            scope.view?.update();
-          };
-        }
-      }
-
-      sceneLayer.activate();
-      scope.view.update();
+      );
     },
     []
   );
@@ -614,11 +662,20 @@ export function usePaperRig({
     rig.scope.view.update();
   }, [themeId, trimView, activeArtboardId, drawArtboard, drawTrimMask, redrawOverlayFromRefs]);
 
+  const activeAb = getActiveArtboard(scene, activeArtboardId);
   useEffect(() => {
     const rig = rigRef.current;
     if (!rig) return;
-    drawReferenceLayer(rig, scene, activeArtboardId, tracingReference);
-  }, [tracingReference, scene, activeArtboardId, drawReferenceLayer]);
+    drawReferenceLayer(rig, sceneRef.current, activeArtboardId, tracingReference);
+  }, [
+    tracingReference,
+    activeArtboardId,
+    activeAb.x,
+    activeAb.y,
+    activeAb.width,
+    activeAb.height,
+    drawReferenceLayer,
+  ]);
 
   useEffect(() => {
     const rig = rigRef.current;

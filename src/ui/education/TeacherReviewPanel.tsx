@@ -17,9 +17,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { findArtboardAtPoint } from '../../core/artboards';
 import { runPreflightCheck } from '../../core/preflight';
 import type { Scene } from '../../core/types';
 import {
+  exportReviewBatchZip,
   exportReviewGradebookCsvFile,
   loadReviewBatchFromFiles,
   REVIEW_STATUS_LABELS,
@@ -44,6 +46,8 @@ function formatActiveDuration(seconds: number): string {
 interface TeacherReviewPanelProps {
   scene: Scene;
   onFocusLayer: (layerId: string) => void;
+  onFocusPoint?: (x: number, y: number) => void;
+  onReworkTask?: () => void;
   onNotice?: (message: string) => void;
   onAfterBatchSwitch?: () => void;
 }
@@ -51,6 +55,8 @@ interface TeacherReviewPanelProps {
 export function TeacherReviewPanel({
   scene,
   onFocusLayer,
+  onFocusPoint,
+  onReworkTask,
   onNotice,
   onAfterBatchSwitch,
 }: TeacherReviewPanelProps) {
@@ -163,8 +169,13 @@ export function TeacherReviewPanel({
 
   const currentStatus: ReviewStatus = activeSubmission.reviewStatus ?? 'pending';
   const reviewNotes = activeSubmission.reviewNotes ?? [];
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<null | 'close' | 'batch'>(
+    null
+  );
+  const hasAnyUnsavedReview =
+    isReviewDirty || batchItems.some((item) => Boolean(item.hasUnsavedChanges));
 
-  const handleOpenBatch = async () => {
+  const performOpenBatch = async () => {
     setIsBusy(true);
     try {
       const files = await pickOpenFiles({
@@ -183,6 +194,42 @@ export function TeacherReviewPanel({
       onNotice?.(`Открыта стопка работ: ${openedCount}${skippedNote}`);
     } catch (err) {
       onNotice?.(err instanceof Error ? err.message : 'Не удалось открыть стопку работ');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleOpenBatch = () => {
+    if (hasAnyUnsavedReview) {
+      setPendingDiscardAction('batch');
+      return;
+    }
+    void performOpenBatch();
+  };
+
+  const handleClosePanel = () => {
+    if (hasAnyUnsavedReview) {
+      setPendingDiscardAction('close');
+      return;
+    }
+    closeReview();
+  };
+
+  const handleExportBatchZip = async () => {
+    if (batchItems.length === 0) return;
+    setIsBusy(true);
+    try {
+      const target = await exportReviewBatchZip(
+        batchItems,
+        activeBatchIndex,
+        scene,
+        activeSubmission
+      );
+      if (target !== null) {
+        onNotice?.(`Проверенные работы сохранены: ${target}`);
+      }
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось сохранить архив работ');
     } finally {
       setIsBusy(false);
     }
@@ -271,13 +318,45 @@ export function TeacherReviewPanel({
 
         <button
           type="button"
-          onClick={closeReview}
+          onClick={handleClosePanel}
           title="Закрыть панель проверки"
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-paper-muted hover:bg-ui-control hover:text-paper-ink"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
       </div>
+
+      {pendingDiscardAction && (
+        <div className="flex flex-col gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px]">
+          <span className="font-medium text-paper-ink">
+            Есть несохранённые заметки или статус проверки. Продолжить без сохранения?
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const action = pendingDiscardAction;
+                setPendingDiscardAction(null);
+                if (action === 'close') {
+                  closeReview();
+                } else {
+                  void performOpenBatch();
+                }
+              }}
+              className="rounded-md border border-amber-500/40 bg-paper-panel px-2 py-0.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+            >
+              Продолжить
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingDiscardAction(null)}
+              className="rounded-md border border-paper-border bg-paper-bg px-2 py-0.5 text-[10.5px] text-paper-muted hover:text-paper-ink"
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Стопка работ и ведомость */}
       <div className="space-y-1.5 border-b border-ui-border-soft bg-paper-bg/40 px-3 py-2">
@@ -313,6 +392,12 @@ export function TeacherReviewPanel({
             <div className="truncate text-[10.5px] text-paper-muted">
               {activeSubmission.studentName} · {activeSubmission.studentGroup} ·{' '}
               {REVIEW_STATUS_LABELS[currentStatus]}
+              {batchItems[activeBatchIndex]?.hasUnsavedChanges && (
+                <span
+                  title="Есть несохранённые изменения"
+                  className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle"
+                />
+              )}
             </div>
           </div>
         )}
@@ -320,7 +405,7 @@ export function TeacherReviewPanel({
           <button
             type="button"
             disabled={isBusy}
-            onClick={() => void handleOpenBatch()}
+            onClick={handleOpenBatch}
             className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
           >
             <FolderOpen className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
@@ -336,6 +421,23 @@ export function TeacherReviewPanel({
             <span className="truncate">Ведомость (.csv)</span>
           </button>
         </div>
+        {batchItems.length > 1 && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleExportBatchZip()}
+            className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          >
+            <Save className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span>Сохранить все проверенные (.zip)</span>
+            {hasAnyUnsavedReview && (
+              <span
+                title="Есть несохранённые работы в стопке"
+                className="h-1.5 w-1.5 rounded-full bg-amber-500"
+              />
+            )}
+          </button>
+        )}
       </div>
 
       <div className="panel-scroll min-h-0 flex-1 space-y-3 p-3 text-[11.5px]">
@@ -601,6 +703,16 @@ export function TeacherReviewPanel({
               />
             )}
           </button>
+          {activeSubmission.task && onReworkTask && (
+            <button
+              type="button"
+              onClick={onReworkTask}
+              className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+            >
+              <Pencil className="h-3 w-3 shrink-0 text-paper-accent" strokeWidth={1.75} />
+              <span>Доработать и пересдать</span>
+            </button>
+          )}
         </div>
 
         {/* Пин-заметки на холсте */}
@@ -635,10 +747,16 @@ export function TeacherReviewPanel({
             <ul className="space-y-1.5">
               {reviewNotes.map((note, idx) => {
                 const isActive = note.id === activePinId;
+                const noteAb = findArtboardAtPoint(scene, note);
+                const abPrefix =
+                  noteAb && (scene.artboards?.length ?? 1) > 1 ? `${noteAb.name} · ` : '';
                 return (
                   <li
                     key={note.id}
-                    onClick={() => setActivePinId(note.id)}
+                    onClick={() => {
+                      setActivePinId(note.id);
+                      onFocusPoint?.(note.x, note.y);
+                    }}
                     className={`rounded-lg border p-1.5 transition-colors ${
                       isActive
                         ? 'border-[var(--canvas-selection)] bg-paper-bg'
@@ -646,8 +764,8 @@ export function TeacherReviewPanel({
                     }`}
                   >
                     <div className="mb-1 flex items-center justify-between gap-1">
-                      <span className="font-display text-[10.5px] font-semibold text-paper-ink">
-                        #{idx + 1} · ({note.x}, {note.y})
+                      <span className="truncate font-display text-[10.5px] font-semibold text-paper-ink">
+                        #{idx + 1} · {abPrefix}({note.x}, {note.y})
                       </span>
                       <button
                         type="button"

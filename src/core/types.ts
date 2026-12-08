@@ -26,6 +26,8 @@ export interface SmartShapeOptions {
   wobble: number;           // 0..1 (для blob)
   cornerRadius: number;     // px (для rect)
   innerRadiusRatio: number; // 0.1..0.9 (для star)
+  styleMode?: 'fill' | 'outline';
+  strokeWidth?: number;     // px (для режима контура)
 }
 
 export interface Point2D {

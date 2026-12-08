@@ -2,6 +2,7 @@ import {
   findLayerById,
   findLayerPath,
   getParentWorldMatrix,
+  isContainerLayer,
 } from '../core/layerTree';
 import {
   applyMatrixToPoint,
@@ -26,7 +27,7 @@ function cloneLayer<T extends Layer>(layer: T): T {
 
 function collectLayerIdsInSubtree(layer: Layer, out: Set<string>): void {
   out.add(layer.id);
-  if (layer.type === 'group') {
+  if (isContainerLayer(layer)) {
     for (const child of layer.children) {
       collectLayerIdsInSubtree(child, out);
     }
@@ -45,7 +46,7 @@ function collectMaxEffectsAndStrokePadding(
       pad = Math.max(pad, sw * layerScale * parentScale * 0.6);
     }
   }
-  if (layer.type === 'group') {
+  if (isContainerLayer(layer)) {
     const groupScale = Math.max(Math.abs(layer.scaleX), Math.abs(layer.scaleY), 1) * parentScale;
     for (const child of layer.children) {
       pad = Math.max(pad, collectMaxEffectsAndStrokePadding(child, groupScale));
@@ -73,7 +74,7 @@ function collectDependenciesInSubtree(
       hostPathDeps.add(host.id);
     }
   }
-  if (layer.type === 'group') {
+  if (isContainerLayer(layer)) {
     for (const child of layer.children) {
       collectDependenciesInSubtree(
         child,
@@ -183,7 +184,7 @@ export function extractSelectionScene(
         selectedNodes.push({ layer, parentMatrix, parentOpacity, parentBlendMode });
         continue;
       }
-      if (layer.type === 'group') {
+      if (isContainerLayer(layer)) {
         collectSelected(
           layer.children,
           multiplyMatrices(parentMatrix, getLayerMatrix(layer)),
@@ -278,7 +279,7 @@ export function extractSelectionScene(
           )
         );
       }
-      if (layer.type === 'group') {
+      if (isContainerLayer(layer)) {
         emitOrdered(
           layer.children,
           multiplyMatrices(parentMatrix, getLayerMatrix(layer)),

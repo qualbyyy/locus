@@ -79,7 +79,7 @@ export function InspectorToolOptions({
             Умная фигура
           </span>
 
-          <div className="grid grid-cols-3 gap-1">
+          <div className="ui-seg-track grid grid-cols-3 gap-1 rounded-lg p-0.5">
             {SHAPE_PRESETS.map((preset) => {
               const active = smartShapeOptions.preset === preset.id;
               return (
@@ -87,10 +87,10 @@ export function InspectorToolOptions({
                   key={preset.id}
                   type="button"
                   onClick={() => onChangeSmartShapeOptions({ preset: preset.id })}
-                  className={`h-6 rounded-lg border px-1.5 text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-6 items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
                     active
-                      ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
-                      : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
+                      ? 'ui-seg-active'
+                      : 'text-paper-muted hover:text-paper-ink'
                   }`}
                 >
                   {preset.label}
@@ -98,6 +98,46 @@ export function InspectorToolOptions({
               );
             })}
           </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] text-paper-muted">Режим</span>
+            <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
+              {(
+                [
+                  { id: 'fill', label: 'Заливка' },
+                  { id: 'outline', label: 'Контур' },
+                ] as const
+              ).map((mode) => {
+                const active = (smartShapeOptions.styleMode ?? 'fill') === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => onChangeSmartShapeOptions({ styleMode: mode.id })}
+                    className={`flex min-h-6 items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'ui-seg-active'
+                        : 'text-paper-muted hover:text-paper-ink'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {(smartShapeOptions.styleMode ?? 'fill') === 'outline' && (
+            <NumberField
+              label="Толщина контура (px)"
+              value={smartShapeOptions.strokeWidth ?? 2}
+              min={0.5}
+              max={200}
+              step={0.5}
+              decimals={1}
+              onCommit={(strokeWidth) => onChangeSmartShapeOptions({ strokeWidth })}
+            />
+          )}
 
           {(smartShapeOptions.preset === 'blob' ||
             smartShapeOptions.preset === 'polygon' ||

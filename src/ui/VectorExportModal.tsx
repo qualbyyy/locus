@@ -175,6 +175,9 @@ export function VectorExportModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Сохранить или экспортировать в вектор"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

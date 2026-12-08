@@ -75,7 +75,7 @@ export function TaskPanel({
       }
       const mime = inferImageMimeType(picked.name, picked.bytes);
       const dataUrl = bytesToDataUrl(picked.bytes, mime);
-      setTracingReference({ dataUrl, name: picked.name });
+      setTracingReference({ dataUrl, name: picked.name, visible: true });
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'Не удалось загрузить эталон');
     }

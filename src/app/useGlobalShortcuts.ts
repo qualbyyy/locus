@@ -204,6 +204,7 @@ export function useGlobalShortcuts({
         }
         if (!editable && !event.shiftKey && event.code === 'KeyX') {
           event.preventDefault();
+          if (useReviewStore.getState().isReviewReadOnly) return;
           const st = useEditorStore.getState();
           if (st.selectedIds.length > 0) {
             copySelectedLayers(st.selectedIds);
@@ -287,6 +288,11 @@ export function useGlobalShortcuts({
           'layer.front',
           'layer.group',
           'layer.ungroup',
+          'layer.autoLayout',
+          'layer.createComponent',
+          'layer.detachInstance',
+          'layer.toggleLock',
+          'action.placeImage',
         ]);
         if (useReviewStore.getState().isReviewReadOnly && readOnlyBlocked.has(action)) {
           event.preventDefault();
@@ -449,6 +455,7 @@ export function useGlobalShortcuts({
         event.key === 'ArrowLeft' ||
         event.key === 'ArrowRight'
       ) {
+        if (useReviewStore.getState().isReviewReadOnly) return;
         const ids = useEditorStore.getState().selectedIds;
         if (ids.length > 0) {
           event.preventDefault();
@@ -468,6 +475,7 @@ export function useGlobalShortcuts({
         case 'Delete':
         case 'Backspace': {
           event.preventDefault();
+          if (useReviewStore.getState().isReviewReadOnly) break;
           const st = useEditorStore.getState();
           if (st.activeTool === 'node' && st.selectedNode) {
             deleteAnchor(
@@ -522,6 +530,7 @@ export function useGlobalShortcuts({
       window.removeEventListener('blur', handleBlur);
     };
   }, [
+    aiDisabled,
     canvasRef,
     effectModalTarget,
     handleCombineCompound,
@@ -544,6 +553,7 @@ export function useGlobalShortcuts({
     openCommandBar,
     openRasterExport,
     openTutorial,
+    openVectorExport,
     preflightOpen,
     printExportOpen,
     rasterExportOpen,
@@ -557,6 +567,7 @@ export function useGlobalShortcuts({
     setSelectedNode,
     showNotice,
     toggleSettingsModal,
+    vectorExportOpen,
   ]);
 
   return { isSpacePanning };

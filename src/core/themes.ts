@@ -266,6 +266,12 @@ export function applyThemeToDom(opts: {
   root.style.setProperty('--bg-panel', tokens.panel);
   root.style.setProperty('--bg-modal', tokens.elevated);
   root.style.setProperty('--bg-field', tokens.control);
+  root.style.setProperty(
+    '--field-shadow',
+    preset.isDark
+      ? 'inset 0 1px 2px rgba(0, 0, 0, 0.25)'
+      : 'inset 0 1px 2px rgba(0, 0, 0, 0.06)'
+  );
   root.style.setProperty('--bg-seg-track', preset.isDark ? '#101013' : '#e4e4e8');
   root.style.setProperty('--bg-canvas', canvasBg);
   root.style.setProperty('--border-subtle', tokens.borderSoft);

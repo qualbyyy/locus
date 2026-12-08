@@ -17,6 +17,7 @@ export interface ReviewBatchItem {
   preflightWarnings: number;
   criteriaPassed: number | null;
   criteriaTotal: number | null;
+  hasUnsavedChanges?: boolean;
 }
 
 let pinFallbackCounter = 0;
@@ -40,7 +41,9 @@ function mirrorSubmissionToBatch(
     return batchItems;
   }
   return batchItems.map((item, idx) =>
-    idx === activeBatchIndex ? { ...item, submission } : item
+    idx === activeBatchIndex
+      ? { ...item, submission, hasUnsavedChanges: true }
+      : item
   );
 }
 
@@ -155,7 +158,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         isReviewReadOnly: true,
         pinMode: false,
         activePinId: null,
-        isReviewDirty: false,
+        isReviewDirty: Boolean(nextItems[index].hasUnsavedChanges),
       };
     }),
 
@@ -298,7 +301,12 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         state.activeSubmission
           ? state.batchItems.map((item, idx) =>
               idx === state.activeBatchIndex
-                ? { ...item, bytes: updatedBytes, submission: state.activeSubmission! }
+                ? {
+                    ...item,
+                    bytes: updatedBytes,
+                    submission: state.activeSubmission!,
+                    hasUnsavedChanges: false,
+                  }
                 : item
             )
           : state.batchItems,

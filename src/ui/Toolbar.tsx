@@ -625,7 +625,7 @@ export function Toolbar({
       } ${
         isHorizontal
           ? 'h-12 w-max flex-row gap-1 px-2'
-          : `w-12 flex-col py-1.5 ${floating ? 'h-max gap-1' : 'h-full justify-between'}`
+          : `w-12 flex-col overflow-y-auto py-1.5 ${floating ? 'max-h-[calc(100vh-5rem)] gap-1' : 'h-full justify-between'}`
       }`}
     >
       <div className={`flex items-center ${isHorizontal ? 'flex-row gap-1' : 'flex-col gap-0.5'}`}>
@@ -709,9 +709,10 @@ export function Toolbar({
           data-tour="toolbar.snap"
           onClick={onToggleSnap}
           title="Привязка и направляющие (Ctrl+Shift+')"
+          aria-pressed={snapEnabled}
           className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             snapEnabled
-              ? 'bg-ui-control text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
@@ -722,9 +723,10 @@ export function Toolbar({
           data-tour="toolbar.grid"
           onClick={onToggleGrid}
           title="Сетка холста (Ctrl+')"
+          aria-pressed={showGrid}
           className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             showGrid
-              ? 'bg-ui-control text-paper-ink'
+              ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
               : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
           }`}
         >
@@ -738,7 +740,7 @@ export function Toolbar({
             aria-pressed={showRulers}
             className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
               showRulers
-                ? 'bg-ui-control text-paper-ink'
+                ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
                 : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
             }`}
           >
@@ -753,7 +755,7 @@ export function Toolbar({
             aria-pressed={showPrintMarks}
             className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
               showPrintMarks
-                ? 'bg-ui-control text-paper-ink'
+                ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
                 : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
             }`}
           >
@@ -768,7 +770,7 @@ export function Toolbar({
             aria-pressed={outlineMode}
             className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
               outlineMode
-                ? 'bg-ui-control text-paper-ink'
+                ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
                 : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
             }`}
           >

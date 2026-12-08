@@ -9,9 +9,16 @@ import {
 import {
   findLayerById,
   getParentGroupId,
+  getParentWorldMatrix,
   getScopeLayers,
 } from '../../core/layerTree';
-import { clamp, computeLayerBBoxWithMatrix, IDENTITY_MATRIX } from '../../core/math';
+import {
+  applyMatrixToPoint,
+  clamp,
+  computeLayerBBoxWithMatrix,
+  IDENTITY_MATRIX,
+  invertMatrix,
+} from '../../core/math';
 import { setSmartSelectionGap } from '../../core/smartSelection';
 import { pauseHistory, resumeHistory, useEditorStore } from '../../core/store';
 import type { BBox, CornerRadius, Layer, Scene } from '../../core/types';
@@ -88,6 +95,7 @@ type CornerRadiusDragMode = {
   maxRadius: number;
   scaleFactor: number;
   lastValue: CornerRadius;
+  baseScene: Scene;
   hasMoved: boolean;
 };
 
@@ -188,6 +196,7 @@ export function createSelectTool(): CanvasToolController {
             targetLayer.width,
             targetLayer.height
           );
+          pauseHistory();
           drag = {
             kind: 'corner-radius',
             targetKind: 'frame',
@@ -198,6 +207,7 @@ export function createSelectTool(): CanvasToolController {
             maxRadius: Math.min(targetLayer.width, targetLayer.height) / 2,
             scaleFactor: 1,
             lastValue: targetLayer.cornerRadius ?? 0,
+            baseScene: state.scene,
             hasMoved: false,
           };
           return;
@@ -217,6 +227,7 @@ export function createSelectTool(): CanvasToolController {
             0.05,
             (Math.abs(targetLayer.scaleX) + Math.abs(targetLayer.scaleY)) / 2
           );
+          pauseHistory();
           drag = {
             kind: 'corner-radius',
             targetKind: 'path',
@@ -227,6 +238,7 @@ export function createSelectTool(): CanvasToolController {
             maxRadius,
             scaleFactor,
             lastValue: currentR,
+            baseScene: state.scene,
             hasMoved: false,
           };
           return;
@@ -262,7 +274,34 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
-      const hitLayer = findTopLayerAtPoint(ctx, event.point);
+      let hitLayer = findTopLayerAtPoint(ctx, event.point);
+      if (!hitLayer && !event.shiftKey && selectedLayers.length > 0) {
+        const scopeLayers = getScopeLayers(state.scene.layers, state.editingGroupId);
+        for (let i = scopeLayers.length - 1; i >= 0; i--) {
+          const cand = scopeLayers[i];
+          if (
+            !selectedSet.has(cand.id) ||
+            !cand.visible ||
+            cand.locked ||
+            cand.type !== 'path' ||
+            cand.fill !== null
+          ) {
+            continue;
+          }
+          const parentM = getParentWorldMatrix(state.scene.layers, cand.id);
+          const localPt = applyMatrixToPoint(invertMatrix(parentM), event.point);
+          const box = computeLayerBBoxWithMatrix(cand, IDENTITY_MATRIX, state.scene.layers);
+          if (
+            localPt.x >= box.x &&
+            localPt.x <= box.x + box.width &&
+            localPt.y >= box.y &&
+            localPt.y <= box.y + box.height
+          ) {
+            hitLayer = cand;
+            break;
+          }
+        }
+      }
       if (hitLayer) {
         const hitAb = findArtboardAtPoint(state.scene, event.point);
         if (hitAb && hitAb.id !== state.activeArtboardId) {
@@ -472,7 +511,24 @@ export function createSelectTool(): CanvasToolController {
       if (!drag) return;
 
       if (drag.kind === 'corner-radius') {
+        const activeDrag = drag;
+        resumeHistory();
         reset(ctx);
+        if (activeDrag.hasMoved) {
+          pauseHistory();
+          useEditorStore.setState({ scene: activeDrag.baseScene, livePreview: null });
+          resumeHistory();
+          if (activeDrag.targetKind === 'path') {
+            const radiusVal = typeof activeDrag.lastValue === 'number' ? activeDrag.lastValue : 0;
+            updateLayers([activeDrag.layerId], (current) =>
+              current.type === 'path'
+                ? { ...current, ...applyPathCornerRadius(current, radiusVal) }
+                : current
+            );
+          } else {
+            updateLayers([activeDrag.layerId], { cornerRadius: activeDrag.lastValue });
+          }
+        }
         return;
       }
 
@@ -557,7 +613,7 @@ export function createSelectTool(): CanvasToolController {
     },
 
     cancel(ctx: ToolContext) {
-      if (drag?.kind === 'smart-gap') {
+      if (drag?.kind === 'corner-radius' || drag?.kind === 'smart-gap') {
         const baseScene = drag.baseScene;
         useEditorStore.setState({ scene: baseScene, livePreview: null });
         resumeHistory();

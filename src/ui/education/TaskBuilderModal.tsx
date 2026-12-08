@@ -48,7 +48,6 @@ export function TaskBuilderModal({
   const [brief, setBrief] = useState(
     'Подготовьте макет по заданным техническим требованиям, проверьте вылеты под обрез и отсутствие ошибок в «Проверке к печати».'
   );
-  const [includeStarterScene, setIncludeStarterScene] = useState(true);
 
   const [useSize, setUseSize] = useState(true);
   const [widthMm, setWidthMm] = useState(currentW || 90);
@@ -78,6 +77,7 @@ export function TaskBuilderModal({
 
   const [customItems, setCustomItems] = useState<string[]>([]);
   const [newCustomText, setNewCustomText] = useState('');
+  const [starterMode, setStarterMode] = useState<'keep' | 'current' | 'none'>('current');
   const [referenceImage, setReferenceImage] = useState<TaskReferenceImage | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -88,7 +88,7 @@ export function TaskBuilderModal({
       setCourse(editingTask.course ?? '');
       setAuthor(editingTask.author ?? '');
       setBrief(editingTask.brief);
-      setIncludeStarterScene(Boolean(editingTask.starterScene));
+      setStarterMode(editingTask.starterScene ? 'keep' : 'none');
 
       const sizeCrit = editingTask.criteria.find((c) => c.kind === 'artboard_size_mm');
       setUseSize(Boolean(sizeCrit));
@@ -137,7 +137,7 @@ export function TaskBuilderModal({
       setBrief(
         'Подготовьте макет по заданным техническим требованиям, проверьте вылеты под обрез и отсутствие ошибок в «Проверке к печати».'
       );
-      setIncludeStarterScene(true);
+      setStarterMode('current');
       setUseSize(true);
       setWidthMm(currentW || 90);
       setHeightMm(currentH || 50);
@@ -176,92 +176,136 @@ export function TaskBuilderModal({
   if (!isOpen) return null;
 
   const buildTask = (): LocusTask => {
+    const existingByKind = (kind: TaskCriterion['kind']) =>
+      editingTask?.criteria.find((c) => c.kind === kind);
+    const keepMeta = (
+      existing: TaskCriterion | undefined
+    ): Partial<Pick<TaskCriterion, 'hint' | 'actionTarget'>> => ({
+      ...(existing?.hint ? { hint: existing.hint } : {}),
+      ...(existing?.actionTarget ? { actionTarget: existing.actionTarget } : {}),
+    });
+
     const criteria: TaskCriterion[] = [];
     if (useSize) {
+      const prev = existingByKind('artboard_size_mm');
+      const safeW = Math.max(10, widthMm || 0);
+      const safeH = Math.max(10, heightMm || 0);
       criteria.push({
-        id: 'crit_size',
-        title: `Формат макета ${widthMm}×${heightMm} мм`,
+        id: prev?.id ?? 'crit_size',
+        title: `Формат макета ${safeW}×${safeH} мм`,
         kind: 'artboard_size_mm',
-        params: { widthMm: Math.max(10, widthMm), heightMm: Math.max(10, heightMm), toleranceMm: 1 },
+        params: {
+          widthMm: safeW,
+          heightMm: safeH,
+          toleranceMm: prev?.params?.toleranceMm ?? 1,
+        },
+        ...keepMeta(prev),
       });
     }
     if (useDpi) {
+      const prev = existingByKind('min_dpi');
+      const safeDpi = Math.max(72, minDpi || 0);
       criteria.push({
-        id: 'crit_dpi',
-        title: `Разрешение от ${minDpi} DPI`,
+        id: prev?.id ?? 'crit_dpi',
+        title: `Разрешение от ${safeDpi} DPI`,
         kind: 'min_dpi',
-        params: { minDpi: Math.max(72, minDpi) },
+        params: { minDpi: safeDpi },
+        ...keepMeta(prev),
       });
     }
     if (useBleed) {
+      const prev = existingByKind('bleed_required');
+      const safeBleed = Math.max(0.5, minBleedMm || 0);
       criteria.push({
-        id: 'crit_bleed',
-        title: `Вылеты под обрез от ${minBleedMm} мм`,
+        id: prev?.id ?? 'crit_bleed',
+        title: `Вылеты под обрез от ${safeBleed} мм`,
         kind: 'bleed_required',
-        params: { minBleedMm: Math.max(0.5, minBleedMm) },
+        params: { minBleedMm: safeBleed },
+        ...keepMeta(prev),
       });
     }
     if (useSafeMargin) {
+      const prev = existingByKind('safe_margin');
+      const safeMargin = Math.max(1, minSafeMarginMm || 0);
       criteria.push({
-        id: 'crit_safe_margin',
-        title: `Охранная зона от ${minSafeMarginMm} мм`,
+        id: prev?.id ?? 'crit_safe_margin',
+        title: `Охранная зона от ${safeMargin} мм`,
         kind: 'safe_margin',
-        params: { minSafeMarginMm: Math.max(1, minSafeMarginMm) },
+        params: { minSafeMarginMm: safeMargin },
+        ...keepMeta(prev),
       });
     }
     if (useMinLayers) {
+      const prev = existingByKind('min_layers');
+      const safeCount = Math.max(1, minLayersCount || 0);
       criteria.push({
-        id: 'crit_layers',
-        title: `Минимум слоёв: ${minLayersCount}`,
+        id: prev?.id ?? 'crit_layers',
+        title: `Минимум слоёв: ${safeCount}`,
         kind: 'min_layers',
-        params: { count: Math.max(1, minLayersCount) },
+        params: { count: safeCount },
+        ...keepMeta(prev),
       });
     }
     if (useColorLimit) {
+      const prev = existingByKind('swatches_limit');
+      const safeColors = Math.max(1, maxColors || 0);
       criteria.push({
-        id: 'crit_colors',
-        title: `Не более ${maxColors} цветов в макете`,
+        id: prev?.id ?? 'crit_colors',
+        title: `Не более ${safeColors} цветов в макете`,
         kind: 'swatches_limit',
-        params: { maxColors: Math.max(1, maxColors) },
+        params: { maxColors: safeColors },
+        ...keepMeta(prev),
       });
     }
     if (useMinTextSize) {
+      const prev = existingByKind('min_text_size');
+      const safeFontPt = Math.max(4, minFontPt || 0);
       criteria.push({
-        id: 'crit_min_text',
-        title: `Читаемый кегль текста (от ${minFontPt} pt)`,
+        id: prev?.id ?? 'crit_min_text',
+        title: `Читаемый кегль текста (от ${safeFontPt} pt)`,
         kind: 'min_text_size',
-        params: { minFontPt: Math.max(4, minFontPt) },
+        params: { minFontPt: safeFontPt },
+        ...keepMeta(prev),
       });
     }
     if (useTextOutlined) {
+      const prev = existingByKind('text_outlined');
       criteria.push({
-        id: 'crit_outlined',
+        id: prev?.id ?? 'crit_outlined',
         title: 'Весь текст переведён в кривые',
         kind: 'text_outlined',
+        ...keepMeta(prev),
       });
     }
     if (usePreflight) {
+      const prev = existingByKind('preflight_no_errors');
       criteria.push({
-        id: 'crit_preflight',
+        id: prev?.id ?? 'crit_preflight',
         title: 'Проверка к печати без ошибок',
         kind: 'preflight_no_errors',
+        ...keepMeta(prev),
       });
     }
+    const prevCustom =
+      editingTask?.criteria.filter((c) => c.kind === 'custom_checklist') ?? [];
     customItems.forEach((label, idx) => {
       const trimmed = label.trim();
       if (!trimmed) return;
+      const prev = prevCustom[idx];
       criteria.push({
-        id: `crit_custom_${idx + 1}`,
+        id: prev?.id ?? `crit_custom_${idx + 1}`,
         title: trimmed,
         kind: 'custom_checklist',
+        ...keepMeta(prev),
       });
     });
 
-    const starterScene = includeStarterScene
-      ? editingTask?.starterScene
+    const starterScene =
+      starterMode === 'keep' && editingTask?.starterScene
         ? structuredClone(editingTask.starterScene)
-        : structuredClone(currentScene)
-      : undefined;
+        : starterMode === 'current'
+          ? structuredClone(currentScene)
+          : undefined;
 
     return {
       version: 1,
@@ -397,11 +441,41 @@ export function TaskBuilderModal({
           </div>
 
           <div className="rounded-lg border border-paper-border bg-paper-bg p-2.5">
-            <Checkbox
-              checked={includeStarterScene}
-              onChange={setIncludeStarterScene}
-              label="Вложить текущий открытый макет как стартовую заготовку для студента"
-            />
+            {editingTask?.starterScene ? (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-paper-muted">
+                  Стартовая заготовка для студента
+                </div>
+                <div className="ui-seg-track grid grid-cols-3 gap-1 rounded-lg p-0.5">
+                  {(
+                    [
+                      { id: 'keep', label: 'Оставить' },
+                      { id: 'current', label: 'С холста' },
+                      { id: 'none', label: 'Убрать' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setStarterMode(opt.id)}
+                      className={`flex min-h-6 items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                        starterMode === opt.id
+                          ? 'ui-seg-active'
+                          : 'text-paper-muted hover:text-paper-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <Checkbox
+                checked={starterMode === 'current'}
+                onChange={(checked) => setStarterMode(checked ? 'current' : 'none')}
+                label="Вложить текущий открытый макет как стартовую заготовку для студента"
+              />
+            )}
           </div>
 
           <div className="space-y-2">

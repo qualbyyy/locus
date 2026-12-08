@@ -7,7 +7,7 @@ import {
   Link2,
   Link2Off,
 } from 'lucide-react';
-import type { AlignMode } from '../../core/commands';
+import { resizeFrameLayer, type AlignMode } from '../../core/commands';
 import { useEditorStore } from '../../core/store';
 import {
   applyPathCornerRadius,
@@ -74,6 +74,19 @@ export function InspectorTransform({
     const signX = layer.scaleX < 0 ? -1 : 1;
     const signY = layer.scaleY < 0 ? -1 : 1;
     const ratio = Math.max(1e-4, aspectRatioRef.current);
+
+    if (layer.type === 'frame') {
+      if (axis === 'w') {
+        const safeW = Math.max(1, nextValue);
+        const nextH = lockAspect ? Math.max(1, safeW / ratio) : layer.height;
+        resizeFrameLayer(layer.id, safeW, nextH);
+      } else {
+        const safeH = Math.max(1, nextValue);
+        const nextW = lockAspect ? Math.max(1, safeH * ratio) : layer.width;
+        resizeFrameLayer(layer.id, nextW, safeH);
+      }
+      return;
+    }
 
     if (axis === 'w') {
       if (!canEditW) return;

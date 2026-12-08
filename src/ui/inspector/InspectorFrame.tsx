@@ -2,7 +2,6 @@ import {
   createComponentFromSelection,
   detachInstance,
   resetInstanceOverrides,
-  resizeFrameLayer,
 } from '../../core/commands';
 import { useEditorStore } from '../../core/store';
 import type {
@@ -14,7 +13,6 @@ import type {
   VerticalConstraint,
 } from '../../core/types';
 import { Checkbox, ScrubPill, Select } from '../controls';
-import { NumberField } from '../InspectorControls';
 import { PaintEditor } from './PaintEditor';
 
 const H_CONSTRAINTS: Array<{ value: HorizontalConstraint; label: string }> = [
@@ -60,23 +58,6 @@ export function InspectorFrameSection({
           checked={layer.clipContent}
           onChange={(clipContent) => onUpdateLayers([layer.id], { clipContent })}
           label="Обрезать"
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-1.5">
-        <NumberField
-          label="Ширина"
-          value={layer.width}
-          min={1}
-          decimals={1}
-          onCommit={(w) => resizeFrameLayer(layer.id, w, layer.height)}
-        />
-        <NumberField
-          label="Высота"
-          value={layer.height}
-          min={1}
-          decimals={1}
-          onCommit={(h) => resizeFrameLayer(layer.id, layer.width, h)}
         />
       </div>
 

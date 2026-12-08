@@ -7,6 +7,7 @@ import {
   flattenLayers,
   getLayerWorldMatrix,
   getParentGroupId,
+  isContainerLayer,
   mapLayerTree,
   reconcileLayerRefs,
   updateGroupChildren,
@@ -54,9 +55,8 @@ export function addLayer(
   const prepared = layer.type === 'path' ? normalizePathLayer(layer) : layer;
   commitScene((scene) => {
     const requestedParent = opts?.parentGroupId ?? null;
-    const parentExists =
-      requestedParent !== null &&
-      findLayerById(scene.layers, requestedParent)?.type === 'group';
+    const parentNode = requestedParent !== null ? findLayerById(scene.layers, requestedParent) : null;
+    const parentExists = Boolean(parentNode && isContainerLayer(parentNode));
     const targetParent = parentExists ? requestedParent : null;
     const nextLayers = updateGroupChildren(scene.layers, targetParent, (list) => [
       ...list,
@@ -86,9 +86,8 @@ export function addLayers(
   );
   commitScene((scene) => {
     const requestedParent = opts?.parentGroupId ?? null;
-    const parentExists =
-      requestedParent !== null &&
-      findLayerById(scene.layers, requestedParent)?.type === 'group';
+    const parentNode = requestedParent !== null ? findLayerById(scene.layers, requestedParent) : null;
+    const parentExists = Boolean(parentNode && isContainerLayer(parentNode));
     const targetParent = parentExists ? requestedParent : null;
     const nextLayers = updateGroupChildren(scene.layers, targetParent, (list) => [
       ...list,
@@ -104,6 +103,34 @@ export function addLayers(
     });
   }
   return prepared;
+}
+
+export function resolveSmartShapePaint(
+  options: SmartShapeOptions,
+  defaultFill: Paint | null,
+  defaultStroke: StrokeStyle | null
+): { fill: Paint | null; stroke: StrokeStyle | null } {
+  if (options.styleMode === 'outline') {
+    const rawWidth =
+      options.strokeWidth !== undefined && Number.isFinite(options.strokeWidth)
+        ? options.strokeWidth
+        : (defaultStroke?.width ?? 2);
+    const width = clamp(rawWidth, 0.5, 200);
+    const baseStroke = defaultStroke ? cloneStroke(defaultStroke) : null;
+    const stroke: StrokeStyle = baseStroke
+      ? { ...baseStroke, width }
+      : {
+          color: clonePaint(defaultFill) ?? '#1c1b1a',
+          width,
+          lineCap: 'round',
+          lineJoin: 'round',
+        };
+    return { fill: null, stroke };
+  }
+  return {
+    fill: clonePaint(defaultFill) ?? clonePaint(defaultStroke?.color ?? null) ?? '#1c1b1a',
+    stroke: cloneStroke(defaultStroke),
+  };
 }
 
 export function createShapeLayer(params: {
@@ -134,8 +161,13 @@ export function createShapeLayer(params: {
     params.seed
   );
 
-  const fill = params.fill !== undefined ? params.fill : state.defaultFill;
-  const stroke = params.stroke !== undefined ? params.stroke : state.defaultStroke;
+  const resolvedPaint = resolveSmartShapePaint(
+    mergedOptions,
+    state.defaultFill,
+    state.defaultStroke
+  );
+  const fill = params.fill !== undefined ? clonePaint(params.fill) : resolvedPaint.fill;
+  const stroke = params.stroke !== undefined ? cloneStroke(params.stroke) : resolvedPaint.stroke;
   const sameTypeCount =
     flattenLayers(state.scene.layers).filter((l) => l.type === 'path').length + 1;
 
@@ -280,7 +312,35 @@ export function updateLayers(
       const updated =
         typeof patch === 'function'
           ? patch(layer)
-          : ({ ...layer, ...patch } as Layer);
+          : (() => {
+              const merged = { ...layer, ...patch } as Layer;
+              if (merged.type === 'path' && layer.type === 'path') {
+                const pathPatch = patch as Partial<PathLayer>;
+                if ('fill' in pathPatch && !('fills' in pathPatch)) {
+                  if (pathPatch.fill === null) {
+                    merged.fills = [];
+                  } else if (pathPatch.fill !== undefined && layer.fills && layer.fills.length > 0) {
+                    const idx = layer.fills.findIndex((f) => f.visible);
+                    const targetIdx = idx >= 0 ? idx : 0;
+                    merged.fills = layer.fills.map((f, i) =>
+                      i === targetIdx ? { ...f, paint: clonePaint(pathPatch.fill!) } : f
+                    );
+                  }
+                }
+                if ('stroke' in pathPatch && !('strokes' in pathPatch)) {
+                  if (pathPatch.stroke === null) {
+                    merged.strokes = [];
+                  } else if (pathPatch.stroke !== undefined && layer.strokes && layer.strokes.length > 0) {
+                    const idx = layer.strokes.findIndex((s) => s.visible);
+                    const targetIdx = idx >= 0 ? idx : 0;
+                    merged.strokes = layer.strokes.map((s, i) =>
+                      i === targetIdx ? { ...s, stroke: cloneStroke(pathPatch.stroke!)! } : s
+                    );
+                  }
+                }
+              }
+              return merged;
+            })();
 
       if (updated === layer) return layer;
       changed = true;
@@ -339,9 +399,25 @@ export function deleteLayers(layerIds: string[]): Scene {
         nextLayer = clearTextPathProps(nextLayer);
       }
       if (nextLayer.type === 'instance' && deletedAllIds.has(nextLayer.masterId)) {
-        const copy = { ...nextLayer };
-        delete (copy as any).masterId;
-        nextLayer = copy;
+        const stripSourceId = (nodes: Layer[]): Layer[] =>
+          nodes.map((node) => {
+            const { sourceId: _s, ...restNode } = node;
+            const cleanedNode = restNode as Layer;
+            if (cleanedNode.type === 'group' || cleanedNode.type === 'frame' || cleanedNode.type === 'instance') {
+              return { ...cleanedNode, children: stripSourceId(cleanedNode.children) } as Layer;
+            }
+            return cleanedNode;
+          });
+        const { masterId: _m, overrides: _o, ...restInstance } = nextLayer;
+        nextLayer = {
+          ...restInstance,
+          type: 'frame',
+          fill: restInstance.fill ?? null,
+          stroke: restInstance.stroke ?? null,
+          cornerRadius: restInstance.cornerRadius ?? 0,
+          clipContent: restInstance.clipContent ?? true,
+          children: stripSourceId(nextLayer.children),
+        };
       }
       if (nextLayer.type === 'text' && nextLayer.textStyleId && deletedAllIds.has(nextLayer.textStyleId)) {
         const copy = { ...nextLayer };
@@ -372,7 +448,7 @@ export function duplicateLayers(
     const duplicateInList = (layers: Layer[]): Layer[] => {
       let changed = false;
       const walked = layers.map((raw) => {
-        if (raw.type === 'group') {
+        if (isContainerLayer(raw)) {
           const nextChildren = duplicateInList(raw.children);
           if (nextChildren !== raw.children) {
             changed = true;

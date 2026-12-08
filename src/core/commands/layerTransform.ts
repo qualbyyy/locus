@@ -3,6 +3,7 @@ import {
   cloneLayersWithRemappedRefs,
   flattenLayers,
   getParentWorldMatrix,
+  isContainerLayer,
   mapLayerTree,
   reconcileLayerRefs,
 } from '../layerTree';
@@ -292,7 +293,7 @@ export function mirrorDuplicateLayers(
     const mirrorInList = (layers: Layer[]): Layer[] => {
       let changed = false;
       const walked = layers.map((raw) => {
-        if (raw.type === 'group') {
+        if (isContainerLayer(raw)) {
           const nextChildren = mirrorInList(raw.children);
           if (nextChildren !== raw.children) {
             changed = true;
@@ -393,7 +394,7 @@ export function repeatLayers(
       const next: Layer[] = [];
       for (const rawLayer of layers) {
         let layer = rawLayer;
-        if (layer.type === 'group') {
+        if (isContainerLayer(layer)) {
           const nextChildren = repeatInList(layer.children);
           if (nextChildren !== layer.children) {
             layer = { ...layer, children: nextChildren };

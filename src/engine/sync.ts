@@ -14,6 +14,8 @@ import {
 import {
   normalizeGradientStops,
   resolveGradientEndpoints,
+  resolveLayerFills,
+  resolveLayerStrokes,
   sanitizeDashArray,
 } from '../core/paint';
 import type {
@@ -147,26 +149,72 @@ export function applyPathStyleToPaperItem(
   box?: BBox,
   itemMatrix?: Matrix2D
 ): void {
-  const isExtrudeGroup = item instanceof scope.Group && item.children.length > 0;
+  const isExtrudeGroup =
+    item instanceof scope.Group &&
+    !item.data?.isMultiPaintStack &&
+    item.children.length > 0;
   const target = isExtrudeGroup ? item.children[item.children.length - 1] : item;
   const resolvedBox =
     box ?? computeSubPathsBBox(resolveEffectivePathGeometry(layer).subpaths);
   const effectiveMatrix =
     itemMatrix ?? (isExtrudeGroup ? IDENTITY_MATRIX : getLayerMatrix(layer));
 
-  target.fillColor = toPaperColor(scope, layer.fill, resolvedBox, effectiveMatrix);
-  if (layer.stroke && layer.stroke.width > 0) {
+  const visibleFills = resolveLayerFills(layer).filter((f) => f.visible);
+  const visibleStrokes = resolveLayerStrokes(layer).filter(
+    (s) => s.visible && s.stroke.width > 0
+  );
+
+  if (item instanceof scope.Group && item.data?.isMultiPaintStack) {
+    const children = item.children;
+    let idx = 0;
+    for (const f of visibleFills) {
+      const child = children[idx++];
+      if (!child) break;
+      child.fillColor = toPaperColor(scope, f.paint, resolvedBox, effectiveMatrix);
+      child.strokeColor = null;
+      child.opacity = clamp(f.opacity, 0, 1);
+    }
+    for (const s of visibleStrokes) {
+      const child = children[idx++];
+      if (!child) break;
+      child.fillColor = null;
+      child.strokeColor = toPaperColor(
+        scope,
+        s.stroke.color,
+        resolvedBox,
+        effectiveMatrix
+      );
+      child.strokeWidth = s.stroke.width;
+      child.strokeCap = s.stroke.lineCap ?? 'round';
+      child.strokeJoin = s.stroke.lineJoin ?? 'round';
+      child.dashArray = sanitizeDashArray(s.stroke.dashArray) ?? [];
+      child.dashOffset = s.stroke.dashOffset ?? 0;
+      child.opacity = clamp(s.opacity, 0, 1);
+    }
+    return;
+  }
+
+  const primaryFill = visibleFills[0];
+  const primaryStroke = visibleStrokes[0];
+
+  target.fillColor = toPaperColor(
+    scope,
+    primaryFill ? primaryFill.paint : null,
+    resolvedBox,
+    effectiveMatrix
+  );
+  if (primaryStroke) {
     target.strokeColor = toPaperColor(
       scope,
-      layer.stroke.color,
+      primaryStroke.stroke.color,
       resolvedBox,
       effectiveMatrix
     );
-    target.strokeWidth = layer.stroke.width;
-    target.strokeCap = layer.stroke.lineCap ?? 'round';
-    target.strokeJoin = layer.stroke.lineJoin ?? 'round';
-    target.dashArray = sanitizeDashArray(layer.stroke.dashArray) ?? [];
-    target.dashOffset = layer.stroke.dashOffset ?? 0;
+    target.strokeWidth = primaryStroke.stroke.width;
+    target.strokeCap = primaryStroke.stroke.lineCap ?? 'round';
+    target.strokeJoin = primaryStroke.stroke.lineJoin ?? 'round';
+    target.dashArray = sanitizeDashArray(primaryStroke.stroke.dashArray) ?? [];
+    target.dashOffset = primaryStroke.stroke.dashOffset ?? 0;
   } else {
     target.strokeColor = null;
     target.dashArray = [];
@@ -210,15 +258,51 @@ function buildPathLayerItem(
   }
 
   const localBox = computeSubPathsBBox(subpaths);
-  applyPathStyleToPaperItem(
-    scope,
-    frontItem,
-    layer,
-    localBox,
-    extrudeFaces.length > 0 ? IDENTITY_MATRIX : getLayerMatrix(layer)
+  const visibleFills = resolveLayerFills(layer).filter((f) => f.visible);
+  const visibleStrokes = resolveLayerStrokes(layer).filter(
+    (s) => s.visible && s.stroke.width > 0
   );
+  const useMultiPaintStack = visibleFills.length > 1 || visibleStrokes.length > 1;
+  const paintMatrix =
+    extrudeFaces.length > 0 || useMultiPaintStack
+      ? IDENTITY_MATRIX
+      : getLayerMatrix(layer);
 
-  let item: paper.Item = frontItem;
+  let frontStyled: paper.Item = frontItem;
+  if (useMultiPaintStack) {
+    const stackChildren: paper.Item[] = [];
+    for (const f of visibleFills) {
+      const fItem = buildPaperPathFromSubPaths(scope, subpaths, layer.fillRule, layer.id);
+      fItem.fillColor = toPaperColor(scope, f.paint, localBox, paintMatrix);
+      fItem.strokeColor = null;
+      fItem.opacity = clamp(f.opacity, 0, 1);
+      fItem.data = { ...fItem.data, layerId: layer.id };
+      stackChildren.push(fItem);
+    }
+    for (const s of visibleStrokes) {
+      const sItem = buildPaperPathFromSubPaths(scope, subpaths, layer.fillRule, layer.id);
+      sItem.fillColor = null;
+      sItem.strokeColor = toPaperColor(scope, s.stroke.color, localBox, paintMatrix);
+      sItem.strokeWidth = s.stroke.width;
+      sItem.strokeCap = s.stroke.lineCap ?? 'round';
+      sItem.strokeJoin = s.stroke.lineJoin ?? 'round';
+      sItem.dashArray = sanitizeDashArray(s.stroke.dashArray) ?? [];
+      sItem.dashOffset = s.stroke.dashOffset ?? 0;
+      sItem.opacity = clamp(s.opacity, 0, 1);
+      sItem.data = { ...sItem.data, layerId: layer.id };
+      stackChildren.push(sItem);
+    }
+    frontItem.remove();
+    frontStyled = new scope.Group({
+      children: stackChildren,
+      applyMatrix: false,
+      data: { layerId: layer.id, isMultiPaintStack: true },
+    });
+  } else {
+    applyPathStyleToPaperItem(scope, frontItem, layer, localBox, paintMatrix);
+  }
+
+  let item: paper.Item = frontStyled;
   if (extrudeFaces.length > 0) {
     const faceItems = extrudeFaces.map((face) => {
       const fItem = buildPaperPathFromSubPaths(
@@ -231,7 +315,7 @@ function buildPathLayerItem(
       return fItem;
     });
     item = new scope.Group({
-      children: [...faceItems, frontItem],
+      children: [...faceItems, frontStyled],
       applyMatrix: false,
     });
   }

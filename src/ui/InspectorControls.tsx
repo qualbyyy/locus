@@ -64,7 +64,7 @@ export function NumberField({
   }, [value, focused, decimals]);
 
   const commit = (raw: string) => {
-    const parsed = Number.parseFloat(raw);
+    const parsed = Number.parseFloat(raw.trim().replace(',', '.'));
     if (!Number.isFinite(parsed)) {
       setDraft(format(value));
       return;
@@ -119,7 +119,7 @@ export function NumberField({
           e.currentTarget.blur();
         } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
-          const base = Number.parseFloat(draft);
+          const base = Number.parseFloat(draft.trim().replace(',', '.'));
           if (!Number.isFinite(base)) return;
           const delta = (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 10 : 1);
           commit(String(base + delta));
@@ -225,19 +225,22 @@ export function SegmentedButton({
   active,
   label,
   title,
+  disabled,
   onClick,
 }: {
   active: boolean;
   label: string;
   title?: string;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       title={title}
+      disabled={disabled}
       onClick={onClick}
-      className={`h-7 flex-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
+      className={`h-7 flex-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-45 ${
         active
           ? 'ui-seg-active'
           : 'bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'

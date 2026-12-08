@@ -9,7 +9,7 @@ import {
   normalizeHexColor,
   totalInkCoverage,
 } from './colorCmyk';
-import { getLayerWorldMatrix, getParentWorldMatrix } from './layerTree';
+import { getLayerWorldMatrix, getParentWorldMatrix, isContainerLayer } from './layerTree';
 import {
   computeLayerBBoxWithMatrix,
   computeLayerWorldBBox,
@@ -23,7 +23,7 @@ function collectVisibleLayers(layers: Layer[], out: Layer[] = []): Layer[] {
   for (const layer of layers) {
     if (!layer.visible) continue;
     out.push(layer);
-    if (layer.type === 'group') {
+    if (isContainerLayer(layer)) {
       collectVisibleLayers(layer.children, out);
     }
   }
@@ -61,11 +61,20 @@ export function classifyEffectiveDpi(dpi: number): DpiBadgeStatus {
   return 'low';
 }
 
+export type AssetDimensionsMap = ReadonlyMap<
+  string,
+  { width: number; height: number }
+>;
+
 export function computeImageEffectiveDpi(
   layer: ImageLayer,
-  scene: Scene
+  scene: Scene,
+  assetDims?: AssetDimensionsMap
 ): number | null {
-  const asset = getAsset(layer.assetId);
+  const dim = assetDims?.get(layer.assetId);
+  const asset = dim
+    ? { naturalWidth: dim.width, naturalHeight: dim.height }
+    : getAsset(layer.assetId);
   if (!asset || asset.naturalWidth <= 0 || asset.naturalHeight <= 0) {
     return null;
   }
@@ -175,7 +184,8 @@ function resolveTextBackgroundHex(
 
 export function runPreflightCheck(
   scene: Scene,
-  artboardId?: string
+  artboardId?: string,
+  assetDims?: AssetDimensionsMap
 ): PreflightReport {
   const issues: PreflightIssue[] = [];
   const artboards = getSceneArtboards(scene);
@@ -271,7 +281,7 @@ export function runPreflightCheck(
     // 3. Image effective DPI check
     if (layer.type === 'image') {
       hasRgbRaster = true;
-      const effDpi = computeImageEffectiveDpi(layer, scene);
+      const effDpi = computeImageEffectiveDpi(layer, scene, assetDims);
       if (effDpi !== null && scene.dpi >= 250) {
         if (effDpi < 150) {
           issues.push({

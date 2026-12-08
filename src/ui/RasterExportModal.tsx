@@ -198,6 +198,9 @@ export function RasterExportModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Экспорт в растр"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -212,6 +215,8 @@ export function RasterExportModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Закрыть"
+            title="Закрыть (Esc)"
             className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
@@ -276,20 +281,14 @@ export function RasterExportModal({
                   label="Весь артборд"
                   onClick={() => setScope('artboard')}
                 />
-                <button
-                  type="button"
+                <SegmentedButton
+                  active={scope === 'selection'}
                   disabled={selectedIds.length === 0}
+                  label={`Выделение (${selectedIds.length})`}
                   onClick={() => {
                     if (selectedIds.length > 0) setScope('selection');
                   }}
-                  className={`flex-1 rounded-lg border px-2 py-1 text-[11px] transition-colors disabled:opacity-45 ${
-                    scope === 'selection'
-                      ? 'border-paper-accent bg-paper-accent/12 font-medium text-paper-ink'
-                      : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
-                  }`}
-                >
-                  Выделение ({selectedIds.length})
-                </button>
+                />
               </div>
             </div>
 

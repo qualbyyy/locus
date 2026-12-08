@@ -224,7 +224,7 @@ const prepressFixStarter: Scene = {
       prepressFixH / 2,
       'Вход свободный с 12:00 до 20:00',
       11,
-      '#111111',
+      '#141920',
       400,
       260
     ),

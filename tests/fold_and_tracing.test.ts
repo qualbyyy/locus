@@ -1,7 +1,9 @@
 import JSZip from 'jszip';
+import paper from 'paper/dist/paper-core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { computeArtboardFoldLinesPx, getSceneArtboards } from '../src/core/artboards';
 import {
+  createShapeLayer,
   duplicateArtboard,
   resetDocument,
   updateArtboardById,
@@ -13,6 +15,10 @@ import { mmToPx } from '../src/core/units';
 import { parseLocusTaskBytes, serializeLocusTask } from '../src/education/taskEvaluator';
 import { useTaskStore } from '../src/education/taskStore';
 import type { LocusTask } from '../src/education/taskTypes';
+import {
+  renderReferenceLayer,
+  type ReferenceImageCacheEntry,
+} from '../src/engine/canvas/usePaperRig';
 import { buildLocusArchive, openLocusFromBytes } from '../src/export/projectFile';
 import { sceneToSvg } from '../src/export/toSvg';
 
@@ -199,5 +205,122 @@ describe('Fold lines and tracing reference (Stage 1)', () => {
 
     useTaskStore.getState().closeTask();
     expect(useTaskStore.getState().tracingReference).toBeNull();
+  });
+
+  it('clears Paper.js referenceLayer immediately when tracingReference is toggled off', () => {
+    resetDocument({ name: 'Tracing Toggle Test', width: 800, height: 600 });
+    const scope = new paper.PaperScope();
+    scope.setup(new scope.Size(800, 600));
+    const artboardLayer = new scope.Layer({ name: 'artboardLayer' });
+    const referenceLayer = new scope.Layer({ name: 'referenceLayer' });
+    referenceLayer.applyMatrix = false;
+    referenceLayer.locked = true;
+    const sceneLayer = new scope.Layer({ name: 'sceneLayer' });
+    sceneLayer.activate();
+
+    const rig = { scope, artboardLayer, referenceLayer, sceneLayer };
+    const cacheRef: { current: ReferenceImageCacheEntry | null } = {
+      current: {
+        dataUrl: TINY_PNG_DATA_URL,
+        img: { naturalWidth: 100, naturalHeight: 100 } as unknown as HTMLImageElement,
+        loaded: true,
+      },
+    };
+    const scene = useEditorStore.getState().scene;
+
+    renderReferenceLayer(
+      rig,
+      scene,
+      'artboard_1',
+      {
+        dataUrl: TINY_PNG_DATA_URL,
+        name: 'ref.png',
+        visible: true,
+        opacity: 0.5,
+        placement: 'under',
+      },
+      cacheRef
+    );
+    expect(referenceLayer.visible).toBe(true);
+    expect(referenceLayer.children.length).toBe(1);
+    expect(sceneLayer.children.length).toBe(0);
+
+    renderReferenceLayer(
+      rig,
+      scene,
+      'artboard_1',
+      {
+        dataUrl: TINY_PNG_DATA_URL,
+        name: 'ref.png',
+        visible: true,
+        opacity: 0.5,
+        placement: 'over',
+      },
+      cacheRef
+    );
+    expect(referenceLayer.visible).toBe(true);
+    expect(referenceLayer.children.length).toBe(1);
+    expect(sceneLayer.children.length).toBe(0);
+
+    renderReferenceLayer(
+      rig,
+      scene,
+      'artboard_1',
+      {
+        dataUrl: TINY_PNG_DATA_URL,
+        name: 'ref.png',
+        visible: false,
+        opacity: 0.5,
+        placement: 'over',
+      },
+      cacheRef
+    );
+    expect(referenceLayer.visible).toBe(false);
+    expect(referenceLayer.children.length).toBe(0);
+    expect(sceneLayer.children.length).toBe(0);
+    expect(scope.project.activeLayer).toBe(sceneLayer);
+
+    scope.project?.remove();
+    scope.remove();
+  });
+
+  it('creates outline-only shapes when styleMode is outline and keeps fill mode default', () => {
+    resetDocument({ name: 'Outline Shape Test', width: 800, height: 600 });
+
+    const outlineCircle = createShapeLayer({
+      preset: 'ellipse',
+      x: 200,
+      y: 200,
+      width: 120,
+      height: 120,
+      options: { styleMode: 'outline', strokeWidth: 4 },
+    });
+    expect(outlineCircle.fill).toBeNull();
+    expect(outlineCircle.stroke).not.toBeNull();
+    expect(outlineCircle.stroke?.width).toBe(4);
+
+    const filledCircle = createShapeLayer({
+      preset: 'ellipse',
+      x: 400,
+      y: 200,
+      width: 120,
+      height: 120,
+      options: { styleMode: 'fill' },
+    });
+    expect(filledCircle.fill).not.toBeNull();
+    expect(filledCircle.stroke).toBeNull();
+
+    const explicitFill = createShapeLayer({
+      preset: 'ellipse',
+      x: 500,
+      y: 200,
+      width: 80,
+      height: 80,
+      options: { styleMode: 'outline', strokeWidth: 4 },
+      fill: '#ff0000',
+      stroke: null,
+    });
+    expect(explicitFill.fill).toBe('#ff0000');
+    expect(explicitFill.stroke).toBeNull();
   });
 });

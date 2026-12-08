@@ -114,11 +114,12 @@ import { TopBar } from './ui/TopBar';
 import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
 import { DemoLockedModal } from './ui/DemoLockedModal';
 import { WebWelcomeModal } from './ui/WebWelcomeModal';
-import { IS_WEB_DEMO, isTauri } from './platform/io';
+import { IS_WEB_DEMO, isTauri, pickOpenFiles } from './platform/io';
 import { SubmitWorkModal } from './ui/education/SubmitWorkModal';
 import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
 import { TaskPanel } from './ui/education/TaskPanel';
 import { TeacherReviewPanel } from './ui/education/TeacherReviewPanel';
+import { loadReviewBatchFromFiles } from './education/reviewBatch';
 import { useReviewStore } from './education/reviewStore';
 import { evaluateTask } from './education/taskEvaluator';
 import { useEducationLibraryStore } from './education/libraryStore';
@@ -182,6 +183,7 @@ export function App() {
   const setTaskPanelOpen = useTaskStore((s) => s.setPanelOpen);
   const activeSubmission = useReviewStore((s) => s.activeSubmission);
   const activeBatchIndex = useReviewStore((s) => s.activeBatchIndex);
+  const activePinId = useReviewStore((s) => s.activePinId);
   const reviewXrayWireframe = useReviewStore((s) =>
     Boolean(s.activeSubmission && s.xrayWireframe)
   );
@@ -280,7 +282,7 @@ export function App() {
     window.addEventListener('wheel', markInteraction, { passive: true });
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (useReviewStore.getState().activeSubmission) return;
+      if (useReviewStore.getState().isReviewReadOnly) return;
       if (Date.now() - lastWorkInteractionRef.current < 60_000) {
         useEditorStore.getState().tickActiveWorkTime(5);
       }
@@ -369,6 +371,14 @@ export function App() {
       setLeftPanelTab((prev) => (prev === 'review' ? 'layers' : prev));
     }
   }, [reviewFocusKey]);
+
+  useEffect(() => {
+    if (activePinId && activeSubmission) {
+      setLeftPanelTab('review');
+      setPanelsCollapsed(false);
+      setShowLayers(true);
+    }
+  }, [activePinId, activeSubmission]);
 
   useEffect(() => {
     if (aiDisabled) {
@@ -939,6 +949,53 @@ export function App() {
     showNotice,
   });
 
+  const handleOpenReviewBatch = useCallback(() => {
+    guardUnsaved(() => {
+      void (async () => {
+        try {
+          const files = await pickOpenFiles({
+            title: 'Выберите работы студентов (.locus)',
+            filters: [{ name: 'Работы Locus', extensions: ['locus'] }],
+          });
+          if (files.length === 0) return;
+          const { openedCount, skippedCount } = await loadReviewBatchFromFiles(files);
+          if (openedCount === 0) {
+            showNotice('Среди выбранных .locus файлов нет работ со сдачей студента');
+            return;
+          }
+          setIsStartModalOpen(false);
+          requestAnimationFrame(() => {
+            canvasRef.current?.fitArtboard();
+          });
+          const skippedNote =
+            skippedCount > 0 ? ` (пропущено без сдачи: ${skippedCount})` : '';
+          showNotice(`Открыта стопка работ: ${openedCount}${skippedNote}`);
+        } catch (err) {
+          showNotice(
+            err instanceof Error ? err.message : 'Не удалось открыть стопку работ'
+          );
+        }
+      })();
+    });
+  }, [guardUnsaved, showNotice]);
+
+  const handleReworkSubmission = useCallback(() => {
+    const sub = useReviewStore.getState().activeSubmission;
+    if (!sub?.task) return;
+    useReviewStore.getState().setReadOnly(false);
+    const taskStore = useTaskStore.getState();
+    taskStore.openTask(sub.task);
+    useTaskStore.setState({
+      manualCheckedIds: [...(sub.manualCheckedIds ?? [])],
+      studentName: sub.studentName || '',
+      studentGroup: sub.studentGroup || '',
+    });
+    setLeftPanelTab('task');
+    setPanelsCollapsed(false);
+    setShowLayers(true);
+    showNotice('Режим доработки: правьте макет по замечаниям и сдайте заново');
+  }, [showNotice]);
+
   const { menuState, menuActions } = useMenuModel({
     sceneGuides: scene.guides,
     selectedLayers,
@@ -1017,6 +1074,7 @@ export function App() {
     },
     toggleTaskPanel: () => setTaskPanelOpen(!isTaskPanelOpen),
     openSubmitWork: () => setSubmitWorkOpen(true),
+    openReviewBatch: handleOpenReviewBatch,
     showNotice,
   });
 
@@ -1421,6 +1479,10 @@ export function App() {
         <TeacherReviewPanel
           scene={scene}
           onNotice={showNotice}
+          onFocusPoint={(x, y) => {
+            canvasRef.current?.focusPoint(x, y);
+          }}
+          onReworkTask={handleReworkSubmission}
           onAfterBatchSwitch={() => {
             requestAnimationFrame(() => {
               canvasRef.current?.fitArtboard();
@@ -1520,6 +1582,7 @@ export function App() {
           onRenameLayer={handleRenameLayer}
           onMoveLayer={handleMoveLayer}
           onDeleteLayer={handleDeleteLayerById}
+          onDeleteSelected={deleteLayers}
           onReleaseMask={handleReleaseMaskById}
           onGroupSelected={handleGroupSelectedLayers}
           onCreateClipMask={handleCreateClipMaskSelected}
@@ -2389,6 +2452,7 @@ export function App() {
           setEditingTaskForBuilder(task);
           setTaskBuilderOpen(true);
         }}
+        onOpenReviewBatch={handleOpenReviewBatch}
         onNotice={showNotice}
         onLockedFeature={setLockedFeatureName}
       />

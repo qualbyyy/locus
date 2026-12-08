@@ -1,11 +1,10 @@
-import { createShapeLayer, updateLayers } from '../../core/commands';
+import { createShapeLayer, resolveSmartShapePaint, runCommandBatch, updateLayers } from '../../core/commands';
 import { getScopeWorldMatrix } from '../../core/layerTree';
 import {
   applyMatrixToPoint,
   decomposeMatrix,
   invertMatrix,
 } from '../../core/math';
-import { clonePaint, cloneStroke } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
 import { generateSmartShape } from '../geometry';
 import type { CanvasToolController, ToolContext, ToolPointerEvent } from './types';
@@ -83,13 +82,18 @@ export function createBlobTool(): CanvasToolController {
         state.smartShapeOptions,
         seed
       );
+      const { fill, stroke } = resolveSmartShapePaint(
+        state.smartShapeOptions,
+        state.defaultFill,
+        state.defaultStroke
+      );
       ctx.redrawOverlay({
         shapeDraft: {
           x: box.cx,
           y: box.cy,
           subpaths,
-          fill: clonePaint(state.defaultFill),
-          stroke: cloneStroke(state.defaultStroke),
+          fill,
+          stroke,
         },
       });
       ctx.scope.view.update();
@@ -117,18 +121,20 @@ export function createBlobTool(): CanvasToolController {
         y: finalBox.cy,
       });
       const invDecomp = decomposeMatrix(invScope);
-      const created = createShapeLayer({
-        x: centerScope.x,
-        y: centerScope.y,
-        width: finalBox.width * Math.abs(invDecomp.scaleX),
-        height: finalBox.height * Math.abs(invDecomp.scaleY),
-        options: state.smartShapeOptions,
-        seed: currentSeed,
-        parentGroupId: state.editingGroupId,
+      runCommandBatch(() => {
+        const created = createShapeLayer({
+          x: centerScope.x,
+          y: centerScope.y,
+          width: finalBox.width * Math.abs(invDecomp.scaleX),
+          height: finalBox.height * Math.abs(invDecomp.scaleY),
+          options: state.smartShapeOptions,
+          seed: currentSeed,
+          parentGroupId: state.editingGroupId,
+        });
+        if (Math.abs(invDecomp.rotation) > 1e-4) {
+          updateLayers([created.id], { rotation: invDecomp.rotation });
+        }
       });
-      if (Math.abs(invDecomp.rotation) > 1e-4) {
-        updateLayers([created.id], { rotation: invDecomp.rotation });
-      }
     },
 
     cancel(ctx: ToolContext) {

@@ -6,11 +6,12 @@ import {
   flattenLayers,
   getParentGroupId,
   getScopeLayers,
+  isContainerLayer,
   mapLayerTree,
   reconcileLayerRefs,
   updateGroupChildren,
 } from '../layerTree';
-import { computeCombinedWorldBBox } from '../math';
+import { IDENTITY_MATRIX, computeLayerBBoxWithMatrix } from '../math';
 import { useEditorStore } from '../store';
 import type { CornerRadius, FrameLayer, GroupLayer, Layer, Paint, PathLayer, Scene, StrokeStyle } from '../types';
 import {
@@ -36,7 +37,20 @@ export function groupLayers(layerIds: string[]): GroupLayer | null {
     if (targets.length === 0) return scene;
 
     const targetIds = new Set(targets.map((l) => l.id));
-    const bbox = computeCombinedWorldBBox(targets, scene.layers);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const target of targets) {
+      const b = computeLayerBBoxWithMatrix(target, IDENTITY_MATRIX, scene.layers);
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    const bbox = Number.isFinite(minX)
+      ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+      : { x: 0, y: 0, width: 0, height: 0 };
     const cx = bbox.x + bbox.width / 2;
     const cy = bbox.y + bbox.height / 2;
     const sharedMask = findSharedClipMaskId(targets, targetIds);
@@ -114,7 +128,7 @@ export function ungroupLayers(layerIds: string[]): Layer[] {
       let changed = false;
       const next: Layer[] = [];
       for (const layer of layers) {
-        if (layer.type !== 'group') {
+        if (!isContainerLayer(layer)) {
           next.push(layer);
           continue;
         }
@@ -127,7 +141,7 @@ export function ungroupLayers(layerIds: string[]): Layer[] {
           changed = true;
         }
 
-        if (idSet.has(workingGroup.id) && !workingGroup.locked) {
+        if (workingGroup.type === 'group' && idSet.has(workingGroup.id) && !workingGroup.locked) {
           changed = true;
           if (workingGroup.id === prevEditingId) {
             nextEditingId = getParentGroupId(scene.layers, workingGroup.id);
@@ -403,7 +417,20 @@ export function wrapSelectionInFrame(layerIds: string[]): FrameLayer | null {
     if (targets.length === 0) return scene;
 
     const targetIds = new Set(targets.map((l) => l.id));
-    const bbox = computeCombinedWorldBBox(targets, scene.layers);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const target of targets) {
+      const b = computeLayerBBoxWithMatrix(target, IDENTITY_MATRIX, scene.layers);
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    const bbox = Number.isFinite(minX)
+      ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+      : { x: 0, y: 0, width: 0, height: 0 };
     const cx = bbox.x + bbox.width / 2;
     const cy = bbox.y + bbox.height / 2;
     const count = all.filter((l) => l.type === 'frame').length + 1;

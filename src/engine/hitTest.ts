@@ -136,26 +136,25 @@ export function findTopLayerAtPoint(
   const state = useEditorStore.getState();
   const tolerance = 6 / Math.max(0.05, ctx.scope.view.zoom);
 
-  const hit = ctx.sceneLayer.hitTest(new ctx.scope.Point(point.x, point.y), {
+  const hits = ctx.sceneLayer.hitTestAll(new ctx.scope.Point(point.x, point.y), {
     fill: true,
     stroke: true,
     curves: true,
     tolerance,
   });
 
-  if (hit) {
+  for (const hit of hits) {
     const id = extractLayerIdFromHit(hit.item, ctx.sceneLayer);
-    if (id) {
-      const scoped = resolveScopedHitLayer(
-        state.scene.layers,
-        id,
-        state.editingGroupId,
-        predicate,
-        opts
-      );
-      if (scoped) {
-        return scoped;
-      }
+    if (!id) continue;
+    const scoped = resolveScopedHitLayer(
+      state.scene.layers,
+      id,
+      state.editingGroupId,
+      predicate,
+      opts
+    );
+    if (scoped) {
+      return scoped;
     }
   }
 
@@ -166,6 +165,10 @@ export function findTopLayerAtPoint(
   for (let i = fallbackPool.length - 1; i >= 0; i--) {
     const layer = fallbackPool[i];
     if (!layer.visible || (!includeLocked && layer.locked)) continue;
+    if (opts?.deep) {
+      const path = findLayerPath(state.scene.layers, layer.id);
+      if (path && path.some((n) => !n.visible)) continue;
+    }
     if (predicate && !predicate(layer)) continue;
     if (layer.type === 'path' || layer.type === 'group') continue;
 

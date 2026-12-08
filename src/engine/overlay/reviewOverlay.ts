@@ -63,13 +63,18 @@ export function renderReviewPinsOverlay(
     });
     overlayLayer.addChild(num);
 
-    const trimmed = note.text.trim();
+    const trimmed = note.text.replace(/\s+/g, ' ').trim();
     if (isActive && trimmed.length > 0) {
       const snippet =
         trimmed.length > 36 ? `${trimmed.slice(0, 35).trimEnd()}…` : trimmed;
       const boxW = Math.max(54 / zoom, (snippet.length * 6.2 + 16) / zoom);
       const boxH = 22 / zoom;
-      const boxX = note.x + radius + 6 / zoom;
+      const rightEdge = scope.view.bounds.right - 8 / zoom;
+      const defaultBoxX = note.x + radius + 6 / zoom;
+      const boxX =
+        defaultBoxX + boxW > rightEdge
+          ? note.x - radius - 6 / zoom - boxW
+          : defaultBoxX;
       const boxY = note.y - boxH / 2;
 
       const callout = new scope.Path.Rectangle(

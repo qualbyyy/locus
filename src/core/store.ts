@@ -83,6 +83,8 @@ export const DEFAULT_SMART_SHAPE_OPTIONS: SmartShapeOptions = {
   wobble: 0.35,
   cornerRadius: 0,
   innerRadiusRatio: 0.38,
+  styleMode: 'fill',
+  strokeWidth: 2,
 };
 
 const temporalOptions: ZundoOptions<EditorState, Pick<EditorState, 'scene'>> = {

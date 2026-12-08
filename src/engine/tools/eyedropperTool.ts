@@ -65,7 +65,7 @@ export function createEyedropperTool(opts?: {
       let sampled: string | null = null;
       if (hitLayer) {
         if (hitLayer.type === 'path') {
-          const preferredPaint = event.altKey
+          const preferredPaint = event.altKey || event.shiftKey
             ? hitLayer.stroke?.color ?? hitLayer.fill
             : hitLayer.fill ?? hitLayer.stroke?.color ?? null;
           if (typeof preferredPaint === 'string') {
@@ -76,7 +76,7 @@ export function createEyedropperTool(opts?: {
               getPrimaryColor(preferredPaint);
           }
         } else if (hitLayer.type === 'text') {
-          const preferredPaint = event.altKey
+          const preferredPaint = event.altKey || event.shiftKey
             ? hitLayer.stroke?.color ?? hitLayer.fill
             : hitLayer.fill ?? hitLayer.stroke?.color ?? null;
           if (typeof preferredPaint === 'string') {
@@ -105,7 +105,8 @@ export function createEyedropperTool(opts?: {
       const unlockedSelected = state.selectedIds
         .map((id) => findLayerById(state.scene.layers, id))
         .filter((l): l is Layer => l !== null && !l.locked);
-      const targetMode: 'fill' | 'stroke' = event.altKey ? 'stroke' : 'fill';
+      const targetMode: 'fill' | 'stroke' =
+        event.altKey || event.shiftKey ? 'stroke' : 'fill';
 
       if (targetMode === 'stroke') {
         const strokeTargets = unlockedSelected.filter(

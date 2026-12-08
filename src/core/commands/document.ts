@@ -156,6 +156,27 @@ export function updateArtboard(
       patch.unit !== undefined ? patch.unit : scene.unit;
     const nextPrint: PrintSettings | undefined =
       patch.print !== undefined ? normalizePrintSettings(patch.print) : scene.print;
+    const shouldRescalePhysicalDpi =
+      patch.dpi !== undefined &&
+      nextDpi !== scene.dpi &&
+      patch.width === undefined &&
+      patch.height === undefined &&
+      (nextUnit === 'mm' || nextUnit === 'cm');
+    const dpiRatio = shouldRescalePhysicalDpi ? nextDpi / Math.max(1, scene.dpi) : 1;
+    const scaledLayers = shouldRescalePhysicalDpi
+      ? scene.layers.map((layer) => ({
+          ...layer,
+          x: layer.x * dpiRatio,
+          y: layer.y * dpiRatio,
+          scaleX: layer.scaleX * dpiRatio,
+          scaleY: layer.scaleY * dpiRatio,
+        }))
+      : scene.layers;
+    const scaledGuides =
+      shouldRescalePhysicalDpi && scene.guides
+        ? scene.guides.map((g) => ({ ...g, position: g.position * dpiRatio }))
+        : scene.guides;
+
     const metaChanged =
       nextName !== scene.name ||
       nextDpi !== scene.dpi ||
@@ -163,12 +184,22 @@ export function updateArtboard(
       !samePrintSettings(nextPrint, scene.print);
 
     if (scene.artboards && scene.artboards.length > 0) {
-      let artboardsChanged = false;
+      let artboardsChanged = shouldRescalePhysicalDpi;
       const targetId = scene.artboards.some((a) => a.id === activeId)
         ? activeId
         : scene.artboards[0].id;
 
       const nextArtboards = scene.artboards.map((ab) => {
+        if (shouldRescalePhysicalDpi) {
+          return {
+            ...ab,
+            x: Math.round(ab.x * dpiRatio),
+            y: Math.round(ab.y * dpiRatio),
+            width: clamp(Math.round(ab.width * dpiRatio), 64, 16000),
+            height: clamp(Math.round(ab.height * dpiRatio), 64, 16000),
+            ...(ab.id === targetId && patch.background ? { background: patch.background } : {}),
+          };
+        }
         if (ab.id !== targetId) return ab;
         const w =
           patch.width !== undefined
@@ -195,6 +226,8 @@ export function updateArtboard(
         ...scene,
         name: nextName,
         dpi: nextDpi,
+        layers: scaledLayers,
+        ...(scaledGuides ? { guides: scaledGuides } : {}),
         ...(nextUnit !== undefined ? { unit: nextUnit } : {}),
         ...(nextPrint !== undefined ? { print: nextPrint } : {}),
         width: first.width,
@@ -205,15 +238,22 @@ export function updateArtboard(
     }
 
     const nextWidth =
-      patch.width !== undefined ? clamp(Math.round(patch.width), 64, 16000) : scene.width;
+      patch.width !== undefined
+        ? clamp(Math.round(patch.width), 64, 16000)
+        : shouldRescalePhysicalDpi
+          ? clamp(Math.round(scene.width * dpiRatio), 64, 16000)
+          : scene.width;
     const nextHeight =
       patch.height !== undefined
         ? clamp(Math.round(patch.height), 64, 16000)
-        : scene.height;
+        : shouldRescalePhysicalDpi
+          ? clamp(Math.round(scene.height * dpiRatio), 64, 16000)
+          : scene.height;
     const nextBg = patch.background ?? scene.background;
 
     if (
       !metaChanged &&
+      !shouldRescalePhysicalDpi &&
       nextWidth === scene.width &&
       nextHeight === scene.height &&
       nextBg === scene.background
@@ -228,6 +268,8 @@ export function updateArtboard(
       height: nextHeight,
       dpi: nextDpi,
       background: nextBg,
+      layers: scaledLayers,
+      ...(scaledGuides ? { guides: scaledGuides } : {}),
       ...(nextUnit !== undefined ? { unit: nextUnit } : {}),
       ...(nextPrint !== undefined ? { print: nextPrint } : {}),
     };
@@ -435,22 +477,20 @@ export function deleteArtboard(artboardId: string): boolean {
       first.x !== 0 ||
       first.y !== 0 ||
       first.name !== 'Артборд 1' ||
-      Boolean(first.layoutGrid);
+      Boolean(first.layoutGrid) ||
+      Boolean(first.foldLines?.length);
 
     const result: Scene = {
-      version: 1,
-      name: scene.name,
+      ...scene,
       width: first.width,
       height: first.height,
-      dpi: scene.dpi,
       background: first.background,
-      layers: scene.layers,
-      ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
-      ...(scene.print !== undefined ? { print: scene.print } : {}),
-      ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
-      ...(keepArray ? { artboards: next } : {}),
-      ...(scene.guides && scene.guides.length > 0 ? { guides: scene.guides } : {}),
     };
+    if (keepArray) {
+      result.artboards = next;
+    } else {
+      delete result.artboards;
+    }
     return result;
   });
 
@@ -730,15 +770,35 @@ export function updateGlobalSwatch(
               const s = layer.stroke
                 ? replaceHexInPaint(layer.stroke.color, oldHex, nextHex)
                 : { paint: undefined, changed: false };
-              if (!f.changed && !s.changed) return layer;
+              let fillsChanged = false;
+              const nextFills = layer.fills?.map((entry) => {
+                const res = replaceHexInPaint(entry.paint, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  fillsChanged = true;
+                  return { ...entry, paint: res.paint };
+                }
+                return entry;
+              });
+              let strokesChanged = false;
+              const nextStrokes = layer.strokes?.map((entry) => {
+                const res = replaceHexInPaint(entry.stroke.color, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  strokesChanged = true;
+                  return { ...entry, stroke: { ...entry.stroke, color: res.paint } };
+                }
+                return entry;
+              });
+              if (!f.changed && !s.changed && !fillsChanged && !strokesChanged) return layer;
               layersChanged = true;
               return {
                 ...layer,
                 fill: f.paint ?? null,
+                ...(fillsChanged ? { fills: nextFills } : {}),
                 stroke:
                   layer.stroke && s.changed && s.paint
                     ? { ...layer.stroke, color: s.paint }
                     : layer.stroke,
+                ...(strokesChanged ? { strokes: nextStrokes } : {}),
               };
             }
             if (layer.type === 'text') {

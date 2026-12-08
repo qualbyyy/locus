@@ -54,6 +54,7 @@ interface LayersPanelProps {
   onRenameLayer: (id: string, name: string) => void;
   onMoveLayer: (id: string, direction: 'up' | 'down', toExtreme?: boolean) => void;
   onDeleteLayer: (id: string) => void;
+  onDeleteSelected?: (ids: string[]) => void;
   onReleaseMask?: (maskId: string) => void;
   onGroupSelected?: () => void;
   onCreateClipMask?: () => void;
@@ -136,6 +137,7 @@ interface LayerRowProps {
   onToggleLocked: (id: string) => void;
   onMoveLayer: (id: string, direction: 'up' | 'down', toExtreme?: boolean) => void;
   onDeleteLayer: (id: string) => void;
+  onDeleteSelected?: (ids: string[]) => void;
   onReleaseMask?: (maskId: string) => void;
 }
 
@@ -395,6 +397,7 @@ export const LayersPanel = memo(function LayersPanel({
   onRenameLayer,
   onMoveLayer,
   onDeleteLayer,
+  onDeleteSelected,
   onReleaseMask,
   onGroupSelected,
   onCreateClipMask,
@@ -836,7 +839,13 @@ export const LayersPanel = memo(function LayersPanel({
             <button
               type="button"
               disabled={!primarySelectedId}
-              onClick={() => primarySelectedId && onDeleteLayer(primarySelectedId)}
+              onClick={() => {
+                if (selectedIds.length > 1 && onDeleteSelected) {
+                  onDeleteSelected(selectedIds);
+                } else if (primarySelectedId) {
+                  onDeleteLayer(primarySelectedId);
+                }
+              }}
               aria-label="Удалить (Delete)"
               className="flex h-6 w-6 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-danger disabled:opacity-35 disabled:hover:bg-transparent"
             >

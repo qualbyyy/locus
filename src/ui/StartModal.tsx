@@ -121,6 +121,7 @@ interface StartModalProps {
   onOpenDemoScene?: (scene: Scene) => void;
   onCreateTaskInBuilder?: () => void;
   onEditTaskInBuilder?: (task: LocusTask) => void;
+  onOpenReviewBatch?: () => void;
   onNotice?: (message: string) => void;
   onLockedFeature?: (featureName: string) => void;
 }
@@ -145,6 +146,7 @@ export function StartModal({
   onOpenDemoScene,
   onCreateTaskInBuilder,
   onEditTaskInBuilder,
+  onOpenReviewBatch,
   onNotice,
   onLockedFeature,
 }: StartModalProps) {
@@ -339,6 +341,9 @@ export function StartModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Новый документ Locus"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -1175,18 +1180,30 @@ export function StartModal({
               )}
             </div>
 
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ui-border-soft px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-ui-border-soft px-4 py-3">
               <span className="text-[11px] text-paper-muted">
-                Есть файл задания от преподавателя?
+                Есть файл задания или работы?
               </span>
-              <button
-                type="button"
-                onClick={onOpenProject}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border-soft bg-ui-control px-3.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-                <span>Открыть .locus-task…</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {onOpenReviewBatch && (
+                  <button
+                    type="button"
+                    onClick={onOpenReviewBatch}
+                    className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border-soft bg-ui-control px-3 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                    <span>Проверить стопку…</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenProject}
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-ui-border-soft bg-ui-control px-3.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                  <span>Открыть .locus-task…</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

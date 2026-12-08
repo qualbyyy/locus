@@ -479,31 +479,29 @@ export function InspectorArtboard({
         </button>
       </div>
 
-      {/* Секция «Полиграфия (CMYK)» под тумблером */}
+      {/* Секция «Полиграфия (CMYK)» (сворачиваемый блок) */}
       <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
         <button
           type="button"
-          role="switch"
-          aria-checked={printOpen}
+          aria-expanded={printOpen}
           onClick={() => setPrintOpen((prev) => !prev)}
           className="flex items-center justify-between gap-2 text-left"
         >
           <span className="text-[12px] font-medium text-paper-ink">
             Полиграфия (CMYK)
           </span>
-          <span
-            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
-              printOpen
-                ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)]'
-                : 'border-paper-border bg-ui-control'
-            }`}
-          >
-            <span
-              className={`inline-block h-3 w-3 rounded-full transition-transform ${
-                printOpen
-                  ? 'translate-x-3.5 bg-[var(--tool-active-fg)]'
-                  : 'translate-x-0.5 bg-paper-muted'
+          <span className="flex items-center gap-1.5">
+            {hasActivePrint && (
+              <span className="rounded bg-ui-control px-1.5 py-0.5 text-[10px] font-medium text-paper-muted">
+                {currentPrint.colorMode.toUpperCase()}
+                {currentPrint.bleedMm > 0 ? ` · ${currentPrint.bleedMm} мм` : ''}
+              </span>
+            )}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-paper-muted transition-transform duration-150 ${
+                printOpen ? 'rotate-180' : ''
               }`}
+              strokeWidth={1.75}
             />
           </span>
         </button>
@@ -776,7 +774,7 @@ export function InspectorArtboard({
               },
               {
                 id: 'tri',
-                label: '3 фальца',
+                label: '2 фальца',
                 active: count === 2,
                 lines: [
                   { axis: 'x' as const, offsetMm: Number((wMm / 3).toFixed(1)) },

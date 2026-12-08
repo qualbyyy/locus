@@ -2,7 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Download, GraduationCap, X } from 'lucide-react';
 import { documentFileBaseName } from '../../core/documentFile';
 import type { Scene } from '../../core/types';
-import { buildStandaloneSubmissionLocus } from '../../education/taskEvaluator';
+import {
+  buildStandaloneSubmissionLocus,
+  buildTaskSubmissionLocus,
+} from '../../education/taskEvaluator';
+import { useReviewStore } from '../../education/reviewStore';
 import { useTaskStore } from '../../education/taskStore';
 import { saveFileBytes } from '../../platform/io';
 
@@ -21,6 +25,10 @@ export function SubmitWorkModal({
 }: SubmitWorkModalProps) {
   const storedName = useTaskStore((s) => s.studentName);
   const storedGroup = useTaskStore((s) => s.studentGroup);
+  const activeTask = useTaskStore((s) => s.activeTask);
+  const manualCheckedIds = useTaskStore((s) => s.manualCheckedIds);
+  const reviewTask = useReviewStore((s) => s.activeSubmission?.task ?? null);
+  const effectiveTask = activeTask ?? reviewTask;
   const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
 
   const [workTitle, setWorkTitle] = useState(scene.name);
@@ -63,11 +71,18 @@ export function SubmitWorkModal({
     setStudentInfo({ name: trimmedName, group: trimmedGroup });
     setIsExporting(true);
     try {
-      const locusBytes = await buildStandaloneSubmissionLocus(
-        scene,
-        { name: trimmedName, group: trimmedGroup || 'Без группы' },
-        trimmedTitle
-      );
+      const locusBytes = effectiveTask
+        ? await buildTaskSubmissionLocus(
+            effectiveTask,
+            scene,
+            { name: trimmedName, group: trimmedGroup || 'Без группы' },
+            new Set(manualCheckedIds)
+          )
+        : await buildStandaloneSubmissionLocus(
+            scene,
+            { name: trimmedName, group: trimmedGroup || 'Без группы' },
+            trimmedTitle
+          );
       const base = documentFileBaseName(trimmedTitle);
       const who = documentFileBaseName(trimmedName);
       const target = await saveFileBytes(locusBytes, {

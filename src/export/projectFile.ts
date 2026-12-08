@@ -419,23 +419,10 @@ export function isValidSubmissionMetadata(value: unknown): value is SubmissionMe
 /**
  * Сериализует проект в `.locus` (ZIP): `scene.json`, используемые ассеты, шрифты и опциональные метаданные сдачи.
  */
-export async function buildLocusArchive(
-  scene: Scene,
-  submission?: SubmissionMetadata
-): Promise<Uint8Array> {
-  const zip = new JSZip();
-  const telemetry = getEffectiveWorkTelemetry(scene);
-  const hasTelemetry =
-    Boolean(scene.telemetry) ||
-    telemetry.activeSeconds > 0 ||
-    telemetry.commandCount > 0 ||
-    telemetry.importedExternalVector;
-  const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
-  zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(sceneToSave)));
-  if (submission) {
-    zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(submission, null, 2));
-  }
-
+export async function packSceneResourcesToZip(
+  zip: JSZip,
+  scene: Scene
+): Promise<void> {
   const usedIds = collectUsedAssetIds(scene);
   for (const entry of getAllAssets()) {
     if (!usedIds.has(entry.id)) continue;
@@ -462,6 +449,147 @@ export async function buildLocusArchive(
     });
     zip.file(LOCUS_FONT_MANIFEST, JSON.stringify(manifest));
   }
+}
+
+export async function restoreZipResources(zip: JSZip): Promise<void> {
+  const allEntries = Object.values(zip.files);
+  let totalUncompressed = 0;
+  const readBoundedBytes = async (entry: JSZip.JSZipObject): Promise<Uint8Array> => {
+    const data = await entry.async('uint8array');
+    if (data.byteLength > MAX_SINGLE_ENTRY_BYTES) {
+      throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+    }
+    totalUncompressed += data.byteLength;
+    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error('Распакованный размер архива превышает лимит 256 МБ');
+    }
+    return data;
+  };
+  const assets: Array<{ id: string; name: string; mimeType: string; bytes: Uint8Array }> = [];
+  for (const file of allEntries) {
+    if (file.dir || !file.name.startsWith(`${LOCUS_ASSET_DIR}/`)) continue;
+    const base = file.name.split('/').pop() ?? '';
+    const dot = base.lastIndexOf('.');
+    const id = dot > 0 ? base.slice(0, dot) : base;
+    if (!isSafeArchiveId(id)) {
+      throw new Error(`Некорректный идентификатор ассета: ${file.name}`);
+    }
+    const ext = dot > 0 ? base.slice(dot + 1) : 'png';
+    assets.push({
+      id,
+      name: base,
+      mimeType: mimeForExtension(ext),
+      bytes: await readBoundedBytes(file),
+    });
+  }
+
+  const fonts: Array<{
+    id: string;
+    family: string;
+    fileName: string;
+    weight: 400 | 700;
+    style?: FontStyle;
+    mimeType: string;
+    bytes: Uint8Array;
+  }> = [];
+  const manifestFile = zip.file(LOCUS_FONT_MANIFEST);
+  if (manifestFile) {
+    try {
+      const manifestBytes = await readBoundedBytes(manifestFile);
+      const manifest = JSON.parse(new TextDecoder('utf-8').decode(manifestBytes)) as unknown;
+      if (Array.isArray(manifest)) {
+        for (const item of manifest) {
+          if (!item || typeof item !== 'object') continue;
+          const meta = item as Partial<StoredFontManifestEntry>;
+          if (
+            typeof meta.id !== 'string' ||
+            typeof meta.family !== 'string' ||
+            typeof meta.entryName !== 'string'
+          ) {
+            continue;
+          }
+          if (!isSafeArchiveId(meta.id) || !isSafeArchivePath(meta.entryName)) {
+            throw new Error(`Небезопасный путь шрифта в архиве: ${meta.entryName}`);
+          }
+          if (!meta.entryName.startsWith(`${LOCUS_FONT_DIR}/`)) continue;
+          const fontFile = zip.file(meta.entryName);
+          if (!fontFile) continue;
+          fonts.push({
+            id: meta.id,
+            family: meta.family,
+            fileName: typeof meta.fileName === 'string' ? meta.fileName : `${meta.family}.ttf`,
+            weight: meta.weight === 700 ? 700 : 400,
+            style:
+              meta.style === 'italic'
+                ? 'italic'
+                : meta.style === 'normal'
+                  ? 'normal'
+                  : undefined,
+            mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : 'font/ttf',
+            bytes: await readBoundedBytes(fontFile),
+          });
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && /превышает|Небезопасный/i.test(err.message)) {
+        throw err;
+      }
+    }
+  }
+
+  if (assets.length === 0 && fonts.length === 0) return;
+
+  const preparedAssets: PreparedAsset[] = [];
+  const preparedFonts: ProjectFontEntry[] = [];
+  try {
+    for (const asset of assets) {
+      preparedAssets.push(
+        await prepareAssetFromBytes({
+          id: asset.id,
+          name: asset.name,
+          mimeType: asset.mimeType,
+          bytes: asset.bytes,
+        })
+      );
+    }
+    for (const font of fonts) {
+      preparedFonts.push(
+        prepareProjectFontEntry({
+          id: font.id,
+          family: font.family,
+          fileName: font.fileName,
+          weight: font.weight,
+          style: font.style,
+          bytes: font.bytes,
+        })
+      );
+    }
+  } catch (err) {
+    disposePreparedAssets(preparedAssets);
+    throw err;
+  }
+  commitLoadedAssets(preparedAssets);
+  await commitLoadedProjectFonts(preparedFonts);
+}
+
+export async function buildLocusArchive(
+  scene: Scene,
+  submission?: SubmissionMetadata
+): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const telemetry = getEffectiveWorkTelemetry(scene);
+  const hasTelemetry =
+    Boolean(scene.telemetry) ||
+    telemetry.activeSeconds > 0 ||
+    telemetry.commandCount > 0 ||
+    telemetry.importedExternalVector;
+  const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
+  zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(sceneToSave)));
+  if (submission) {
+    zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(submission, null, 2));
+  }
+
+  await packSceneResourcesToZip(zip, scene);
 
   const snapshots = scene.snapshots ?? [];
   if (snapshots.length > 0) {

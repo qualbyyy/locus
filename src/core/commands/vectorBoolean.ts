@@ -316,23 +316,26 @@ export function applyShapeBuilderOperation(
   }
 
   const preserveClipMaskId = findSharedClipMaskId(targets, targetSet);
+  const topTarget = targets[targets.length - 1];
+  const parentM = getParentWorldMatrix(state.scene.layers, topTarget.id);
   const createdLayers: PathLayer[] = pieces.map((piece, idx) => {
     const src = targets[piece.sourceIndex] ?? targets[0];
+    const scoped = worldBooleanResultToScope(piece, parentM);
     return {
       id: createLayerId('path'),
       name: `Фигура ${idx + 1}`,
       type: 'path',
       visible: true,
       locked: false,
-      x: piece.x,
-      y: piece.y,
+      x: scoped.x,
+      y: scoped.y,
       rotation: 0,
       scaleX: 1,
       scaleY: 1,
       opacity: src.opacity,
       ...(src.blendMode ? { blendMode: src.blendMode } : {}),
-      subpaths: piece.subpaths,
-      fillRule: piece.fillRule,
+      subpaths: scoped.subpaths,
+      fillRule: scoped.fillRule,
       fill: clonePaint(src.fill),
       stroke: cloneStroke(src.stroke),
       ...(preserveClipMaskId ? { clipMaskId: preserveClipMaskId } : {}),

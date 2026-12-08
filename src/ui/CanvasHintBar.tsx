@@ -41,7 +41,7 @@ export function getToolHint(
     case 'text':
       return 'Клик на холст — строка текста · Двойной клик по тексту — редактировать';
     case 'eyedropper':
-      return 'Клик — взять цвет заливки · Shift + клик — взять цвет обводки';
+      return 'Клик — взять цвет заливки · Shift / Alt + клик — взять цвет обводки';
     default:
       return 'Пробел + тяни — двигать холст · Ctrl+Z — отменить';
   }

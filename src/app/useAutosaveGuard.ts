@@ -4,6 +4,7 @@ import { resolvePerformanceConfig } from '../core/performance';
 import { clearSceneDraft, saveSceneDraft, useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
+import { useReviewStore } from '../education/reviewStore';
 import { isTauri } from '../platform/io';
 
 function scheduleIdle(fn: () => void, timeoutMs: number): () => void {
@@ -54,6 +55,9 @@ export function useAutosaveGuard({
 
   const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
   const autosaveDebounceMs = resolvePerformanceConfig(performanceMode).autosaveDebounceMs;
+  const isReviewDirty = useReviewStore(
+    (s) => s.isReviewDirty || s.batchItems.some((item) => Boolean(item.hasUnsavedChanges))
+  );
 
   const runIdleSave = useCallback(() => {
     cancelIdleRef.current?.();
@@ -115,12 +119,25 @@ export function useAutosaveGuard({
       if (!currentAutosave) return;
       const st = useEditorStore.getState();
       if (st.isDirty && st.scene.layers.length > 0 && st.scene !== lastSavedSceneRef.current) {
+        if (isWritingRef.current) {
+          pendingRescheduleRef.current = true;
+          return;
+        }
         const targetScene = st.scene;
-        void saveSceneDraft(targetScene).then((savedAt) => {
-          if (savedAt !== null) {
-            lastSavedSceneRef.current = targetScene;
-          }
-        });
+        isWritingRef.current = true;
+        void saveSceneDraft(targetScene)
+          .then((savedAt) => {
+            if (savedAt !== null) {
+              lastSavedSceneRef.current = targetScene;
+            }
+          })
+          .finally(() => {
+            isWritingRef.current = false;
+            if (pendingRescheduleRef.current) {
+              pendingRescheduleRef.current = false;
+              runIdleSave();
+            }
+          });
       }
     };
     const onVisibilityChange = () => {
@@ -135,18 +152,21 @@ export function useAutosaveGuard({
   }, []);
 
   useEffect(() => {
-    if (isTauri() || !isDirty) return;
+    if (isTauri() || (!isDirty && !isReviewDirty)) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty]);
+  }, [isDirty, isReviewDirty]);
 
   const guardUnsaved = useCallback((action: () => void) => {
     const state = useEditorStore.getState();
-    if (!state.isDirty) {
+    const review = useReviewStore.getState();
+    const hasUnsavedReview =
+      review.isReviewDirty || review.batchItems.some((i) => Boolean(i.hasUnsavedChanges));
+    if (!state.isDirty && !hasUnsavedReview) {
       action();
       return;
     }
@@ -198,7 +218,10 @@ export function useAutosaveGuard({
         const { getCurrentWindow } = await import('@tauri-apps/api/window');
         const win = getCurrentWindow();
         const off = await win.onCloseRequested((event) => {
-          if (!useEditorStore.getState().isDirty) return;
+          const review = useReviewStore.getState();
+          const hasUnsavedReview =
+            review.isReviewDirty || review.batchItems.some((i) => Boolean(i.hasUnsavedChanges));
+          if (!useEditorStore.getState().isDirty && !hasUnsavedReview) return;
           event.preventDefault();
           pendingActionRef.current = () => {
             void win.destroy();

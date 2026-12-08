@@ -117,6 +117,7 @@ export interface MenuBarActions {
   onOpenLibraryManager?: () => void;
   onToggleTaskPanel?: () => void;
   onOpenSubmitWork?: () => void;
+  onOpenReviewBatch?: () => void;
   onLockedFeature?: (featureName: string) => void;
 }
 
@@ -183,9 +184,22 @@ function MenuDropdown({
               disabled={item.disabled}
               title={item.locked ? 'Недоступно в демо-версии' : undefined}
               onClick={() => {
-                if (hasSub || item.disabled) return;
+                if (item.disabled) return;
+                if (hasSub) {
+                  setHoveredIdx((cur) => (cur === idx ? null : idx));
+                  return;
+                }
                 item.onClick?.();
                 onSelectDone();
+              }}
+              onKeyDown={(e) => {
+                if (hasSub && !item.disabled && e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  setHoveredIdx(idx);
+                } else if (subOpen && e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  setHoveredIdx(null);
+                }
               }}
               className={`flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left hover:bg-paper-hover disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
                 item.locked ? 'text-paper-muted' : 'text-paper-ink'
@@ -217,7 +231,7 @@ function MenuDropdown({
                 <MenuDropdown
                   items={item.submenu}
                   onSelectDone={onSelectDone}
-                  className="min-w-52 rounded-md border border-paper-border bg-paper-panel py-1 text-[12px]"
+                  className="animate-menu-in min-w-52 rounded-xl border border-paper-border bg-paper-panel py-1 text-[12px] ui-surface-shadow"
                 />
               </div>
             )}
@@ -286,6 +300,14 @@ export function MenuBar({
                       locked: true,
                       onClick: () => actions.onLockedFeature?.('Сдать преподавателю'),
                     },
+              ]
+            : []),
+          ...(actions.onOpenReviewBatch
+            ? [
+                {
+                  label: 'Проверить работы (стопка .locus)…',
+                  onClick: actions.onOpenReviewBatch,
+                },
               ]
             : []),
           { label: 'Импорт изображения…', onClick: actions.onImportImage },

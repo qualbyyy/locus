@@ -8,7 +8,12 @@ import { runPreflightCheck, type PreflightReport } from '../core/preflight';
 import { getEffectiveWorkTelemetry } from '../core/store';
 import type { Paint, Scene } from '../core/types';
 import { pxToMm } from '../core/units';
-import { buildLocusArchive, isValidScene } from '../export/projectFile';
+import {
+  buildLocusArchive,
+  isValidScene,
+  packSceneResourcesToZip,
+  restoreZipResources,
+} from '../export/projectFile';
 import type {
   CriterionEvalResult,
   CriterionGuidance,
@@ -109,10 +114,20 @@ function collectPaintHexes(paint: Paint | null | undefined, out: Set<string>): v
   }
 }
 
+function collectVisibleEvaluatorLayers(layers: Scene['layers'], out: Scene['layers'] = []): Scene['layers'] {
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    out.push(layer);
+    if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
+      collectVisibleEvaluatorLayers(layer.children, out);
+    }
+  }
+  return out;
+}
+
 export function countDistinctSceneColors(scene: Scene): number {
   const colors = new Set<string>();
-  for (const layer of flattenLayers(scene.layers)) {
-    if (!layer.visible) continue;
+  for (const layer of collectVisibleEvaluatorLayers(scene.layers)) {
     if (layer.type === 'path' || layer.type === 'text') {
       collectPaintHexes(layer.fill, colors);
       if (layer.stroke) {
@@ -133,19 +148,25 @@ export function evaluateCriterion(
 
   switch (criterion.kind) {
     case 'artboard_size_mm': {
-      const ab = getActiveArtboard(scene);
-      const actualW = pxToMm(ab.width, scene.dpi);
-      const actualH = pxToMm(ab.height, scene.dpi);
       const targetW = params.widthMm ?? 90;
       const targetH = params.heightMm ?? 50;
       const tolerance = params.toleranceMm ?? 1;
-      const passed =
-        Math.abs(actualW - targetW) <= tolerance &&
-        Math.abs(actualH - targetH) <= tolerance;
+      const artboards = getSceneArtboards(scene);
+      const failing = artboards.find((ab) => {
+        const w = pxToMm(ab.width, scene.dpi);
+        const h = pxToMm(ab.height, scene.dpi);
+        return Math.abs(w - targetW) > tolerance || Math.abs(h - targetH) > tolerance;
+      });
+      const refAb = failing ?? artboards[0];
+      const actualW = pxToMm(refAb.width, scene.dpi);
+      const actualH = pxToMm(refAb.height, scene.dpi);
+      const passed = !failing;
       return {
         criterion,
         passed,
-        detail: `Размер: ${actualW.toFixed(1)}×${actualH.toFixed(1)} мм (нужно ${targetW}×${targetH} мм ±${tolerance} мм)`,
+        detail: passed
+          ? `Размер: ${actualW.toFixed(1)}×${actualH.toFixed(1)} мм (нужно ${targetW}×${targetH} мм ±${tolerance} мм)`
+          : `${artboards.length > 1 ? `${refAb.name}: ` : ''}Размер ${actualW.toFixed(1)}×${actualH.toFixed(1)} мм (нужно ${targetW}×${targetH} мм ±${tolerance} мм)`,
       };
     }
 
@@ -211,7 +232,7 @@ export function evaluateCriterion(
 
     case 'min_layers': {
       const minCount = params.count ?? 1;
-      const layerCount = flattenLayers(scene.layers).filter(
+      const layerCount = collectVisibleEvaluatorLayers(scene.layers).filter(
         (layer) => layer.type !== 'group'
       ).length;
       const passed = layerCount >= minCount;
@@ -223,7 +244,7 @@ export function evaluateCriterion(
     }
 
     case 'text_outlined': {
-      const textCount = flattenLayers(scene.layers).filter(
+      const textCount = collectVisibleEvaluatorLayers(scene.layers).filter(
         (layer) => layer.type === 'text'
       ).length;
       const passed = textCount === 0;
@@ -238,8 +259,8 @@ export function evaluateCriterion(
 
     case 'min_text_size': {
       const minFontPt = params.minFontPt ?? 8;
-      const textLayers = flattenLayers(scene.layers).filter(
-        (layer) => layer.visible && layer.type === 'text'
+      const textLayers = collectVisibleEvaluatorLayers(scene.layers).filter(
+        (layer) => layer.type === 'text'
       );
       if (textLayers.length === 0) {
         return {
@@ -387,6 +408,9 @@ export async function serializeLocusTask(task: LocusTask): Promise<Uint8Array> {
   const valid = validateLocusTaskObject(task);
   const zip = new JSZip();
   zip.file(LOCUS_TASK_ENTRY, JSON.stringify(valid, null, 2));
+  if (valid.starterScene) {
+    await packSceneResourcesToZip(zip, valid.starterScene);
+  }
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
@@ -428,7 +452,9 @@ export async function parseLocusTaskBytes(bytes: Uint8Array): Promise<LocusTask>
   } catch {
     throw new Error('Файл task.json в задании повреждён');
   }
-  return validateLocusTaskObject(parsed);
+  const validated = validateLocusTaskObject(parsed);
+  await restoreZipResources(zip);
+  return validated;
 }
 
 function escapeHtml(text: string): string {

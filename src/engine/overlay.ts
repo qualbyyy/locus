@@ -69,6 +69,8 @@ export function renderOverlay(
       }
       renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
       renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
+    }
+    if (!state.trimView || state.forceShowPrintZones) {
       renderPrintMarksOverlay(
         scope,
         overlayLayer,
@@ -85,9 +87,9 @@ export function renderOverlay(
         zoom,
         state.forceShowPrintZones
       );
-      if (state.showDpiBadges) {
-        renderReviewDpiBadgesOverlay(scope, overlayLayer, state.scene, zoom);
-      }
+    }
+    if (state.showDpiBadges) {
+      renderReviewDpiBadgesOverlay(scope, overlayLayer, state.scene, zoom);
     }
 
     const allLayers = flattenLayers(state.scene.layers);

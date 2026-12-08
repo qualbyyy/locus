@@ -336,9 +336,10 @@ function buildPathSvg(layer: PathLayer): string {
 
   // Stacked fills & strokes
   const fillPaths = fills
-    .map((entry) => {
+    .map((entry, idx) => {
+      const gradId = idx === 0 ? `grad-fill-${sid}` : `grad-fill-${sid}-${idx}`;
       const fillVal = isGradientPaint(entry.paint)
-        ? `url(#grad-fill-${sid})`
+        ? `url(#${gradId})`
         : colorToCssRgb(entry.paint);
       const op =
         entry.opacity < 0.999 ? ` fill-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
@@ -347,10 +348,11 @@ function buildPathSvg(layer: PathLayer): string {
     .join('');
 
   const strokePaths = strokes
-    .map((entry) => {
+    .map((entry, idx) => {
       const st = entry.stroke;
+      const gradId = idx === 0 ? `grad-stroke-${sid}` : `grad-stroke-${sid}-${idx}`;
       const strokeVal = isGradientPaint(st.color)
-        ? `url(#grad-stroke-${sid})`
+        ? `url(#${gradId})`
         : colorToCssRgb(st.color);
       const op =
         entry.opacity < 0.999 ? ` stroke-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
@@ -450,15 +452,35 @@ function buildGradientDefs(visibleLayers: Layer[], allSceneLayers: Layer[]): str
       const localBox = computeSubPathsBBox(
         resolveEffectivePathGeometry(layer).subpaths
       );
+      const fills = resolveLayerFills(layer).filter((f) => f.visible);
+      fills.forEach((entry, idx) => {
+        if (!isGradientPaint(entry.paint)) return;
+        const ep = resolveGradientEndpoints(entry.paint, localBox);
+        const gradId = idx === 0 ? `grad-fill-${sid}` : `grad-fill-${sid}-${idx}`;
+        defs.push(formatSvgGradientDef(gradId, entry.paint, ep.origin, ep.destination));
+      });
+      const strokes = resolveLayerStrokes(layer).filter(
+        (s) => s.visible && s.stroke.width > 0
+      );
+      strokes.forEach((entry, idx) => {
+        if (!isGradientPaint(entry.stroke.color)) return;
+        const ep = resolveGradientEndpoints(entry.stroke.color, localBox);
+        const gradId = idx === 0 ? `grad-stroke-${sid}` : `grad-stroke-${sid}-${idx}`;
+        defs.push(
+          formatSvgGradientDef(gradId, entry.stroke.color, ep.origin, ep.destination)
+        );
+      });
+    } else if (layer.type === 'frame' || layer.type === 'instance') {
+      const localBox = {
+        x: -layer.width / 2,
+        y: -layer.height / 2,
+        width: layer.width,
+        height: layer.height,
+      };
       if (isGradientPaint(layer.fill)) {
         const ep = resolveGradientEndpoints(layer.fill, localBox);
         defs.push(
-          formatSvgGradientDef(
-            `grad-fill-${sid}`,
-            layer.fill,
-            ep.origin,
-            ep.destination
-          )
+          formatSvgGradientDef(`grad-fill-${sid}`, layer.fill, ep.origin, ep.destination)
         );
       }
       if (layer.stroke && layer.stroke.width > 0 && isGradientPaint(layer.stroke.color)) {
@@ -839,6 +861,10 @@ async function buildFrameNodeSvg(
   const transform = layerMatrixAttr(frame);
   if (transform) attrs.push(`transform="${transform}"`);
   if (frame.opacity < 1) attrs.push(`opacity="${formatNumber(clamp(frame.opacity, 0, 1))}"`);
+  if (hasRasterEffects(frame.effects)) attrs.push(`filter="url(#fx-${sid})"`);
+  if (frame.blendMode && frame.blendMode !== 'normal') {
+    attrs.push(`style="mix-blend-mode:${frame.blendMode}"`);
+  }
   if (extraClipId) attrs.push(`clip-path="url(#clip-${safeSvgId(extraClipId)})"`);
   return `<g ${attrs.join(' ')}>${clipDef}${bgEl}${wrappedChildren}</g>`;
 }

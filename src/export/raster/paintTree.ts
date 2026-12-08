@@ -131,7 +131,7 @@ export function paintPathLayer(ctx: CanvasRenderingContext2D, layer: PathLayer):
   }
 
   if (needsOffscreenEffectSurface(layer.effects)) {
-    const strokePad = hasStroke ? layer.stroke!.width : 0;
+    const strokePad = strokes.reduce((m, s) => Math.max(m, s.stroke.width), 0);
     const paddedBox: BBox =
       strokePad > 0
         ? {

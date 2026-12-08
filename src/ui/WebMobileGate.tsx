@@ -116,10 +116,10 @@ export function WebMobileGate({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="flex min-h-dvh w-full items-center justify-center bg-[#0e0e10] p-4 text-paper-ink"
+      className="flex min-h-dvh w-full items-center justify-center bg-[var(--bg-shell)] p-4 text-paper-ink"
       style={{
         backgroundImage:
-          'radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px)',
+          'radial-gradient(var(--border-subtle) 1px, transparent 1px)',
         backgroundSize: '20px 20px',
       }}
     >

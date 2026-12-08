@@ -1,5 +1,6 @@
+import JSZip from 'jszip';
 import { documentFileBaseName } from '../core/documentFile';
-import { runPreflightCheck } from '../core/preflight';
+import { runPreflightCheck, type AssetDimensionsMap } from '../core/preflight';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import {
@@ -26,16 +27,84 @@ export interface GradebookEntry {
   criteriaTotal: number | null;
 }
 
+function readImageDimensions(
+  bytes: Uint8Array
+): { width: number; height: number } | null {
+  // PNG
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  // JPEG (SOF0..SOF2)
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 8 < bytes.length) {
+      if (bytes[offset] !== 0xff) break;
+      const marker = bytes[offset + 1];
+      const segLen = (bytes[offset + 2] << 8) | bytes[offset + 3];
+      if (marker >= 0xc0 && marker <= 0xc3 && offset + 8 < bytes.length) {
+        const height = (bytes[offset + 5] << 8) | bytes[offset + 6];
+        const width = (bytes[offset + 7] << 8) | bytes[offset + 8];
+        if (width > 0 && height > 0) return { width, height };
+      }
+      if (segLen < 2) break;
+      offset += 2 + segLen;
+    }
+  }
+  // WebP (RIFF....WEBP)
+  if (
+    bytes.length >= 30 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (chunk === 'VP8X' && bytes.length >= 30) {
+      const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+      const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+      if (width > 0 && height > 0) return { width, height };
+    } else if (chunk === 'VP8 ' && bytes.length >= 30) {
+      const width = view.getUint16(26, true) & 0x3fff;
+      const height = view.getUint16(28, true) & 0x3fff;
+      if (width > 0 && height > 0) return { width, height };
+    } else if (chunk === 'VP8L' && bytes.length >= 25) {
+      const b0 = bytes[21];
+      const b1 = bytes[22];
+      const b2 = bytes[23];
+      const b3 = bytes[24];
+      const width = 1 + (b0 | ((b1 & 0x3f) << 8));
+      const height = 1 + (((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)));
+      if (width > 0 && height > 0) return { width, height };
+    }
+  }
+  return null;
+}
+
 export function computeSubmissionAuditCounts(
   scene: Scene,
-  submission: SubmissionMetadata
+  submission: SubmissionMetadata,
+  assetDims?: AssetDimensionsMap
 ): {
   preflightErrors: number;
   preflightWarnings: number;
   criteriaPassed: number | null;
   criteriaTotal: number | null;
 } {
-  const preflight = runPreflightCheck(scene);
+  const preflight = runPreflightCheck(scene, undefined, assetDims);
   const preflightErrors = preflight.issues.filter((i) => i.severity === 'error').length;
   const preflightWarnings = preflight.issues.filter((i) => i.severity === 'warning').length;
   if (!submission.task) {
@@ -74,7 +143,16 @@ export async function loadReviewBatchFromFiles(
         skippedCount += 1;
         continue;
       }
-      const counts = computeSubmissionAuditCounts(parsed.scene, parsed.submission);
+      const assetDims = new Map<string, { width: number; height: number }>();
+      for (const entry of parsed.assets) {
+        const dims = readImageDimensions(entry.bytes);
+        if (dims) assetDims.set(entry.id, dims);
+      }
+      const counts = computeSubmissionAuditCounts(
+        parsed.scene,
+        parsed.submission,
+        assetDims
+      );
       items.push({
         id: `batch_${idx}_${file.name}`,
         fileName: file.name,
@@ -239,6 +317,46 @@ export function buildReviewGradebookCsv(entries: GradebookEntry[]): string {
   });
 
   return '\uFEFF' + [header.map(csvCell).join(';'), ...rows].join('\r\n');
+}
+
+export async function exportReviewBatchZip(
+  items: ReviewBatchItem[],
+  activeIndex: number,
+  activeScene: Scene,
+  activeSubmission: SubmissionMetadata
+): Promise<string | null> {
+  if (items.length === 0) return null;
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const sub = i === activeIndex ? activeSubmission : item.submission;
+    const bytes =
+      i === activeIndex ? await buildLocusArchive(activeScene, sub) : item.bytes;
+    const work = documentFileBaseName(sub.workTitle || 'work');
+    const who = documentFileBaseName(sub.studentName || `student_${i + 1}`);
+    let fileName = `${work}_${who}_checked.locus`;
+    let suffix = 2;
+    while (usedNames.has(fileName)) {
+      fileName = `${work}_${who}_checked_${suffix}.locus`;
+      suffix += 1;
+    }
+    usedNames.add(fileName);
+    zip.file(fileName, bytes);
+  }
+
+  const archiveBytes = await zip.generateAsync({ type: 'uint8array' });
+  const target = await saveFileBytes(archiveBytes, {
+    defaultName: 'checked_works_locus.zip',
+    filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+  });
+  if (target !== null) {
+    const state = useReviewStore.getState();
+    const nextItems = state.batchItems.map((it) => ({ ...it, hasUnsavedChanges: false }));
+    useReviewStore.setState({ isReviewDirty: false, batchItems: nextItems });
+  }
+  return target;
 }
 
 export async function exportReviewGradebookCsvFile(

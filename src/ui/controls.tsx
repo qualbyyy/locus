@@ -11,7 +11,8 @@ import {
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Pipette } from 'lucide-react';
 import { cmykToHex, hexToCmyk } from '../core/colorCmyk';
-import { useEditorStore } from '../core/store';
+import { pauseHistory, resumeHistory, useEditorStore } from '../core/store';
+import type { Scene } from '../core/types';
 import {
   hexToHsv,
   hexToRgb,
@@ -50,10 +51,50 @@ export function Select({
   );
   const [activeIndex, setActiveIndex] = useState(currentIndex);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listboxRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
   const onHoverRef = useRef(onHoverOption);
   onHoverRef.current = onHoverOption;
   const wasOpenRef = useRef(false);
   const selected = options[currentIndex];
+
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) {
+      setMenuPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const spaceBelow = window.innerHeight - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const estimatedH = Math.min(224, options.length * 28 + 8);
+      const openAbove = spaceBelow < Math.min(140, estimatedH) && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(96, Math.min(224, openAbove ? spaceAbove : spaceBelow));
+      const top = openAbove
+        ? Math.max(8, rect.top - Math.min(estimatedH, maxHeight) - 4)
+        : rect.bottom + 4;
+      setMenuPos({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+        top,
+        width: rect.width,
+        maxHeight,
+      });
+    };
+    updatePos();
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
+  }, [open, options.length]);
 
   useEffect(() => {
     if (!open) {
@@ -66,12 +107,28 @@ export function Select({
     wasOpenRef.current = true;
     setActiveIndex(currentIndex);
     const handlePointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !rootRef.current?.contains(target) &&
+        !listboxRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation?.();
         setOpen(false);
       }
     };
     window.addEventListener('mousedown', handlePointerDown);
-    return () => window.removeEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEscape, true);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape, true);
+    };
   }, [open, currentIndex]);
 
   useEffect(
@@ -139,6 +196,7 @@ export function Select({
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         role="combobox"
         aria-label={ariaLabel}
@@ -156,43 +214,55 @@ export function Select({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label={ariaLabel}
-          onMouseLeave={() => onHoverOption?.(null)}
-          className="animate-menu-in absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
-        >
-          {options.map((option, index) => {
-            const active = option.value === value;
-            const highlighted = index === activeIndex;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseEnter={() => {
-                  setActiveIndex(index);
-                  onHoverOption?.(option.value);
-                }}
-                onClick={() => {
-                  onHoverOption?.(null);
-                  commit(index);
-                }}
-                className={`flex h-7 w-full items-center justify-between gap-2 px-2.5 text-left text-[12px] ${
-                  highlighted ? 'bg-paper-hover' : ''
-                } ${active ? 'font-medium text-paper-ink' : 'text-paper-ink'}`}
-              >
-                <span className="truncate">{option.label}</span>
-                {active && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {open &&
+        menuPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={listboxRef}
+            role="listbox"
+            aria-label={ariaLabel}
+            onMouseLeave={() => onHoverOption?.(null)}
+            style={{
+              left: menuPos.left,
+              top: menuPos.top,
+              width: menuPos.width,
+              maxHeight: menuPos.maxHeight,
+              zIndex: 120,
+            }}
+            className="animate-menu-in fixed overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
+          >
+            {options.map((option, index) => {
+              const active = option.value === value;
+              const highlighted = index === activeIndex;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseEnter={() => {
+                    setActiveIndex(index);
+                    onHoverOption?.(option.value);
+                  }}
+                  onClick={() => {
+                    onHoverOption?.(null);
+                    commit(index);
+                  }}
+                  className={`flex h-7 w-full items-center justify-between gap-2 px-2.5 text-left text-[12px] ${
+                    highlighted ? 'bg-paper-hover' : ''
+                  } ${active ? 'font-medium text-paper-ink' : 'text-paper-ink'}`}
+                >
+                  <span className="truncate">{option.label}</span>
+                  {active && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={2} />
+                  )}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -278,8 +348,10 @@ export function ScrubPill({
   const dragRef = useRef<{
     startX: number;
     startVal: number;
+    lastVal: number;
     moved: boolean;
     width: number;
+    baseScene: Scene | null;
   } | null>(null);
 
   const formatNum = (n: number) =>
@@ -323,6 +395,7 @@ export function ScrubPill({
               commitDraft();
             } else if (e.key === 'Escape') {
               e.preventDefault();
+              e.stopPropagation();
               setEditing(false);
             }
           }}
@@ -357,15 +430,27 @@ export function ScrubPill({
       onPointerDown={(e) => {
         if (disabled || e.button !== 0) return;
         e.preventDefault();
+        if (e.altKey && defaultValue !== undefined) {
+          onChange(Math.min(safeMax, Math.max(min, defaultValue)));
+          return;
+        }
         const rect = e.currentTarget.getBoundingClientRect();
         e.currentTarget.setPointerCapture(e.pointerId);
+        let baseScene: Scene | null = null;
+        if (onChangeStart) {
+          onChangeStart();
+        } else {
+          baseScene = useEditorStore.getState().scene;
+          pauseHistory();
+        }
         dragRef.current = {
           startX: e.clientX,
           startVal: clamped,
+          lastVal: clamped,
           moved: false,
           width: Math.max(60, rect.width),
+          baseScene,
         };
-        onChangeStart?.();
       }}
       onPointerMove={(e) => {
         const drag = dragRef.current;
@@ -378,7 +463,9 @@ export function ScrubPill({
         const mult = e.shiftKey ? 0.1 : 1;
         const delta = ((dx * mult) / drag.width) * (safeMax - min);
         const next = Math.min(safeMax, Math.max(min, drag.startVal + delta));
-        onChange(roundStepped(next, min, step));
+        const stepped = roundStepped(next, min, step);
+        drag.lastVal = stepped;
+        onChange(stepped);
       }}
       onPointerUp={(e) => {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -387,19 +474,37 @@ export function ScrubPill({
         const drag = dragRef.current;
         dragRef.current = null;
         if (!drag) return;
-        onChangeEnd?.();
+        if (onChangeEnd) {
+          onChangeEnd();
+        } else if (drag.baseScene) {
+          resumeHistory();
+          if (drag.moved && Math.abs(drag.lastVal - drag.startVal) > 1e-9) {
+            pauseHistory();
+            useEditorStore.setState({ scene: drag.baseScene, livePreview: null });
+            resumeHistory();
+            onChange(drag.lastVal);
+          }
+        }
         if (!drag.moved && !disabled) {
           setDraft(formatNum(clamped));
           setEditing(true);
         }
       }}
       onPointerCancel={() => {
-        if (dragRef.current) {
+        const drag = dragRef.current;
+        if (drag) {
           dragRef.current = null;
-          onChangeEnd?.();
+          if (onChangeEnd) {
+            onChangeEnd();
+          } else if (drag.baseScene) {
+            if (drag.moved) {
+              useEditorStore.setState({ scene: drag.baseScene, livePreview: null });
+            }
+            resumeHistory();
+          }
         }
       }}
-      title="Тяните влево/вправо (Shift — точнее), клик — ввод, двойной клик — сброс"
+      title="Тяните влево/вправо (Shift — точнее), клик — ввод, Alt + клик — сброс"
       className={`relative flex h-7 select-none items-center justify-between gap-2 overflow-hidden rounded-lg bg-ui-control px-2.5 text-[11px] outline-none transition-colors hover:bg-paper-hover focus-visible:ring-1 focus-visible:ring-paper-accent ${
         disabled ? 'cursor-default opacity-50' : 'cursor-ew-resize'
       } ${className}`}

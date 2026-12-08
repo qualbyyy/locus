@@ -16,6 +16,7 @@ import {
   type PreflightIssue,
 } from '../core/preflight';
 import type { Scene } from '../core/types';
+import { useReviewStore } from '../education/reviewStore';
 
 interface PreflightModalProps {
   isOpen: boolean;
@@ -50,6 +51,7 @@ export function PreflightModal({
 }: PreflightModalProps) {
   const [refreshTick, setRefreshTick] = useState(0);
   const [isOutlining, setIsOutlining] = useState(false);
+  const isReviewReadOnly = useReviewStore((s) => s.isReviewReadOnly);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -194,11 +196,17 @@ export function PreflightModal({
                       {issue.fixAction === 'pure_black' && layerId && (
                         <button
                           type="button"
+                          disabled={isReviewReadOnly}
+                          title={
+                            isReviewReadOnly
+                              ? 'Снимите режим «Только просмотр» в панели проверки'
+                              : undefined
+                          }
                           onClick={(e) => {
                             e.stopPropagation();
                             onFixPureBlack(layerId);
                           }}
-                          className="shrink-0 rounded-lg border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-[var(--tool-active-bg)] hover:text-[var(--tool-active-fg)]"
+                          className="shrink-0 rounded-lg border border-paper-accent bg-paper-panel px-2 py-0.5 text-[11px] font-medium text-paper-accent hover:bg-[var(--tool-active-bg)] hover:text-[var(--tool-active-fg)] disabled:opacity-45 disabled:pointer-events-none"
                         >
                           Сделать 100% Black
                         </button>
@@ -223,7 +231,12 @@ export function PreflightModal({
             {unlockedTextIds.length > 0 && (
               <button
                 type="button"
-                disabled={isOutlining}
+                disabled={isOutlining || isReviewReadOnly}
+                title={
+                  isReviewReadOnly
+                    ? 'Снимите режим «Только просмотр» в панели проверки'
+                    : undefined
+                }
                 onClick={() => void handleOutlineAll()}
                 className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
               >

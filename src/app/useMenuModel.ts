@@ -102,6 +102,7 @@ export interface UseMenuModelOptions {
   openLibraryManager?: () => void;
   toggleTaskPanel?: () => void;
   openSubmitWork?: () => void;
+  openReviewBatch?: () => void;
   showNotice: (message: string) => void;
 }
 
@@ -177,6 +178,7 @@ export function useMenuModel({
   openLibraryManager,
   toggleTaskPanel,
   openSubmitWork,
+  openReviewBatch,
   showNotice,
 }: UseMenuModelOptions) {
   const menuState: MenuBarState = useMemo(() => {
@@ -376,6 +378,7 @@ export function useMenuModel({
       onOpenLibraryManager: openLibraryManager,
       onToggleTaskPanel: toggleTaskPanel,
       onOpenSubmitWork: openSubmitWork,
+      onOpenReviewBatch: openReviewBatch,
     }),
     [
       canvasRef,
@@ -422,6 +425,7 @@ export function useMenuModel({
       openTaskBuilder,
       openLibraryManager,
       openSubmitWork,
+      openReviewBatch,
       openTutorial,
       requestNewProject,
       requestOpenProject,
