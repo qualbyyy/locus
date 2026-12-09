@@ -1,7 +1,7 @@
 {
   "name": "locus",
   "private": true,
-  "version": "26.12.4",
+  "version": "26.12.5",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "install:linux": "node scripts/install-linux-launcher.mjs",
+    "release:publish": "node scripts/publish-release.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
