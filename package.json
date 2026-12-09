@@ -6,10 +6,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "NODE_OPTIONS=--max-old-space-size=512 WEBKIT_DISABLE_DMABUF_RENDERER=1 npm run tauri dev",
+    "dev:web": "NODE_OPTIONS=--max-old-space-size=512 VITE_WEB_DEMO=true npm run dev",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "check:fast": "NODE_OPTIONS=--max-old-space-size=512 npx tsc --noEmit && NODE_OPTIONS=--max-old-space-size=512 npx vitest run",
+    "check:all": "npm run check:fast && cargo check --manifest-path src-tauri/Cargo.toml -j 2 && NODE_OPTIONS=--max-old-space-size=512 npm run build && VITE_BASE=/ VITE_WEB_DEMO=true NODE_OPTIONS=--max-old-space-size=512 npm run build",
     "install:linux": "node scripts/install-linux-launcher.mjs",
+    "install:local": "node scripts/install-local-if-outdated.mjs",
     "release:publish": "node scripts/publish-release.mjs",
     "tauri": "tauri"
   },
