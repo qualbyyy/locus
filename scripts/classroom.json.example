@@ -2,5 +2,7 @@
   "classroomMode": true,
   "aiEnabled": false,
   "portableDataDir": "./locus-data",
-  "courseLabel": "Учебный класс"
+  "courseLabel": "Учебный класс",
+  "examDurationMinutes": null,
+  "submissionsDir": null
 }

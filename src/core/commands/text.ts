@@ -737,3 +737,84 @@ export function deleteTextStyle(styleId: string): void {
     return { ...scene, textStyles: nextStyles, layers: nextLayers };
   });
 }
+
+export interface TextFindOptions {
+  caseSensitive?: boolean;
+  wholeWord?: boolean;
+}
+
+export interface TextSearchMatch {
+  layerId: string;
+  layerName: string;
+  content: string;
+  matchCount: number;
+  locked: boolean;
+}
+
+function buildTextSearchRegex(query: string, options?: TextFindOptions): RegExp | null {
+  if (!query) return null;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = options?.wholeWord
+    ? `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`
+    : escaped;
+  const flags = options?.caseSensitive ? 'gu' : 'giu';
+  return new RegExp(pattern, flags);
+}
+
+export function findTextLayersInScene(
+  scene: Scene,
+  query: string,
+  options?: TextFindOptions
+): TextSearchMatch[] {
+  const regex = buildTextSearchRegex(query, options);
+  if (!regex) return [];
+  const matches: TextSearchMatch[] = [];
+  for (const layer of flattenLayers(scene.layers)) {
+    if (layer.type !== 'text') continue;
+    regex.lastIndex = 0;
+    const hits = layer.content.match(regex);
+    if (hits && hits.length > 0) {
+      matches.push({
+        layerId: layer.id,
+        layerName: layer.name,
+        content: layer.content,
+        matchCount: hits.length,
+        locked: Boolean(layer.locked),
+      });
+    }
+  }
+  return matches;
+}
+
+export function replaceTextInLayers(
+  query: string,
+  replacement: string,
+  options?: TextFindOptions & { layerIds?: string[] }
+): { layersChanged: number; replacements: number } {
+  const regex = buildTextSearchRegex(query, options);
+  if (!regex) return { layersChanged: 0, replacements: 0 };
+
+  const targetIds = options?.layerIds ? new Set(options.layerIds) : null;
+  let layersChanged = 0;
+  let replacements = 0;
+
+  commitScene((scene) => {
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.type !== 'text' || layer.locked) return layer;
+      if (targetIds && !targetIds.has(layer.id)) return layer;
+      regex.lastIndex = 0;
+      let localCount = 0;
+      const nextContent = layer.content.replace(regex, () => {
+        localCount += 1;
+        return replacement;
+      });
+      if (localCount === 0 || nextContent === layer.content) return layer;
+      layersChanged += 1;
+      replacements += localCount;
+      return { ...layer, content: nextContent };
+    });
+    return layersChanged > 0 ? { ...scene, layers: nextLayers } : scene;
+  });
+
+  return { layersChanged, replacements };
+}

@@ -31,6 +31,7 @@ export interface MenuBarState {
   hasGuides: boolean;
   outlineMode: boolean;
   trimView?: boolean;
+  presentationMode?: boolean;
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -46,10 +47,12 @@ export interface MenuBarActions {
   onOpenSaveAs?: (format?: VectorSaveFormat) => void;
   onOpenSnapshots?: () => void;
   onOpenBatchExport?: () => void;
+  onOpenQrModal?: () => void;
+  onOpenFindReplace?: () => void;
   onImportImage: () => void;
   onImportSvg: () => void;
   onQuickExportPng: () => void;
-  onOpenRasterExport: (format?: 'png' | 'jpg') => void;
+  onOpenRasterExport: (format?: 'png' | 'jpg' | 'webp') => void;
   onOpenPrintExport: () => void;
   onExportDocument: (format: ExportKind) => void;
   onExportSelectionSvg: () => void;
@@ -108,6 +111,7 @@ export interface MenuBarActions {
   onClearGuides: () => void;
   onToggleOutline: () => void;
   onToggleTrimView?: () => void;
+  onTogglePresentationMode?: () => void;
   onToggleToolbar: () => void;
   onToggleLayers: () => void;
   onToggleInspector: () => void;
@@ -291,6 +295,7 @@ export function MenuBar({
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
           { label: 'Сохранить как…', shortcut: 'Ctrl+Shift+S', onClick: () => actions.onOpenSaveAs?.('locus') },
           { label: 'Снимки версий…', onClick: () => actions.onOpenSnapshots?.() },
+          { label: 'Вставить QR-код (вектор)…', onClick: () => actions.onOpenQrModal?.() },
           ...(actions.onOpenSubmitWork
             ? [
                 isTauri()
@@ -318,9 +323,13 @@ export function MenuBar({
             submenu: [
               { label: 'Быстрый экспорт PNG', onClick: actions.onQuickExportPng },
               {
-                label: 'Экспорт в растр (PNG / JPG)…',
+                label: 'Экспорт в растр (PNG / JPG / WebP)…',
                 shortcut: 'Ctrl+Shift+E',
                 onClick: () => actions.onOpenRasterExport('png'),
+              },
+              {
+                label: 'Экспорт в WebP…',
+                onClick: () => actions.onOpenRasterExport('webp'),
               },
               {
                 label: 'Пакетный экспорт (.zip)…',
@@ -364,7 +373,7 @@ export function MenuBar({
                 onClick: actions.onExportSelectionSvg,
               },
               {
-                label: 'Выделенное в PNG/JPG…',
+                label: 'Выделенное в PNG/JPG/WebP…',
                 disabled: !state.hasSelection,
                 onClick: actions.onExportSelectionRaster,
               },
@@ -419,6 +428,7 @@ export function MenuBar({
           { label: 'Вставить', shortcut: 'Ctrl+V', onClick: actions.onPaste },
           { label: 'Дублировать', shortcut: 'Ctrl+D', disabled: !state.hasSelection, onClick: actions.onDuplicate },
           { label: 'Удалить', shortcut: 'Del', disabled: !state.hasSelection, onClick: actions.onDelete },
+          { label: 'Найти и заменить текст…', shortcut: 'Ctrl+F', onClick: () => actions.onOpenFindReplace?.() },
           { type: 'sep' },
           { label: 'Настройки…', shortcut: 'Ctrl+,', onClick: actions.onOpenSettings },
         ],
@@ -471,6 +481,8 @@ export function MenuBar({
           { label: 'Создать обтравочную маску', disabled: !state.hasMultiSelection, onClick: actions.onCreateClipMask },
           { label: 'Разобрать оформление (Expand)', disabled: !state.hasPathSelection, onClick: actions.onExpandAppearance },
           { label: 'Векторизовать изображение (Image Trace)', disabled: !state.hasImageSelection, onClick: actions.onTraceImage },
+          { type: 'sep' },
+          { label: 'Вставить QR-код (вектор)…', onClick: () => actions.onOpenQrModal?.() },
         ],
       },
       {
@@ -607,6 +619,7 @@ export function MenuBar({
           { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },
           { label: 'Режим каркаса (Outline)', shortcut: 'Ctrl+Y', checked: state.outlineMode, onClick: actions.onToggleOutline },
           { label: 'Режим обрезки (Trim View)', shortcut: 'Shift+W', checked: Boolean(state.trimView), onClick: () => actions.onToggleTrimView?.() },
+          { label: 'Режим презентации (Чистый холст)', shortcut: 'Tab', checked: Boolean(state.presentationMode), onClick: () => actions.onTogglePresentationMode?.() },
         ],
       },
       {

@@ -10,6 +10,9 @@ export type TaskCriterionKind =
   | 'text_outlined'
   | 'min_text_size'
   | 'swatches_limit'
+  | 'cmyk_mode'
+  | 'pure_black_text'
+  | 'min_image_dpi'
   | 'custom_checklist';
 
 export type TaskCriterionActionTarget =
@@ -34,6 +37,7 @@ export interface TaskCriterionParams {
   minFontPt?: number;
   count?: number;
   maxColors?: number;
+  minImageDpi?: number;
 }
 
 export interface TaskCriterion {

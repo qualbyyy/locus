@@ -11,6 +11,8 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   CornerDownRight,
   Eye,
@@ -110,6 +112,24 @@ interface FlatLayerRow {
   depth: number;
   isTop: boolean;
   isBottom: boolean;
+}
+
+type LayerTypeFilter = 'all' | 'text' | 'path' | 'image' | 'hidden';
+
+const LAYER_TYPE_FILTERS: Array<{ id: LayerTypeFilter; label: string }> = [
+  { id: 'all', label: 'Все' },
+  { id: 'text', label: 'Текст' },
+  { id: 'path', label: 'Вектор' },
+  { id: 'image', label: 'Фото' },
+  { id: 'hidden', label: 'Скрытые' },
+];
+
+function matchesTypeFilter(layer: Layer, filter: LayerTypeFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'text') return layer.type === 'text';
+  if (filter === 'path') return layer.type === 'path';
+  if (filter === 'image') return layer.type === 'image';
+  return !layer.visible;
 }
 
 const ROW_HEIGHT = 30;
@@ -420,6 +440,7 @@ export const LayersPanel = memo(function LayersPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<LayerTypeFilter>('all');
   const [screenMenuOpen, setScreenMenuOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [windowRange, setWindowRange] = useState<{ start: number; end: number }>({
@@ -454,16 +475,27 @@ export const LayersPanel = memo(function LayersPanel({
   }, [screenMenuOpen]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isFilterActive = normalizedQuery.length > 0 || typeFilter !== 'all';
+
+  const collapsibleContainerIds = useMemo(
+    () =>
+      allLayersFlat
+        .filter((layer) => isContainerLayer(layer) && layer.children.length > 0)
+        .map((layer) => layer.id),
+    [allLayersFlat]
+  );
 
   const matchedIds = useMemo(() => {
-    if (!normalizedQuery) return null;
+    if (!normalizedQuery && typeFilter === 'all') return null;
     const matched = new Set<string>();
     const visit = (list: Layer[]): boolean => {
       let anyMatch = false;
       for (const layer of list) {
-        const selfMatch = layer.name.toLowerCase().includes(normalizedQuery);
+        const selfNameMatch =
+          !normalizedQuery || layer.name.toLowerCase().includes(normalizedQuery);
+        const selfTypeMatch = matchesTypeFilter(layer, typeFilter);
         const childMatch = isContainerLayer(layer) ? visit(layer.children) : false;
-        if (selfMatch || childMatch) {
+        if ((selfNameMatch && selfTypeMatch) || childMatch) {
           matched.add(layer.id);
           anyMatch = true;
         }
@@ -472,7 +504,7 @@ export const LayersPanel = memo(function LayersPanel({
     };
     visit(layers);
     return matched;
-  }, [layers, normalizedQuery]);
+  }, [layers, normalizedQuery, typeFilter]);
 
   const visibleRows = useMemo(() => {
     const flat: FlatLayerRow[] = [];
@@ -617,9 +649,33 @@ export const LayersPanel = memo(function LayersPanel({
             </button>
           )}
         </div>
-        <span className="shrink-0 rounded-md bg-ui-control px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
-          {totalLayers}
-        </span>
+        <div className="flex items-center gap-1">
+          {collapsibleContainerIds.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setCollapsedIds(new Set(collapsibleContainerIds))}
+                title="Свернуть все группы"
+                aria-label="Свернуть все группы"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+              >
+                <ChevronsDownUp className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCollapsedIds(new Set())}
+                title="Развернуть все группы"
+                aria-label="Развернуть все группы"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-paper-muted hover:bg-ui-control hover:text-paper-ink"
+              >
+                <ChevronsUpDown className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            </>
+          )}
+          <span className="shrink-0 rounded-md bg-ui-control px-1.5 py-0.5 font-display text-[10px] text-paper-muted">
+            {totalLayers}
+          </span>
+        </div>
       </div>
 
       {artboards.length > 0 && onSelectArtboard && onAddArtboard && (
@@ -731,7 +787,7 @@ export const LayersPanel = memo(function LayersPanel({
       )}
 
       {layers.length > 0 && (
-        <div className="shrink-0 px-2 pt-2 pb-1">
+        <div className="flex shrink-0 flex-col gap-1.5 px-2 pt-2 pb-1">
           <div className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control px-2">
             <Search className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
             <input
@@ -751,6 +807,25 @@ export const LayersPanel = memo(function LayersPanel({
                 <X className="h-3 w-3" strokeWidth={1.75} />
               </button>
             )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {LAYER_TYPE_FILTERS.map((flt) => {
+              const active = typeFilter === flt.id;
+              return (
+                <button
+                  key={flt.id}
+                  type="button"
+                  onClick={() => setTypeFilter(flt.id)}
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                    active
+                      ? 'bg-paper-accent/20 text-paper-ink ring-1 ring-inset ring-paper-accent/40'
+                      : 'bg-ui-control/70 text-paper-muted hover:text-paper-ink'
+                  }`}
+                >
+                  {flt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -867,6 +942,23 @@ export const LayersPanel = memo(function LayersPanel({
           <p className="mt-2 text-[10.5px] text-paper-muted/70">
             Слои выше в списке перекрывают слои ниже
           </p>
+        </div>
+      ) : visibleRows.length === 0 && isFilterActive ? (
+        <div
+          data-tour="layers.list"
+          className="flex flex-1 flex-col items-center justify-center px-4 text-center"
+        >
+          <p className="text-[12px] font-medium text-paper-muted">Ничего не найдено</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setTypeFilter('all');
+            }}
+            className="mt-2 rounded-lg bg-ui-control px-2.5 py-1 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+          >
+            Сбросить фильтр
+          </button>
         </div>
       ) : (
         <ul

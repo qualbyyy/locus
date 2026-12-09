@@ -43,6 +43,7 @@ export interface UseMenuModelOptions {
   snapToGuides: boolean;
   outlineMode: boolean;
   trimView: boolean;
+  presentationMode?: boolean;
   showToolbar: boolean;
   showLayers: boolean;
   showInspector: boolean;
@@ -56,10 +57,12 @@ export interface UseMenuModelOptions {
   openSaveAsModal: (format?: VectorSaveFormat) => void;
   openSnapshotsModal: () => void;
   openBatchExportModal: () => void;
+  openQrModal?: () => void;
+  openFindReplace?: () => void;
   handlePlaceImage: () => Promise<void> | void;
   handleImportSvg: () => Promise<void> | void;
   handleQuickExportPng: () => void;
-  openRasterExport: (format: 'png' | 'jpg', scope?: 'artboard' | 'selection') => void;
+  openRasterExport: (format: 'png' | 'jpg' | 'webp', scope?: 'artboard' | 'selection') => void;
   openPrintExport: () => void;
   handleExportDocument: (format: ExportKind) => void;
   handleExportSelectionSvg: (ids?: string[]) => void;
@@ -94,6 +97,7 @@ export interface UseMenuModelOptions {
   handleClearGuides: () => void;
   setOutlineMode: Dispatch<SetStateAction<boolean>>;
   onToggleTrimView: () => void;
+  onTogglePresentationMode?: () => void;
   setShowToolbar: Dispatch<SetStateAction<boolean>>;
   setShowLayers: Dispatch<SetStateAction<boolean>>;
   openCommandBar: () => void;
@@ -119,6 +123,7 @@ export function useMenuModel({
   snapToGuides,
   outlineMode,
   trimView,
+  presentationMode = false,
   showToolbar,
   showLayers,
   showInspector,
@@ -132,6 +137,8 @@ export function useMenuModel({
   openSaveAsModal,
   openSnapshotsModal,
   openBatchExportModal,
+  openQrModal,
+  openFindReplace,
   handlePlaceImage,
   handleImportSvg,
   handleQuickExportPng,
@@ -170,6 +177,7 @@ export function useMenuModel({
   handleClearGuides,
   setOutlineMode,
   onToggleTrimView,
+  onTogglePresentationMode,
   setShowToolbar,
   setShowLayers,
   openCommandBar,
@@ -217,6 +225,7 @@ export function useMenuModel({
       hasGuides: Boolean(sceneGuides && sceneGuides.length > 0),
       outlineMode,
       trimView,
+      presentationMode,
       showToolbar,
       showLayers,
       showInspector,
@@ -231,6 +240,7 @@ export function useMenuModel({
     hasActiveTask,
     outlineMode,
     trimView,
+    presentationMode,
     sceneGuides,
     selectedLayers,
     showGrid,
@@ -253,6 +263,8 @@ export function useMenuModel({
       onOpenSaveAs: (format) => openSaveAsModal(format),
       onOpenSnapshots: openSnapshotsModal,
       onOpenBatchExport: openBatchExportModal,
+      onOpenQrModal: openQrModal,
+      onOpenFindReplace: openFindReplace,
       onImportImage: () => void handlePlaceImage(),
       onImportSvg: () => void handleImportSvg(),
       onQuickExportPng: handleQuickExportPng,
@@ -369,6 +381,7 @@ export function useMenuModel({
       onClearGuides: handleClearGuides,
       onToggleOutline: () => setOutlineMode((v) => !v),
       onToggleTrimView,
+      onTogglePresentationMode,
       onToggleToolbar: () => setShowToolbar((v) => !v),
       onToggleLayers: () => setShowLayers((v) => !v),
       onToggleInspector: () => setShowInspector((v) => !v),
@@ -419,6 +432,8 @@ export function useMenuModel({
       openSaveAsModal,
       openSnapshotsModal,
       openBatchExportModal,
+      openQrModal,
+      openFindReplace,
       openPrintExport,
       openRasterExport,
       openSettingsTab,
@@ -431,6 +446,7 @@ export function useMenuModel({
       requestOpenProject,
       setOutlineMode,
       onToggleTrimView,
+      onTogglePresentationMode,
       setShowInspector,
       setShowLayers,
       setShowToolbar,

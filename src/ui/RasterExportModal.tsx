@@ -14,7 +14,7 @@ interface RasterExportModalProps {
   scene: Scene;
   selectedIds: string[];
   activeArtboardId: string;
-  initialFormat?: 'png' | 'jpg';
+  initialFormat?: 'png' | 'jpg' | 'webp';
   initialScope?: 'artboard' | 'selection';
   onClose: () => void;
   onExported: (target: string) => void;
@@ -45,7 +45,7 @@ export function RasterExportModal({
     [scene, selectedArtboardId]
   );
 
-  const [format, setFormat] = useState<'png' | 'jpg'>(initialFormat);
+  const [format, setFormat] = useState<'png' | 'jpg' | 'webp'>(initialFormat);
   const [scale, setScale] = useState(2);
   const [quality, setQuality] = useState(90);
   const [transparent, setTransparent] = useState(false);
@@ -118,7 +118,7 @@ export function RasterExportModal({
       format,
       scale,
       quality: quality / 100,
-      transparent: format === 'png' ? transparent : false,
+      transparent: format === 'jpg' ? false : transparent,
       backgroundColor,
       scope: selectedIds.length > 0 ? scope : 'artboard',
       selectedIds,
@@ -150,7 +150,12 @@ export function RasterExportModal({
             exportOptions
           );
           if (cancelled) return;
-          const mime = exportOptions.format === 'jpg' ? 'image/jpeg' : 'image/png';
+          const mime =
+            exportOptions.format === 'jpg'
+              ? 'image/jpeg'
+              : exportOptions.format === 'webp'
+                ? 'image/webp'
+                : 'image/png';
           const copy = new Uint8Array(bytes.byteLength);
           copy.set(bytes);
           createdUrl = URL.createObjectURL(new Blob([copy], { type: mime }));
@@ -210,7 +215,7 @@ export function RasterExportModal({
         <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">
           <div className="flex items-center gap-2">
             <Download className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
-            <h2 className="text-[13px] font-semibold">Экспорт в растр (PNG / JPG)</h2>
+            <h2 className="text-[13px] font-semibold">Экспорт в растр (PNG / JPG / WebP)</h2>
           </div>
           <button
             type="button"
@@ -262,13 +267,18 @@ export function RasterExportModal({
               <div className="flex gap-1">
                 <SegmentedButton
                   active={format === 'png'}
-                  label="PNG (без потерь)"
+                  label="PNG"
                   onClick={() => setFormat('png')}
                 />
                 <SegmentedButton
                   active={format === 'jpg'}
-                  label="JPG (сжатие)"
+                  label="JPG"
                   onClick={() => setFormat('jpg')}
+                />
+                <SegmentedButton
+                  active={format === 'webp'}
+                  label="WebP"
+                  onClick={() => setFormat('webp')}
                 />
               </div>
             </div>
@@ -345,10 +355,12 @@ export function RasterExportModal({
               </div>
             </div>
 
-            {format === 'jpg' ? (
+            {(format === 'jpg' || format === 'webp') && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-paper-muted">Качество JPEG</span>
+                  <span className="font-medium text-paper-muted">
+                    Качество {format === 'webp' ? 'WebP' : 'JPEG'}
+                  </span>
                   <span className="font-display text-paper-ink">{quality}%</span>
                 </div>
                 <Slider
@@ -356,11 +368,13 @@ export function RasterExportModal({
                   min={10}
                   max={100}
                   step={1}
-                  ariaLabel="Качество JPEG"
+                  ariaLabel={format === 'webp' ? 'Качество WebP' : 'Качество JPEG'}
                   onChange={setQuality}
                 />
               </div>
-            ) : (
+            )}
+
+            {(format === 'png' || format === 'webp') && (
               <Checkbox
                 checked={transparent}
                 onChange={setTransparent}

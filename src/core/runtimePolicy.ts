@@ -6,6 +6,8 @@ export interface RuntimePolicy {
   aiEnabled: boolean;
   portableDataDir: string | null;
   courseLabel: string | null;
+  examDurationMinutes?: number | null;
+  submissionsDir?: string | null;
 }
 
 export const DEFAULT_RUNTIME_POLICY: RuntimePolicy = {
@@ -13,6 +15,8 @@ export const DEFAULT_RUNTIME_POLICY: RuntimePolicy = {
   aiEnabled: true,
   portableDataDir: null,
   courseLabel: null,
+  examDurationMinutes: null,
+  submissionsDir: null,
 };
 
 export function isAiDisabled(
@@ -27,7 +31,7 @@ export function isClassroomModeActive(policy: RuntimePolicy): boolean {
   return policy.classroomMode;
 }
 
-function sanitizeRuntimePolicy(raw: unknown): RuntimePolicy {
+export function sanitizeRuntimePolicy(raw: unknown): RuntimePolicy {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_RUNTIME_POLICY };
   }
@@ -35,6 +39,12 @@ function sanitizeRuntimePolicy(raw: unknown): RuntimePolicy {
   const classroomMode = Boolean(obj.classroomMode);
   const aiEnabled =
     typeof obj.aiEnabled === 'boolean' ? obj.aiEnabled : !classroomMode;
+  const rawMinutes = obj.examDurationMinutes;
+  const examDurationMinutes =
+    typeof rawMinutes === 'number' && Number.isFinite(rawMinutes) && rawMinutes > 0
+      ? Math.min(720, Math.max(1, Math.round(rawMinutes)))
+      : null;
+
   return {
     classroomMode,
     aiEnabled: classroomMode ? false : aiEnabled,
@@ -45,6 +55,11 @@ function sanitizeRuntimePolicy(raw: unknown): RuntimePolicy {
     courseLabel:
       typeof obj.courseLabel === 'string' && obj.courseLabel.trim()
         ? obj.courseLabel.trim()
+        : null,
+    examDurationMinutes,
+    submissionsDir:
+      typeof obj.submissionsDir === 'string' && obj.submissionsDir.trim()
+        ? obj.submissionsDir.trim()
         : null,
   };
 }
@@ -77,12 +92,20 @@ export const useRuntimePolicyStore = create<RuntimePolicyStoreState>((set, get) 
         }
       } else if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        if (params.get('classroom') === '1') {
+        const rawExam = Number(params.get('examMinutes'));
+        const examDurationMinutes =
+          Number.isFinite(rawExam) && rawExam > 0
+            ? Math.min(720, Math.max(1, Math.round(rawExam)))
+            : null;
+        if (params.get('classroom') === '1' || examDurationMinutes !== null) {
+          const isClassroom = params.get('classroom') === '1';
           next = {
-            classroomMode: true,
-            aiEnabled: false,
+            classroomMode: isClassroom,
+            aiEnabled: !isClassroom,
             portableDataDir: null,
-            courseLabel: 'Учебный режим',
+            courseLabel: isClassroom ? 'Учебный режим' : null,
+            examDurationMinutes,
+            submissionsDir: null,
           };
         }
       }

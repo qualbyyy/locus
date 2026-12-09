@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Download, GraduationCap, X } from 'lucide-react';
+import { Download, FolderUp, GraduationCap, X } from 'lucide-react';
 import { documentFileBaseName } from '../../core/documentFile';
+import { useRuntimePolicyStore } from '../../core/runtimePolicy';
 import type { Scene } from '../../core/types';
 import {
   buildStandaloneSubmissionLocus,
@@ -8,7 +9,7 @@ import {
 } from '../../education/taskEvaluator';
 import { useReviewStore } from '../../education/reviewStore';
 import { useTaskStore } from '../../education/taskStore';
-import { saveFileBytes } from '../../platform/io';
+import { isTauri, saveFileBytes } from '../../platform/io';
 
 interface SubmitWorkModalProps {
   isOpen: boolean;
@@ -30,6 +31,8 @@ export function SubmitWorkModal({
   const reviewTask = useReviewStore((s) => s.activeSubmission?.task ?? null);
   const effectiveTask = activeTask ?? reviewTask;
   const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
+  const submissionsDir = useRuntimePolicyStore((s) => s.policy.submissionsDir);
+  const canAutoSubmitToFolder = Boolean(submissionsDir && isTauri());
 
   const [workTitle, setWorkTitle] = useState(scene.name);
   const [studentName, setStudentName] = useState(storedName);
@@ -58,35 +61,45 @@ export function SubmitWorkModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const buildPayload = async () => {
     const trimmedName = studentName.trim();
     const trimmedGroup = studentGroup.trim();
     const trimmedTitle = workTitle.trim() || scene.name || 'Работа';
     if (!trimmedName) {
       onNotice('Укажите ФИО студента перед сдачей работы');
-      return;
+      return null;
     }
 
     setStudentInfo({ name: trimmedName, group: trimmedGroup });
+    const locusBytes = effectiveTask
+      ? await buildTaskSubmissionLocus(
+          effectiveTask,
+          scene,
+          { name: trimmedName, group: trimmedGroup || 'Без группы' },
+          new Set(manualCheckedIds)
+        )
+      : await buildStandaloneSubmissionLocus(
+          scene,
+          { name: trimmedName, group: trimmedGroup || 'Без группы' },
+          trimmedTitle
+        );
+    const base = documentFileBaseName(trimmedTitle);
+    const who = documentFileBaseName(trimmedName);
+    const groupPart = trimmedGroup ? `${documentFileBaseName(trimmedGroup)}_` : '';
+    return {
+      locusBytes,
+      saveAsName: `${base}_${who}.locus`,
+      classroomFileName: `${groupPart}${who}_${base}.locus`,
+    };
+  };
+
+  const handleSaveManual = async () => {
     setIsExporting(true);
     try {
-      const locusBytes = effectiveTask
-        ? await buildTaskSubmissionLocus(
-            effectiveTask,
-            scene,
-            { name: trimmedName, group: trimmedGroup || 'Без группы' },
-            new Set(manualCheckedIds)
-          )
-        : await buildStandaloneSubmissionLocus(
-            scene,
-            { name: trimmedName, group: trimmedGroup || 'Без группы' },
-            trimmedTitle
-          );
-      const base = documentFileBaseName(trimmedTitle);
-      const who = documentFileBaseName(trimmedName);
-      const target = await saveFileBytes(locusBytes, {
-        defaultName: `${base}_${who}.locus`,
+      const built = await buildPayload();
+      if (!built) return;
+      const target = await saveFileBytes(built.locusBytes, {
+        defaultName: built.saveAsName,
         filters: [{ name: 'Файл сдачи Locus', extensions: ['locus'] }],
       });
       if (target !== null) {
@@ -97,6 +110,36 @@ export function SubmitWorkModal({
       onNotice(err instanceof Error ? err.message : 'Не удалось сохранить файл сдачи');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleAutoSubmitToClassroom = async () => {
+    setIsExporting(true);
+    try {
+      const built = await buildPayload();
+      if (!built) return;
+      const { invoke } = await import('@tauri-apps/api/core');
+      const savedPath = await invoke<string>('write_classroom_submission', {
+        filename: built.classroomFileName,
+        bytes: Array.from(built.locusBytes),
+      });
+      onNotice(`Работа отправлена в папку класса: ${savedPath}`);
+      onClose();
+    } catch (err) {
+      onNotice(
+        err instanceof Error ? err.message : 'Не удалось отправить работу в папку класса'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (canAutoSubmitToFolder) {
+      await handleAutoSubmitToClassroom();
+    } else {
+      await handleSaveManual();
     }
   };
 
@@ -133,6 +176,15 @@ export function SubmitWorkModal({
             Сохранится единый файл <span className="font-medium text-paper-ink">.locus</span> с вашим именем, группой и технической сводкой — преподаватель откроет его сразу в режиме проверки.
           </p>
 
+          {canAutoSubmitToFolder && (
+            <div className="rounded-lg border border-paper-accent/35 bg-paper-accent/10 px-2.5 py-2 text-[11px] text-paper-ink">
+              <div className="font-medium">Подключена автосдача в папку класса:</div>
+              <div className="mt-0.5 truncate font-display text-[10.5px] text-paper-muted" title={submissionsDir ?? ''}>
+                {submissionsDir}
+              </div>
+            </div>
+          )}
+
           <label className="flex flex-col gap-1 text-[11px] text-paper-muted">
             <span>Название работы / тема</span>
             <input
@@ -167,7 +219,7 @@ export function SubmitWorkModal({
             </label>
           </div>
 
-          <div className="mt-1 flex items-center justify-end gap-2 border-t border-ui-border-soft pt-3">
+          <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-ui-border-soft pt-3">
             <button
               type="button"
               onClick={onClose}
@@ -175,13 +227,34 @@ export function SubmitWorkModal({
             >
               Отмена
             </button>
+            {canAutoSubmitToFolder && (
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={() => void handleSaveManual()}
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-paper-border bg-ui-control px-3 text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Сохранить копию…</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={isExporting}
               className="ui-cta flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-medium transition-opacity disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>{isExporting ? 'Сохранение…' : 'Сдать работу (.locus)'}</span>
+              {canAutoSubmitToFolder ? (
+                <FolderUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+              ) : (
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+              <span>
+                {isExporting
+                  ? 'Сохранение…'
+                  : canAutoSubmitToFolder
+                    ? 'Отправить в папку класса'
+                    : 'Сдать работу (.locus)'}
+              </span>
             </button>
           </div>
         </form>

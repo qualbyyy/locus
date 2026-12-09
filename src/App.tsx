@@ -107,6 +107,8 @@ import { RasterExportModal } from './ui/RasterExportModal';
 import { VectorExportModal } from './ui/VectorExportModal';
 import { SnapshotsModal } from './ui/SnapshotsModal';
 import { BatchExportModal } from './ui/BatchExportModal';
+import { QrCodeModal } from './ui/QrCodeModal';
+import { FindReplacePanel } from './ui/FindReplacePanel';
 import { SettingsModal, type SettingsTabId } from './ui/SettingsModal';
 import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
@@ -223,7 +225,9 @@ export function App() {
   const [preflightOpen, setPreflightOpen] = useState(false);
   const [taskBuilderOpen, setTaskBuilderOpen] = useState(false);
   const [submitWorkOpen, setSubmitWorkOpen] = useState(false);
-  const [rasterExportFormat, setRasterExportFormat] = useState<'png' | 'jpg'>('png');
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [rasterExportFormat, setRasterExportFormat] = useState<'png' | 'jpg' | 'webp'>('png');
   const [rasterExportScope, setRasterExportScope] =
     useState<'artboard' | 'selection'>('artboard');
   const [focusedEffect, setFocusedEffect] = useState<EffectTarget | null>(null);
@@ -232,6 +236,7 @@ export function App() {
   const [showLayers, setShowLayers] = useState(true);
   const [showInspector, setShowInspector] = useState(true);
   const [panelsCollapsed, setPanelsCollapsed] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
   const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'assets' | 'task' | 'review'>('layers');
   const [outlineMode, setOutlineMode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -322,6 +327,14 @@ export function App() {
     setPanelsCollapsed((prev) => !prev);
   }, []);
 
+  const togglePresentationMode = useCallback(() => {
+    setPresentationMode((prev) => !prev);
+  }, []);
+
+  const exitPresentationMode = useCallback(() => {
+    setPresentationMode(false);
+  }, []);
+
   useEffect(() => {
     if (activeTask && isTaskPanelOpen) {
       setLeftPanelTab('task');
@@ -406,7 +419,7 @@ export function App() {
   }, []);
 
   const openRasterExport = useCallback(
-    (format: 'png' | 'jpg', scope: 'artboard' | 'selection' = 'artboard') => {
+    (format: 'png' | 'jpg' | 'webp', scope: 'artboard' | 'selection' = 'artboard') => {
       setRasterExportScope(scope);
       setRasterExportFormat(format);
       setRasterExportOpen(true);
@@ -918,6 +931,16 @@ export function App() {
     vectorExportOpen: vectorExportFormat !== null,
     printExportOpen,
     preflightOpen,
+    qrModalOpen,
+    findReplaceOpen,
+    snapshotsOpen,
+    batchExportOpen,
+    taskBuilderOpen,
+    submitWorkOpen,
+    presentationMode,
+    togglePresentationMode,
+    exitPresentationMode,
+    openFindReplace: () => setFindReplaceOpen(true),
     aiDisabled,
     isUnsavedOpen,
     effectModalTarget,
@@ -1009,6 +1032,7 @@ export function App() {
     snapToGuides: settings.snapToGuides,
     outlineMode,
     trimView,
+    presentationMode,
     showToolbar,
     showLayers,
     showInspector,
@@ -1022,6 +1046,8 @@ export function App() {
     openSaveAsModal,
     openSnapshotsModal: () => setSnapshotsOpen(true),
     openBatchExportModal: () => setBatchExportOpen(true),
+    openQrModal: () => setQrModalOpen(true),
+    openFindReplace: () => setFindReplaceOpen(true),
     handlePlaceImage,
     handleImportSvg,
     handleQuickExportPng,
@@ -1060,6 +1086,7 @@ export function App() {
     handleClearGuides,
     setOutlineMode,
     onToggleTrimView: () => setTrimView(!trimView),
+    onTogglePresentationMode: togglePresentationMode,
     setShowToolbar,
     setShowLayers,
     openCommandBar,
@@ -1311,11 +1338,12 @@ export function App() {
   };
 
   const showLeftCard =
+    !presentationMode &&
     !panelsCollapsed &&
     (showLayers ||
       (Boolean(activeTask) && isTaskPanelOpen) ||
       (Boolean(activeSubmission) && isReviewPanelOpen));
-  const showRightCard = !panelsCollapsed && showInspector;
+  const showRightCard = !presentationMode && !panelsCollapsed && showInspector;
   const hasGroupSel = selectedLayers.some((l) => l.type === 'group');
   const hasTextSel = selectedLayers.some((l) => l.type === 'text');
   const pathCountSel = selectedLayers.filter((l) => l.type === 'path').length;
@@ -1910,6 +1938,7 @@ export function App() {
         showNotice(`Создан фрейм «${preset.name}» (${preset.width}×${preset.height})`);
       }}
       onPlaceImage={() => void handlePlaceImage()}
+      onOpenQrModal={() => setQrModalOpen(true)}
       onToggleGrid={handleToggleGrid}
       onToggleSnap={handleToggleSnap}
       onToggleRulers={handleToggleRulers}
@@ -1919,7 +1948,7 @@ export function App() {
     />
   );
 
-  const toolbarVisible = showToolbar && !panelsCollapsed;
+  const toolbarVisible = showToolbar && !panelsCollapsed && !presentationMode;
   const arrangement = settings.panelArrangement;
 
   const layersSlotSide: 'left' | 'right' =
@@ -2004,82 +2033,91 @@ export function App() {
       onDrop={handleDrop}
       className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--bg-shell)] text-paper-ink"
     >
-      <TopBar
-        documentName={scene.name}
-        isDirty={isDirty}
-        zoomPercent={zoomPercent}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        menuState={menuState}
-        menuActions={{ ...menuActions, onLockedFeature: setLockedFeatureName }}
-        onRenameDocument={(name) => updateArtboard({ name })}
-        onUndo={undoCommand}
-        onRedo={redoCommand}
-        onOpenCommandBar={openCommandBar}
-        onLockedFeature={setLockedFeatureName}
-        onRunPreflight={handleRunPreflight}
-        activeTaskSummary={activeTaskSummary}
-        onToggleTaskPanel={handleToggleTaskPanel}
-        aiDisabled={aiDisabled}
-        classroomMode={classroomMode}
-        courseLabel={runtimePolicy.courseLabel}
-        onFitArtboard={handleFitArtboard}
-        onExportDocument={() => openRasterExport('png', 'artboard')}
-        onOpenSettings={() => openSettingsTab(null)}
-        panelArrangement={settings.panelArrangement}
-        onChangePanelArrangement={(panelArrangement) => updateSettings({ panelArrangement })}
-        uiScale={settings.uiScale}
-        onChangeUiScale={(uiScale) => updateSettings({ uiScale })}
-        showToolbar={showToolbar}
-        onToggleToolbar={() => setShowToolbar((v) => !v)}
-        showLayers={showLayers}
-        onToggleLayers={() => setShowLayers((v) => !v)}
-        showInspector={showInspector}
-        onToggleInspector={() => setShowInspector((v) => !v)}
-        onResetLayout={() => {
-          updateSettings({
-            panelArrangement: 'standard',
-            toolbarPosition: 'left',
-            uiScale: 100,
-            layersWidth: null,
-            inspectorWidth: null,
-          });
-          setShowToolbar(true);
-          setShowLayers(true);
-          setShowInspector(true);
-          setPanelsCollapsed(false);
-        }}
-        selectedCount={selectedIds.length}
-        hasGroupSelected={hasGroupSel}
-        hasTextSelected={hasTextSel}
-        canBoolean={pathCountSel >= 2}
-        artboardSummary={topBarArtboardSummary}
-        selectedObjectName={singleSelectedLayer?.name ?? null}
-        selectedObjectType={singleSelectedLayer?.type ?? null}
-        onGroup={() => handleGroupLayers(selectedIds)}
-        onUngroup={() => handleUngroupLayers(selectedIds)}
-        onCreateClipMask={() => handleCreateClipMask(selectedIds)}
-        onConvertToOutlines={() => void handleConvertToOutlines(selectedIds)}
-        onBooleanOp={(op) => handleBooleanOp(selectedIds, op)}
-        onAlign={(mode) => alignLayers(selectedIds, mode)}
-        onTidyUp={() => tidyUpLayers(selectedIds)}
-        activeTool={activeTool}
-        smartShapePreset={smartShapeOptions.preset}
-        textToolMode={textToolMode}
-        knifeToolMode={knifeToolMode}
-        panelsCollapsed={panelsCollapsed}
-        onTogglePanelsCollapse={togglePanelsCollapse}
-      />
+      {!presentationMode && (
+        <TopBar
+          documentName={scene.name}
+          isDirty={isDirty}
+          zoomPercent={zoomPercent}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          menuState={menuState}
+          menuActions={{ ...menuActions, onLockedFeature: setLockedFeatureName }}
+          onRenameDocument={(name) => updateArtboard({ name })}
+          onUndo={undoCommand}
+          onRedo={redoCommand}
+          onOpenCommandBar={openCommandBar}
+          onLockedFeature={setLockedFeatureName}
+          onRunPreflight={handleRunPreflight}
+          activeTaskSummary={activeTaskSummary}
+          onToggleTaskPanel={handleToggleTaskPanel}
+          aiDisabled={aiDisabled}
+          classroomMode={classroomMode}
+          courseLabel={runtimePolicy.courseLabel}
+          examDurationMinutes={runtimePolicy.examDurationMinutes}
+          onExamTimeUp={() => showNotice('Время демонстрационного экзамена вышло — сохраните и сдайте работу')}
+          onOpenSubmitWork={IS_WEB_DEMO ? undefined : () => setSubmitWorkOpen(true)}
+          onFitArtboard={handleFitArtboard}
+          onExportDocument={() => openRasterExport('png', 'artboard')}
+          onOpenSettings={() => openSettingsTab(null)}
+          panelArrangement={settings.panelArrangement}
+          onChangePanelArrangement={(panelArrangement) => updateSettings({ panelArrangement })}
+          uiScale={settings.uiScale}
+          onChangeUiScale={(uiScale) => updateSettings({ uiScale })}
+          showToolbar={showToolbar}
+          onToggleToolbar={() => setShowToolbar((v) => !v)}
+          showLayers={showLayers}
+          onToggleLayers={() => setShowLayers((v) => !v)}
+          showInspector={showInspector}
+          onToggleInspector={() => setShowInspector((v) => !v)}
+          onResetLayout={() => {
+            updateSettings({
+              panelArrangement: 'standard',
+              toolbarPosition: 'left',
+              uiScale: 100,
+              layersWidth: null,
+              inspectorWidth: null,
+            });
+            setShowToolbar(true);
+            setShowLayers(true);
+            setShowInspector(true);
+            setPanelsCollapsed(false);
+          }}
+          selectedCount={selectedIds.length}
+          hasGroupSelected={hasGroupSel}
+          hasTextSelected={hasTextSel}
+          canBoolean={pathCountSel >= 2}
+          artboardSummary={topBarArtboardSummary}
+          selectedObjectName={singleSelectedLayer?.name ?? null}
+          selectedObjectType={singleSelectedLayer?.type ?? null}
+          onGroup={() => handleGroupLayers(selectedIds)}
+          onUngroup={() => handleUngroupLayers(selectedIds)}
+          onCreateClipMask={() => handleCreateClipMask(selectedIds)}
+          onConvertToOutlines={() => void handleConvertToOutlines(selectedIds)}
+          onBooleanOp={(op) => handleBooleanOp(selectedIds, op)}
+          onAlign={(mode) => alignLayers(selectedIds, mode)}
+          onTidyUp={() => tidyUpLayers(selectedIds)}
+          activeTool={activeTool}
+          smartShapePreset={smartShapeOptions.preset}
+          textToolMode={textToolMode}
+          knifeToolMode={knifeToolMode}
+          panelsCollapsed={panelsCollapsed}
+          onTogglePanelsCollapse={togglePanelsCollapse}
+        />
+      )}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Persistent Canvas Viewport (never unmounts when switching Dock/Island/Free or panels) */}
         <div
-          style={{
-            top: TOP_PAD,
-            left: dockLeftInset,
-            right: dockRightInset,
-            bottom: dockBottomInset,
-          }}
+          style={
+            presentationMode
+              ? { top: 0, left: 0, right: 0, bottom: 0 }
+              : {
+                  top: TOP_PAD,
+                  left: dockLeftInset,
+                  right: dockRightInset,
+                  bottom: dockBottomInset,
+                }
+          }
           className="dock-canvas-frame absolute flex overflow-hidden bg-paper-canvas"
         >
           <PaperCanvas
@@ -2114,6 +2152,17 @@ export function App() {
             }
           />
         </div>
+
+        {presentationMode && (
+          <button
+            type="button"
+            onClick={() => setPresentationMode(false)}
+            className="fixed top-3 right-3 z-30 flex items-center gap-1.5 rounded-xl border border-ui-border-soft bg-paper-panel/90 px-3 py-1.5 text-[11.5px] font-medium text-paper-ink opacity-50 transition-opacity hover:opacity-100 ui-surface-shadow"
+          >
+            <span>Выйти из презентации</span>
+            <span className="font-display text-[10px] text-paper-muted">Tab · Esc</span>
+          </button>
+        )}
 
         {/* Island / Floating Toolbar */}
         <div
@@ -2283,6 +2332,7 @@ export function App() {
       </div>
 
       {/* Slim Bottom Status Bar */}
+      {!presentationMode && (
       <footer className="pointer-events-none flex h-6 shrink-0 items-center justify-between bg-[var(--bg-shell)] px-3 font-display text-[11px] tabular-nums text-paper-muted/85">
         <div className="flex min-w-0 items-center gap-1.5">
           {statusArtboards.length > 1 && (
@@ -2356,6 +2406,7 @@ export function App() {
           selectedCount={selectedIds.length}
         />
       </footer>
+      )}
 
       {contextMenu && (
         <ContextMenu
@@ -2616,6 +2667,31 @@ export function App() {
       <BatchExportModal
         open={batchExportOpen}
         onClose={() => setBatchExportOpen(false)}
+        onNotice={showNotice}
+      />
+
+      <QrCodeModal
+        isOpen={qrModalOpen}
+        scene={scene}
+        activeArtboardId={activeArtboardId}
+        onClose={() => setQrModalOpen(false)}
+        onInserted={(msg) => {
+          setActiveTool('select');
+          showNotice(msg);
+        }}
+      />
+
+      <FindReplacePanel
+        isOpen={findReplaceOpen}
+        scene={scene}
+        onClose={() => setFindReplaceOpen(false)}
+        onFocusLayer={(layerId) => {
+          setSelectedIds([layerId]);
+          setSelectedNode(null);
+          requestAnimationFrame(() => {
+            canvasRef.current?.zoomToSelection();
+          });
+        }}
         onNotice={showNotice}
       />
 

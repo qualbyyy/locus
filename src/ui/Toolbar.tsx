@@ -28,6 +28,7 @@ import {
   PenTool,
   Pencil,
   Pipette,
+  QrCode,
   Ruler,
   Scan,
   Scissors,
@@ -68,6 +69,7 @@ export interface ToolbarProps {
   onSelectKnifeMode?: (mode: 'knife' | 'scissors') => void;
   onCreatePresetFrame?: (preset: { name: string; width: number; height: number }) => void;
   onPlaceImage: () => void;
+  onOpenQrModal?: () => void;
   onToggleGrid: () => void;
   onToggleSnap: () => void;
   onToggleRulers?: () => void;
@@ -203,6 +205,7 @@ export function Toolbar({
   onSelectKnifeMode,
   onCreatePresetFrame,
   onPlaceImage,
+  onOpenQrModal,
   onToggleGrid,
   onToggleSnap,
   onToggleRulers,
@@ -665,6 +668,20 @@ export function Toolbar({
         >
           <ImagePlus className={iconDim} strokeWidth={1.65} />
         </button>
+
+        {onOpenQrModal && (
+          <button
+            type="button"
+            onClick={() => {
+              closeMenus();
+              onOpenQrModal();
+            }}
+            title="Вставить векторный QR-код"
+            className={`relative flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
+          >
+            <QrCode className={iconDim} strokeWidth={1.65} />
+          </button>
+        )}
 
         <span className={sepCls} />
 

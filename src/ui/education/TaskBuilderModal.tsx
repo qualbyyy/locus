@@ -75,6 +75,11 @@ export function TaskBuilderModal({
   const [useColorLimit, setUseColorLimit] = useState(false);
   const [maxColors, setMaxColors] = useState(3);
 
+  const [useCmykMode, setUseCmykMode] = useState(false);
+  const [usePureBlackText, setUsePureBlackText] = useState(false);
+  const [useMinImageDpi, setUseMinImageDpi] = useState(false);
+  const [minImageDpi, setMinImageDpi] = useState(300);
+
   const [customItems, setCustomItems] = useState<string[]>([]);
   const [newCustomText, setNewCustomText] = useState('');
   const [starterMode, setStarterMode] = useState<'keep' | 'current' | 'none'>('current');
@@ -123,6 +128,13 @@ export function TaskBuilderModal({
       setUseColorLimit(Boolean(colorCrit));
       setMaxColors(colorCrit?.params?.maxColors ?? 3);
 
+      setUseCmykMode(editingTask.criteria.some((c) => c.kind === 'cmyk_mode'));
+      setUsePureBlackText(editingTask.criteria.some((c) => c.kind === 'pure_black_text'));
+
+      const imgDpiCrit = editingTask.criteria.find((c) => c.kind === 'min_image_dpi');
+      setUseMinImageDpi(Boolean(imgDpiCrit));
+      setMinImageDpi(imgDpiCrit?.params?.minImageDpi ?? 300);
+
       setCustomItems(
         editingTask.criteria
           .filter((c) => c.kind === 'custom_checklist')
@@ -155,6 +167,10 @@ export function TaskBuilderModal({
       setMinFontPt(8);
       setUseColorLimit(false);
       setMaxColors(3);
+      setUseCmykMode(false);
+      setUsePureBlackText(false);
+      setUseMinImageDpi(false);
+      setMinImageDpi(300);
       setCustomItems([]);
       setNewCustomText('');
       setReferenceImage(null);
@@ -274,6 +290,35 @@ export function TaskBuilderModal({
         id: prev?.id ?? 'crit_outlined',
         title: 'Весь текст переведён в кривые',
         kind: 'text_outlined',
+        ...keepMeta(prev),
+      });
+    }
+    if (useCmykMode) {
+      const prev = existingByKind('cmyk_mode');
+      criteria.push({
+        id: prev?.id ?? 'crit_cmyk',
+        title: 'Цветовой режим CMYK',
+        kind: 'cmyk_mode',
+        ...keepMeta(prev),
+      });
+    }
+    if (usePureBlackText) {
+      const prev = existingByKind('pure_black_text');
+      criteria.push({
+        id: prev?.id ?? 'crit_pure_black',
+        title: 'Чёрный текст строго 100% Black (K=100%)',
+        kind: 'pure_black_text',
+        ...keepMeta(prev),
+      });
+    }
+    if (useMinImageDpi) {
+      const prev = existingByKind('min_image_dpi');
+      const safeImgDpi = Math.max(72, minImageDpi || 0);
+      criteria.push({
+        id: prev?.id ?? 'crit_img_dpi',
+        title: `Качество растровых фото от ${safeImgDpi} DPI`,
+        kind: 'min_image_dpi',
+        params: { minImageDpi: safeImgDpi },
         ...keepMeta(prev),
       });
     }
@@ -630,6 +675,36 @@ export function TaskBuilderModal({
                 onChange={setUseTextOutlined}
                 label="Весь текст переведён в кривые"
               />
+
+              <Checkbox
+                checked={useCmykMode}
+                onChange={setUseCmykMode}
+                label="Цветовой режим документа CMYK"
+              />
+
+              <Checkbox
+                checked={usePureBlackText}
+                onChange={setUsePureBlackText}
+                label="Чёрный текст без примесей (K=100%)"
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <Checkbox
+                  checked={useMinImageDpi}
+                  onChange={setUseMinImageDpi}
+                  label="Минимальный DPI растровых фото"
+                />
+                {useMinImageDpi && (
+                  <input
+                    type="number"
+                    min={72}
+                    max={600}
+                    value={minImageDpi}
+                    onChange={(e) => setMinImageDpi(Number(e.target.value))}
+                    className="h-7 w-20 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] outline-none focus:border-paper-accent"
+                  />
+                )}
+              </div>
 
               <Checkbox
                 checked={usePreflight}

@@ -97,8 +97,8 @@ describe('Stage 4: Practicum criteria, hints and AI password lock', () => {
     expect(evaluateCriterion(crit, okScene).passed).toBe(true);
   });
 
-  it('provides human-readable Russian guidance and action targets for all 10 criteria', () => {
-    expect(ALL_CRITERION_KINDS).toHaveLength(10);
+  it('provides human-readable Russian guidance and action targets for all 13 criteria', () => {
+    expect(ALL_CRITERION_KINDS).toHaveLength(13);
     for (const kind of ALL_CRITERION_KINDS) {
       const guidance = getCriterionGuidance({ id: `id_${kind}`, title: kind, kind });
       expect(guidance.hint.length).toBeGreaterThan(15);

@@ -1,10 +1,15 @@
 import JSZip from 'jszip';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
-import { normalizeHexColor } from '../core/colorCmyk';
+import { normalizeHexColor, hexToCmyk, isRichBlack } from '../core/colorCmyk';
 import { flattenLayers, getLayerWorldMatrix } from '../core/layerTree';
 import { decomposeMatrix } from '../core/math';
 import { isGradientPaint } from '../core/paint';
-import { runPreflightCheck, type PreflightReport } from '../core/preflight';
+import {
+  computeImageEffectiveDpi,
+  runPreflightCheck,
+  type AssetDimensionsMap,
+  type PreflightReport,
+} from '../core/preflight';
 import { getEffectiveWorkTelemetry } from '../core/store';
 import type { Paint, Scene } from '../core/types';
 import { pxToMm } from '../core/units';
@@ -42,6 +47,9 @@ export const ALL_CRITERION_KINDS: TaskCriterionKind[] = [
   'text_outlined',
   'min_text_size',
   'swatches_limit',
+  'cmyk_mode',
+  'pure_black_text',
+  'min_image_dpi',
   'custom_checklist',
 ];
 
@@ -66,6 +74,12 @@ const DEFAULT_CRITERION_HINTS: Record<TaskCriterionKind, string> = {
     'Выделите мелкий текст и увеличьте размер шрифта в Инспекторе (для печати рекомендуется от 8 pt).',
   swatches_limit:
     'Сократите палитру макета: объедините близкие оттенки заливки и обводки в один цвет.',
+  cmyk_mode:
+    'Снимите выделение со всех слоёв и включите цветовой режим CMYK в секции «Полиграфия (CMYK)» Инспектора.',
+  pure_black_text:
+    'Откройте «Проверку к печати» (Preflight) и переведите чёрный текст в чистый чёрный 100% Black (0/0/0/100).',
+  min_image_dpi:
+    'Уменьшите размер растровых картинок на листе или замените исходник на файл с более высоким разрешением.',
   custom_checklist:
     'Проверьте макет визуально и отметьте этот пункт вручную, когда будете уверены в результате.',
 };
@@ -80,6 +94,9 @@ const DEFAULT_CRITERION_TARGETS: Record<TaskCriterionKind, TaskCriterionActionTa
   text_outlined: 'inspector',
   min_text_size: 'inspector',
   swatches_limit: 'inspector',
+  cmyk_mode: 'doc_setup',
+  pure_black_text: 'preflight',
+  min_image_dpi: 'preflight',
   custom_checklist: 'layers',
 };
 
@@ -142,7 +159,8 @@ export function evaluateCriterion(
   criterion: TaskCriterion,
   scene: Scene,
   manualCheckedIds: ReadonlySet<string> = new Set(),
-  preflight?: PreflightReport
+  preflight?: PreflightReport,
+  assetDims?: AssetDimensionsMap
 ): CriterionEvalResult {
   const params = criterion.params ?? {};
 
@@ -300,6 +318,78 @@ export function evaluateCriterion(
       };
     }
 
+    case 'cmyk_mode': {
+      const colorMode = scene.print?.colorMode ?? 'rgb';
+      const passed = colorMode === 'cmyk';
+      return {
+        criterion,
+        passed,
+        detail: passed
+          ? 'Цветовой режим: CMYK'
+          : 'Сейчас RGB — переключите документ в CMYK',
+      };
+    }
+
+    case 'pure_black_text': {
+      const textLayers = collectVisibleEvaluatorLayers(scene.layers).filter(
+        (layer) => layer.type === 'text'
+      );
+      if (textLayers.length === 0) {
+        return {
+          criterion,
+          passed: true,
+          detail: 'Текстовых слоёв нет (K=100% соблюдён)',
+        };
+      }
+      const richBlackNames: string[] = [];
+      for (const layer of textLayers) {
+        if (layer.type !== 'text' || typeof layer.fill !== 'string') continue;
+        const cmyk = hexToCmyk(layer.fill);
+        if (isRichBlack(cmyk)) {
+          richBlackNames.push(layer.name);
+        }
+      }
+      const passed = richBlackNames.length === 0;
+      return {
+        criterion,
+        passed,
+        detail: passed
+          ? 'Чёрный текст задан в чистом K=100%'
+          : `Составной чёрный вместо K=100%: ${richBlackNames.slice(0, 2).join(', ')}${richBlackNames.length > 2 ? ` (+${richBlackNames.length - 2})` : ''}`,
+      };
+    }
+
+    case 'min_image_dpi': {
+      const targetDpi = params.minImageDpi ?? 250;
+      const imageLayers = collectVisibleEvaluatorLayers(scene.layers).filter(
+        (layer) => layer.type === 'image'
+      );
+      let minFound = Infinity;
+      let lowCount = 0;
+      for (const layer of imageLayers) {
+        if (layer.type !== 'image') continue;
+        const effDpi = computeImageEffectiveDpi(layer, scene, assetDims);
+        if (effDpi === null) continue;
+        if (effDpi < minFound) minFound = effDpi;
+        if (effDpi < targetDpi - 0.5) lowCount += 1;
+      }
+      if (minFound === Infinity) {
+        return {
+          criterion,
+          passed: true,
+          detail: `Растровых изображений ниже ${targetDpi} DPI нет`,
+        };
+      }
+      const passed = lowCount === 0;
+      return {
+        criterion,
+        passed,
+        detail: passed
+          ? `Все фото от ${Math.round(minFound)} DPI (нужно от ${targetDpi} DPI)`
+          : `Низкий DPI у фото (${lowCount}): минимум ${Math.round(minFound)} DPI (нужно от ${targetDpi} DPI)`,
+      };
+    }
+
     case 'custom_checklist': {
       const passed = manualCheckedIds.has(criterion.id);
       return {
@@ -315,16 +405,17 @@ export function evaluateTask(
   task: LocusTask,
   scene: Scene,
   manualCheckedIds: ReadonlySet<string> = new Set(),
-  preflightOverride?: PreflightReport
+  preflightOverride?: PreflightReport,
+  assetDims?: AssetDimensionsMap
 ): TaskEvalSummary {
   const needsPreflight = task.criteria.some(
     (c) => c.kind === 'preflight_no_errors' || c.kind === 'safe_margin'
   );
   const preflight = needsPreflight
-    ? (preflightOverride ?? runPreflightCheck(scene))
+    ? (preflightOverride ?? runPreflightCheck(scene, undefined, assetDims))
     : undefined;
   const results = task.criteria.map((criterion) =>
-    evaluateCriterion(criterion, scene, manualCheckedIds, preflight)
+    evaluateCriterion(criterion, scene, manualCheckedIds, preflight, assetDims)
   );
   const passedCount = results.filter((item) => item.passed).length;
   const totalCount = results.length;

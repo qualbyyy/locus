@@ -62,16 +62,21 @@ export function clampBBoxToArtboard(
 
 export async function canvasToBytes(
   canvas: HTMLCanvasElement,
-  format: 'png' | 'jpg',
+  format: 'png' | 'jpg' | 'webp',
   quality = 0.92
 ): Promise<Uint8Array> {
-  const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+  const mime =
+    format === 'jpg'
+      ? 'image/jpeg'
+      : format === 'webp'
+        ? 'image/webp'
+        : 'image/png';
   const clampedQ = Math.min(1, Math.max(0.05, quality));
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('Не удалось закодировать изображение'))),
       mime,
-      format === 'jpg' ? clampedQ : undefined
+      format === 'jpg' || format === 'webp' ? clampedQ : undefined
     );
   });
   return new Uint8Array(await blob.arrayBuffer());

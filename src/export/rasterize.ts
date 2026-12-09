@@ -57,7 +57,7 @@ export interface RasterizeOptions {
 }
 
 export interface RasterExportOptions {
-  format: 'png' | 'jpg';
+  format: 'png' | 'jpg' | 'webp';
   scale: number;
   quality: number; // 0.1..1
   transparent: boolean;

@@ -6,7 +6,7 @@ import { rasterizeSceneToBytes } from './rasterize';
 import { sceneToAiBytes } from './toAi';
 import { sceneToSvg } from './toSvg';
 
-export type BatchExportFormat = 'png1x' | 'png2x' | 'jpg' | 'svg' | 'ai';
+export type BatchExportFormat = 'png1x' | 'png2x' | 'jpg' | 'webp' | 'svg' | 'ai';
 
 export interface BatchExportOptions {
   artboardIds: string[];
@@ -88,6 +88,18 @@ export async function buildBatchExportZip(
         });
         zeroCanvas(canvas);
         zip.file(uniqueName(`${docBase}${abPart}`, 'jpg'), bytes);
+      } else if (fmt === 'webp') {
+        const { bytes, canvas } = await rasterizeSceneToBytes(scene, {
+          format: 'webp',
+          scale: 1,
+          quality: options.jpgQuality ?? 0.9,
+          transparent: Boolean(options.transparentPng),
+          backgroundColor: ab.background || scene.background || '#ffffff',
+          scope: 'artboard',
+          artboardId: ab.id,
+        });
+        zeroCanvas(canvas);
+        zip.file(uniqueName(`${docBase}${abPart}`, 'webp'), bytes);
       } else if (fmt === 'svg') {
         const svg = await sceneToSvg(abScene, { artboardId: ab.id });
         zip.file(uniqueName(`${docBase}${abPart}`, 'svg'), svg);

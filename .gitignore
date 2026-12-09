@@ -12,6 +12,7 @@ test-results/
 playwright-report/
 *.fig
 docs/
+FUTUREPLANS.md
 legal/COMMERCIAL_LICENSE_TEMPLATE.md
 handoff.md
 agents.md

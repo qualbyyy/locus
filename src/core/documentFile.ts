@@ -424,9 +424,7 @@ export async function exportRasterDialog(
     artboardId: resolvedAbId,
   });
   const filters =
-    options.format === 'jpg'
-      ? [{ name: 'JPEG Image', extensions: ['jpg', 'jpeg'] }]
-      : [{ name: 'PNG Image', extensions: ['png'] }];
+    kindOrFormatFilters(options.format);
   let defaultBaseName = documentFileBaseName(scene.name);
   if (artboards.length > 1 && options.scope === 'artboard' && resolvedAbId) {
     const ab = getActiveArtboard(scene, resolvedAbId);
@@ -436,6 +434,12 @@ export async function exportRasterDialog(
     defaultName: `${defaultBaseName}.${options.format}`,
     filters,
   });
+}
+
+function kindOrFormatFilters(format: RasterExportOptions['format']) {
+  if (format === 'jpg') return [{ name: 'JPEG Image', extensions: ['jpg', 'jpeg'] }];
+  if (format === 'webp') return [{ name: 'WebP Image', extensions: ['webp'] }];
+  return [{ name: 'PNG Image', extensions: ['png'] }];
 }
 
 export async function quickExportPngDialog(): Promise<string | null> {

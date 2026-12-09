@@ -60,6 +60,7 @@ import {
   toggleMaximizeAppWindow,
 } from '../platform/windowControls';
 import { MenuBar, type MenuBarActions, type MenuBarState } from './MenuBar';
+import { ExamTimerBadge } from './ExamTimerBadge';
 
 export interface ActiveTaskSummary {
   title: string;
@@ -87,6 +88,9 @@ interface TopBarProps {
   aiDisabled?: boolean;
   classroomMode?: boolean;
   courseLabel?: string | null;
+  examDurationMinutes?: number | null;
+  onExamTimeUp?: () => void;
+  onOpenSubmitWork?: () => void;
   onFitArtboard: () => void;
   onExportDocument?: () => void;
   onOpenSettings: () => void;
@@ -203,6 +207,9 @@ export function TopBar({
   aiDisabled = false,
   classroomMode = false,
   courseLabel = null,
+  examDurationMinutes = null,
+  onExamTimeUp,
+  onOpenSubmitWork,
   onFitArtboard,
   onExportDocument,
   onOpenSettings,
@@ -612,6 +619,14 @@ export function TopBar({
             <GraduationCap className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
             <span className="whitespace-nowrap">{courseLabel || 'Учебный режим'}</span>
           </span>
+        )}
+
+        {examDurationMinutes && examDurationMinutes > 0 && (
+          <ExamTimerBadge
+            durationMinutes={examDurationMinutes}
+            onTimeUp={onExamTimeUp}
+            onOpenSubmit={onOpenSubmitWork}
+          />
         )}
 
         {activeTaskSummary && onToggleTaskPanel && (

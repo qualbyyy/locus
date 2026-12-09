@@ -61,6 +61,16 @@ export interface UseGlobalShortcutsOptions {
   vectorExportOpen?: boolean;
   printExportOpen?: boolean;
   preflightOpen?: boolean;
+  qrModalOpen?: boolean;
+  findReplaceOpen?: boolean;
+  snapshotsOpen?: boolean;
+  batchExportOpen?: boolean;
+  taskBuilderOpen?: boolean;
+  submitWorkOpen?: boolean;
+  presentationMode?: boolean;
+  togglePresentationMode?: () => void;
+  exitPresentationMode?: () => void;
+  openFindReplace?: () => void;
   aiDisabled?: boolean;
   isUnsavedOpen: boolean;
   effectModalTarget: EffectTarget | null;
@@ -73,7 +83,7 @@ export interface UseGlobalShortcutsOptions {
   openTutorial: () => void;
   toggleSettingsModal: () => void;
   openCommandBar: () => void;
-  openRasterExport: (format: 'png' | 'jpg', scope?: 'artboard' | 'selection') => void;
+  openRasterExport: (format: 'png' | 'jpg' | 'webp', scope?: 'artboard' | 'selection') => void;
   openVectorExport: () => void;
   requestNewProject: () => void;
   requestOpenProject: () => void;
@@ -102,6 +112,16 @@ export function useGlobalShortcuts({
   vectorExportOpen = false,
   printExportOpen = false,
   preflightOpen = false,
+  qrModalOpen = false,
+  findReplaceOpen = false,
+  snapshotsOpen = false,
+  batchExportOpen = false,
+  taskBuilderOpen = false,
+  submitWorkOpen = false,
+  presentationMode = false,
+  togglePresentationMode,
+  exitPresentationMode,
+  openFindReplace,
   aiDisabled = false,
   isUnsavedOpen,
   effectModalTarget,
@@ -180,8 +200,23 @@ export function useGlobalShortcuts({
         rasterExportOpen ||
         vectorExportOpen ||
         printExportOpen ||
-        preflightOpen
+        preflightOpen ||
+        qrModalOpen ||
+        snapshotsOpen ||
+        batchExportOpen ||
+        taskBuilderOpen ||
+        submitWorkOpen
       ) {
+        return;
+      }
+
+      if (action === 'edit.findReplace' && openFindReplace) {
+        event.preventDefault();
+        openFindReplace();
+        return;
+      }
+
+      if (findReplaceOpen) {
         return;
       }
 
@@ -394,6 +429,9 @@ export function useGlobalShortcuts({
           case 'view.toggleTrimView':
             useEditorStore.getState().setTrimView(!useEditorStore.getState().trimView);
             return;
+          case 'view.togglePresentation':
+            togglePresentationMode?.();
+            return;
           case 'vector.textToOutlines':
             void handleConvertToOutlines(st.selectedIds);
             return;
@@ -498,7 +536,9 @@ export function useGlobalShortcuts({
           const handled = canvasRef.current?.finishActiveTool();
           if (!handled) {
             const st = useEditorStore.getState();
-            if (st.selectedIds.length > 0 || st.selectedNode) {
+            if (presentationMode && exitPresentationMode) {
+              exitPresentationMode();
+            } else if (st.selectedIds.length > 0 || st.selectedNode) {
               setSelectedIds([]);
               setSelectedNode(null);
             } else if (st.editingGroupId) {
@@ -551,11 +591,14 @@ export function useGlobalShortcuts({
     isStartModalOpen,
     isUnsavedOpen,
     openCommandBar,
+    openFindReplace,
     openRasterExport,
     openTutorial,
     openVectorExport,
     preflightOpen,
+    presentationMode,
     printExportOpen,
+    qrModalOpen,
     rasterExportOpen,
     requestNewProject,
     requestOpenProject,
@@ -566,8 +609,15 @@ export function useGlobalShortcuts({
     setSelectedIds,
     setSelectedNode,
     showNotice,
+    snapshotsOpen,
+    submitWorkOpen,
+    taskBuilderOpen,
+    togglePresentationMode,
     toggleSettingsModal,
     vectorExportOpen,
+    batchExportOpen,
+    exitPresentationMode,
+    findReplaceOpen,
   ]);
 
   return { isSpacePanning };

@@ -24,6 +24,7 @@ export type ShortcutActionId =
   | 'edit.copyStyle'
   | 'edit.pasteStyle'
   | 'edit.duplicate'
+  | 'edit.findReplace'
   | 'view.fitArtboard'
   | 'view.zoomToSelection'
   | 'view.zoom100'
@@ -32,6 +33,7 @@ export type ShortcutActionId =
   | 'view.toggleSnap'
   | 'view.toggleOutline'
   | 'view.toggleTrimView'
+  | 'view.togglePresentation'
   | 'app.openSettings'
   | 'app.commandBar'
   | 'app.openTutorial'
@@ -206,6 +208,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     defaultCombo: 'Ctrl+KeyD',
   },
   {
+    id: 'edit.findReplace',
+    label: 'Найти и заменить текст',
+    category: 'edit',
+    defaultCombo: 'Ctrl+KeyF',
+  },
+  {
     id: 'view.fitArtboard',
     label: 'Вписать артборд в экран',
     category: 'view',
@@ -252,6 +260,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Режим обрезки (Trim View)',
     category: 'view',
     defaultCombo: 'Shift+KeyW',
+  },
+  {
+    id: 'view.togglePresentation',
+    label: 'Режим презентации (Чистый холст)',
+    category: 'view',
+    defaultCombo: 'Tab',
   },
   {
     id: 'app.openSettings',
@@ -367,6 +381,7 @@ const CODE_LABELS: Record<string, string> = {
   Equal: '=',
   Backquote: '`',
   Space: 'Space',
+  Tab: 'Tab',
 };
 
 export type ShortcutKeyEventLike = Pick<

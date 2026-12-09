@@ -17,6 +17,8 @@ struct RuntimePolicy {
     ai_enabled: bool,
     portable_data_dir: Option<String>,
     course_label: Option<String>,
+    exam_duration_minutes: Option<u32>,
+    submissions_dir: Option<String>,
 }
 
 #[derive(serde::Deserialize, Debug, Default)]
@@ -26,6 +28,8 @@ struct ClassroomFileConfig {
     ai_enabled: Option<bool>,
     portable_data_dir: Option<String>,
     course_label: Option<String>,
+    exam_duration_minutes: Option<u32>,
+    submissions_dir: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -37,6 +41,7 @@ struct PortableReadResult {
 struct LaunchFileState(Mutex<Option<PathBuf>>);
 struct RuntimePolicyState(RuntimePolicy);
 struct PortableDataDirState(Option<PathBuf>);
+struct SubmissionsDirState(Option<PathBuf>);
 
 fn find_initial_launch_file() -> Option<PathBuf> {
     for arg in std::env::args_os().skip(1) {
@@ -68,8 +73,12 @@ fn probe_writable_dir(dir: &Path) -> bool {
     true
 }
 
-fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>) {
+fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>, Option<PathBuf>) {
     let cli_classroom = std::env::args().skip(1).any(|arg| arg == "--classroom");
+    let cli_exam_minutes: Option<u32> = std::env::args().skip(1).find_map(|arg| {
+        arg.strip_prefix("--exam-minutes=")
+            .and_then(|v| v.parse::<u32>().ok())
+    });
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
@@ -91,6 +100,11 @@ fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>) {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let exam_duration_minutes = cli_exam_minutes
+        .or(file_cfg.exam_duration_minutes)
+        .filter(|m| *m > 0)
+        .map(|m| m.clamp(1, 720));
+
     let candidate_dir = match file_cfg.portable_data_dir {
         Some(raw) if !raw.trim().is_empty() => {
             let p = PathBuf::from(raw.trim());
@@ -107,6 +121,21 @@ fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>) {
     };
 
     let portable_dir = candidate_dir.filter(|dir| probe_writable_dir(dir));
+
+    let candidate_submissions_dir = file_cfg
+        .submissions_dir
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .and_then(|raw| {
+            let p = PathBuf::from(&raw);
+            if p.is_absolute() {
+                Some(p)
+            } else {
+                exe_dir.as_ref().map(|d| d.join(p))
+            }
+        });
+    let submissions_dir = candidate_submissions_dir.filter(|dir| probe_writable_dir(dir));
+
     let policy = RuntimePolicy {
         classroom_mode,
         ai_enabled,
@@ -114,9 +143,13 @@ fn resolve_runtime_policy() -> (RuntimePolicy, Option<PathBuf>) {
             .as_ref()
             .map(|dir| dir.to_string_lossy().into_owned()),
         course_label,
+        exam_duration_minutes,
+        submissions_dir: submissions_dir
+            .as_ref()
+            .map(|dir| dir.to_string_lossy().into_owned()),
     };
 
-    (policy, portable_dir)
+    (policy, portable_dir, submissions_dir)
 }
 
 fn resolve_safe_portable_path(base: &Path, rel_path: &str) -> Result<PathBuf, String> {
@@ -223,6 +256,51 @@ fn remove_portable_config(
 }
 
 #[tauri::command]
+fn write_classroom_submission(
+    filename: String,
+    bytes: Vec<u8>,
+    state: tauri::State<SubmissionsDirState>,
+) -> Result<String, String> {
+    let Some(base) = &state.0 else {
+        return Err("Папка сдачи класса не настроена в classroom.json".into());
+    };
+    let trimmed = filename.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.starts_with('.')
+    {
+        return Err("Недопустимое имя файла сдачи".into());
+    }
+    if !trimmed.to_ascii_lowercase().ends_with(".locus") {
+        return Err("Файл сдачи должен иметь расширение .locus".into());
+    }
+    std::fs::create_dir_all(base).map_err(|e| format!("Не удалось открыть папку сдачи: {e}"))?;
+
+    let mut target = base.join(trimmed);
+    if target.exists() {
+        let stem = Path::new(trimmed)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("work");
+        let mut found = None;
+        for idx in 2..=999 {
+            let candidate = base.join(format!("{stem}_{idx}.locus"));
+            if !candidate.exists() {
+                found = Some(candidate);
+                break;
+            }
+        }
+        target = found.ok_or_else(|| "Не удалось подобрать свободное имя файла в папке сдачи".to_string())?;
+    }
+
+    std::fs::write(&target, &bytes).map_err(|e| format!("Ошибка записи файла сдачи: {e}"))?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 async fn list_system_fonts(
     state: tauri::State<'_, system_fonts::SystemFontsState>,
 ) -> Result<Vec<system_fonts::SystemFontRecord>, String> {
@@ -260,11 +338,12 @@ async fn read_system_font_bytes(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_file = find_initial_launch_file();
-    let (runtime_policy, portable_dir) = resolve_runtime_policy();
+    let (runtime_policy, portable_dir, submissions_dir) = resolve_runtime_policy();
     tauri::Builder::default()
         .manage(LaunchFileState(Mutex::new(initial_file)))
         .manage(RuntimePolicyState(runtime_policy))
         .manage(PortableDataDirState(portable_dir))
+        .manage(SubmissionsDirState(submissions_dir))
         .manage(system_fonts::SystemFontsState::default())
         .invoke_handler(tauri::generate_handler![
             take_launch_file,
@@ -272,6 +351,7 @@ pub fn run() {
             read_portable_config,
             write_portable_config,
             remove_portable_config,
+            write_classroom_submission,
             list_system_fonts,
             read_system_font_bytes
         ])

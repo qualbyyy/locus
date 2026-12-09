@@ -20,6 +20,7 @@ const FORMAT_OPTIONS: Array<{ id: BatchExportFormat; label: string; hint: string
   { id: 'png1x', label: 'PNG 1×', hint: 'Оригинальный размер' },
   { id: 'png2x', label: 'PNG 2×', hint: 'Retina / HiDPI' },
   { id: 'jpg', label: 'JPG', hint: '92% качество' },
+  { id: 'webp', label: 'WebP', hint: 'Лёгкий веб + альфа' },
   { id: 'svg', label: 'SVG', hint: 'Чистый вектор' },
   { id: 'ai', label: 'AI / PDF', hint: 'Полиграфия и слои' },
 ];
@@ -76,7 +77,10 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
   };
 
   const totalFiles = selectedArtboardIds.length * selectedFormats.length;
-  const hasPng = selectedFormats.includes('png1x') || selectedFormats.includes('png2x');
+  const hasAlphaFormat =
+    selectedFormats.includes('png1x') ||
+    selectedFormats.includes('png2x') ||
+    selectedFormats.includes('webp');
 
   const handleExport = async () => {
     if (totalFiles === 0 || busy) return;
@@ -201,11 +205,11 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
             </div>
           </div>
 
-          {hasPng && (
+          {hasAlphaFormat && (
             <Checkbox
               checked={transparentPng}
               onChange={setTransparentPng}
-              label="Прозрачный фон для PNG"
+              label="Прозрачный фон (PNG / WebP)"
             />
           )}
 

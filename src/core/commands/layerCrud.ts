@@ -1,6 +1,11 @@
 import { generateSmartShape } from '../../engine/geometry';
 import { getActiveArtboard } from '../artboards';
 import {
+  encodeQrMatrix,
+  qrMatrixToSubPaths,
+  type QrEccLevel,
+} from '../qrCode';
+import {
   cloneLayersWithRemappedRefs,
   filterLayerTree,
   findLayerById,
@@ -22,6 +27,7 @@ import { clonePaint, cloneStroke } from '../paint';
 import { useEditorStore } from '../store';
 import type {
   AssetEntry,
+  GroupLayer,
   ImageLayer,
   Layer,
   LayerEffects,
@@ -256,6 +262,128 @@ export function createImageLayer(params: {
     select: params.select,
     parentGroupId: params.parentGroupId,
   }) as ImageLayer;
+}
+
+export function createQrCodeLayer(params: {
+  content: string;
+  ecc?: QrEccLevel;
+  sizePx?: number;
+  fill?: string;
+  includeBackground?: boolean;
+  backgroundColor?: string;
+  x?: number;
+  y?: number;
+  name?: string;
+  select?: boolean;
+  parentGroupId?: string | null;
+}): PathLayer | GroupLayer {
+  const state = useEditorStore.getState();
+  const activeAb = getActiveArtboard(state.scene, state.activeArtboardId);
+  const defaultSize = Math.round(Math.min(activeAb.width, activeAb.height) * 0.28);
+  const sizePx = clamp(params.sizePx ?? defaultSize, 48, 2000);
+  const qr = encodeQrMatrix(params.content, params.ecc ?? 'M');
+  const subpaths = qrMatrixToSubPaths(qr.modules, sizePx);
+  const fill = params.fill?.trim() || '#000000';
+  const centerX = params.x ?? activeAb.x + activeAb.width / 2;
+  const centerY = params.y ?? activeAb.y + activeAb.height / 2;
+  const label = params.name?.trim() || 'QR-код';
+
+  if (params.includeBackground === false) {
+    const modulesLayer: PathLayer = {
+      id: createLayerId('path'),
+      name: label,
+      type: 'path',
+      visible: true,
+      locked: false,
+      x: centerX,
+      y: centerY,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      blendMode: 'normal',
+      fill,
+      fillRule: 'nonzero',
+      stroke: null,
+      subpaths,
+    };
+    return addLayer(modulesLayer, {
+      select: params.select,
+      parentGroupId: params.parentGroupId,
+    }) as PathLayer;
+  }
+
+  const quietMargin = (sizePx / qr.size) * 2;
+  const bgSize = sizePx + quietMargin * 2;
+  const halfBg = bgSize / 2;
+  const bgLayer: PathLayer = {
+    id: createLayerId('path'),
+    name: 'Фон QR',
+    type: 'path',
+    visible: true,
+    locked: false,
+    x: 0,
+    y: 0,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    blendMode: 'normal',
+    fill: params.backgroundColor?.trim() || '#ffffff',
+    fillRule: 'nonzero',
+    stroke: null,
+    subpaths: [
+      {
+        closed: true,
+        anchors: [
+          { x: -halfBg, y: -halfBg, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+          { x: halfBg, y: -halfBg, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+          { x: halfBg, y: halfBg, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+          { x: -halfBg, y: halfBg, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+        ],
+      },
+    ],
+  };
+
+  const modulesChild: PathLayer = {
+    id: createLayerId('path'),
+    name: 'Модули QR',
+    type: 'path',
+    visible: true,
+    locked: false,
+    x: 0,
+    y: 0,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    blendMode: 'normal',
+    fill,
+    fillRule: 'nonzero',
+    stroke: null,
+    subpaths,
+  };
+
+  const groupLayer: GroupLayer = {
+    id: createLayerId('group'),
+    name: label,
+    type: 'group',
+    visible: true,
+    locked: false,
+    x: centerX,
+    y: centerY,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    blendMode: 'normal',
+    children: [bgLayer, modulesChild],
+  };
+
+  return addLayer(groupLayer, {
+    select: params.select,
+    parentGroupId: params.parentGroupId,
+  }) as GroupLayer;
 }
 
 export function replaceImageLayerAsset(

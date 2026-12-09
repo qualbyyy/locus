@@ -119,7 +119,8 @@ export function computeSubmissionAuditCounts(
     submission.task,
     scene,
     new Set(submission.manualCheckedIds ?? []),
-    preflight
+    preflight,
+    assetDims
   );
   return {
     preflightErrors,
