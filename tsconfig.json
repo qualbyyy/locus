@@ -18,5 +18,5 @@
     "resolveJsonModule": true,
     "esModuleInterop": true
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "mcp/src", "tests", "vite.config.ts"]
 }

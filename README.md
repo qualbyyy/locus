@@ -52,11 +52,16 @@ npm run dev
 npm test                # unit-тесты + рендер Canvas 2D (@napi-rs/canvas)
 npm run test:e2e        # браузерный E2E в Playwright (нужен собранный dist/)
 npm run build           # проверка TypeScript и сборка фронта (dist/)
+npm run mcp:build       # сборка локального MCP-сервера (mcp/dist/server.mjs)
 npm run tauri build     # сборка десктопного приложения и пакетов
 npm run install:linux   # установка бинарника, ~/.local/bin/locus и .desktop-ярлыка
 ```
 
 Сборка пакетов для Linux (`.deb`, `.rpm`, `.AppImage`) и Windows (`.exe` NSIS, `.msi`) настроена в `.github/workflows/release.yml`.
+
+## MCP-сервер для нейросетей
+
+В папке [`mcp/`](mcp/README.md) встроен локальный гибридный **Model Context Protocol (MCP)** сервер: если окно Locus открыто — нейросеть рисует прямо на холсте в реальном времени (с `Ctrl+Z` на батч и визуальным PNG-превью), а если закрыто — бесшовно работает в headless-режиме с `.locus` / `.svg` / `.png` / `.ai` / `.fig` / `.psd` файлами. Подробности и конфиги для Antigravity, T3 Code, Claude и Cursor — в [mcp/README.md](mcp/README.md).
 
 ## Горячие клавиши
 

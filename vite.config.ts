@@ -37,6 +37,9 @@ const WEB_DEMO_SRC_STUBS: Record<string, string> = {
     'export const importFigBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
   '/src/export/toFig':
     'export const sceneToFigBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
+  '/src/app/useMcpBridge': 'export const useMcpBridge = () => {};',
+  '/src/mcp/bridgeDispatch':
+    'export const dispatchMcpMethod = async () => { throw new Error("Недоступно в веб-демо"); };',
 };
 
 function webDemoStripPlugin(): Plugin {
@@ -76,6 +79,42 @@ export default defineConfig({
   base: process.env.VITE_BASE || './',
   plugins: [...(isWebDemo ? [webDemoStripPlugin()] : []), react(), tailwindcss()],
   clearScreen: false,
+  build: {
+    chunkSizeWarningLimit: 850,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules\/(react|react-dom|scheduler)\//,
+              priority: 30,
+            },
+            {
+              name: 'vendor-paper',
+              test: /node_modules\/paper\//,
+              priority: 25,
+            },
+            {
+              name: 'vendor-jszip',
+              test: /node_modules\/jszip\//,
+              priority: 20,
+            },
+            {
+              name: 'vendor-tauri',
+              test: /node_modules\/@tauri-apps\//,
+              priority: 15,
+            },
+            {
+              name: 'vendor-ui',
+              test: /node_modules\/(lucide-react|zustand|zundo)\//,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 1420,
     strictPort: true,

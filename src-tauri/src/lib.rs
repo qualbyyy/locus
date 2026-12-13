@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+mod mcp_bridge;
 mod system_fonts;
 
 #[derive(serde::Serialize)]
@@ -347,16 +348,19 @@ struct TouchpadPinchPayload {
 pub fn run() {
     let initial_file = find_initial_launch_file();
     let (runtime_policy, portable_dir, submissions_dir) = resolve_runtime_policy();
-    tauri::Builder::default()
-        .setup(|_app| {
+    let mcp_bridge_enabled = !runtime_policy.classroom_mode && runtime_policy.ai_enabled;
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            mcp_bridge::start_mcp_bridge(app.handle().clone(), mcp_bridge_enabled);
+
             #[cfg(target_os = "linux")]
             {
                 use gtk::prelude::{WidgetExt, WidgetExtManual};
                 use tauri::{Emitter, Manager};
                 use webkit2gtk::WebViewExt;
 
-                if let Some(window) = _app.get_webview_window("main") {
-                    let app_handle = _app.handle().clone();
+                if let Some(window) = app.get_webview_window("main") {
+                    let app_handle = app.handle().clone();
                     let _ = window.with_webview(move |wv| {
                         let inner = wv.inner();
                         inner.set_zoom_level(1.0);
@@ -404,6 +408,7 @@ pub fn run() {
         .manage(PortableDataDirState(portable_dir))
         .manage(SubmissionsDirState(submissions_dir))
         .manage(system_fonts::SystemFontsState::default())
+        .manage(mcp_bridge::McpBridgeState::default())
         .invoke_handler(tauri::generate_handler![
             take_launch_file,
             get_runtime_policy,
@@ -412,12 +417,20 @@ pub fn run() {
             remove_portable_config,
             write_classroom_submission,
             list_system_fonts,
-            read_system_font_bytes
+            read_system_font_bytes,
+            mcp_bridge::mcp_bridge_reply,
+            mcp_bridge::get_mcp_bridge_info
         ])
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .run(tauri::generate_context!())
-        .expect("error while running Locus");
+        .build(tauri::generate_context!())
+        .expect("error while building Locus");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            mcp_bridge::stop_mcp_bridge(handle);
+        }
+    });
 }

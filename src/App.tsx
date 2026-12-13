@@ -12,6 +12,7 @@ import {
 import { useAutosaveGuard } from './app/useAutosaveGuard';
 import { resetLaunchFileCacheForTest, useFileHandlers } from './app/useFileHandlers';
 import { useGlobalShortcuts } from './app/useGlobalShortcuts';
+import { useMcpBridge } from './app/useMcpBridge';
 import { useMenuModel } from './app/useMenuModel';
 import { copySelectedLayers, hasCopiedLayers, pasteLayers } from './core/clipboard';
 import type { VectorSaveFormat } from './core/documentFile';
@@ -538,6 +539,8 @@ export function App() {
     setContextMenu(null);
     setPreflightOpen(true);
   }, []);
+
+  useMcpBridge();
 
   const {
     isUnsavedOpen,
