@@ -7,7 +7,9 @@ import {
   clamp,
   computeLayerLocalBBox,
   computeSubPathsBBox,
+  getImageLocalCropRect,
   getLayerMatrix,
+  isFullImageCrop,
   type LayerTransform,
   type Matrix2D,
 } from '../core/math';
@@ -503,35 +505,12 @@ export function buildTextLayerItem(
   return group;
 }
 
-function buildImageLayerItem(
+function buildScaledImageRaster(
   scope: paper.PaperScope,
+  entry: { objectUrl: string; naturalWidth: number; naturalHeight: number },
+  decodedEl: HTMLImageElement | null | undefined,
   layer: ImageLayer
-): paper.Item {
-  const entry = getAsset(layer.assetId);
-  if (!entry) {
-    const rect = new scope.Path.Rectangle(
-      new scope.Rectangle(-layer.width / 2, -layer.height / 2, layer.width, layer.height)
-    );
-    rect.applyMatrix = false;
-    rect.fillColor = new scope.Color('#f0ece3');
-    rect.strokeColor = new scope.Color('#dfd9ce');
-    rect.strokeWidth = 1;
-    rect.opacity = clamp(layer.opacity, 0, 1);
-    rect.visible = layer.visible;
-    rect.data = { layerId: layer.id };
-    applyLayerMatrixToItem(scope, rect, layer);
-    return rect;
-  }
-
-  const group = new scope.Group({ applyMatrix: false });
-  const hitRect = new scope.Path.Rectangle(
-    new scope.Rectangle(-layer.width / 2, -layer.height / 2, layer.width, layer.height)
-  );
-  hitRect.applyMatrix = false;
-  hitRect.fillColor = new scope.Color(0, 0, 0, 0.0001);
-  group.addChild(hitRect);
-
-  const decodedEl = getAssetImageElement(layer.assetId);
+): paper.Raster {
   const raster = decodedEl
     ? new scope.Raster(decodedEl)
     : new scope.Raster(entry.objectUrl);
@@ -563,8 +542,79 @@ function buildImageLayerItem(
       scope.view?.update();
     };
   }
+  return raster;
+}
 
-  group.addChild(raster);
+function buildImageLayerItem(
+  scope: paper.PaperScope,
+  layer: ImageLayer,
+  isCropping = false
+): paper.Item {
+  const cropRect = getImageLocalCropRect(layer);
+  const hasCrop = Boolean(layer.crop && !isFullImageCrop(layer.crop));
+  const entry = getAsset(layer.assetId);
+  if (!entry) {
+    const rect = new scope.Path.Rectangle(
+      new scope.Rectangle(cropRect.x, cropRect.y, cropRect.width, cropRect.height)
+    );
+    rect.applyMatrix = false;
+    rect.fillColor = new scope.Color('#f0ece3');
+    rect.strokeColor = new scope.Color('#dfd9ce');
+    rect.strokeWidth = 1;
+    rect.opacity = clamp(layer.opacity, 0, 1);
+    rect.visible = layer.visible;
+    rect.data = { layerId: layer.id };
+    applyLayerMatrixToItem(scope, rect, layer);
+    return rect;
+  }
+
+  const group = new scope.Group({ applyMatrix: false });
+  const hitBox = isCropping
+    ? { x: -layer.width / 2, y: -layer.height / 2, width: layer.width, height: layer.height }
+    : cropRect;
+  const hitRect = new scope.Path.Rectangle(
+    new scope.Rectangle(hitBox.x, hitBox.y, hitBox.width, hitBox.height)
+  );
+  hitRect.applyMatrix = false;
+  hitRect.fillColor = new scope.Color(0, 0, 0, 0.0001);
+  group.addChild(hitRect);
+
+  const decodedEl = getAssetImageElement(layer.assetId);
+  if (isCropping) {
+    const underlay = buildScaledImageRaster(scope, entry, decodedEl, layer);
+    underlay.opacity = 0.35;
+    group.addChild(underlay);
+
+    const clipPath = new scope.Path.Rectangle(
+      new scope.Rectangle(cropRect.x, cropRect.y, cropRect.width, cropRect.height)
+    );
+    clipPath.applyMatrix = false;
+    clipPath.clipMask = true;
+    const brightRaster = buildScaledImageRaster(scope, entry, decodedEl, layer);
+    const clipGroup = new scope.Group({
+      children: [clipPath, brightRaster],
+      clipped: true,
+      applyMatrix: false,
+    });
+    group.addChild(clipGroup);
+  } else if (hasCrop) {
+    const clipPath = new scope.Path.Rectangle(
+      new scope.Rectangle(cropRect.x, cropRect.y, cropRect.width, cropRect.height)
+    );
+    clipPath.applyMatrix = false;
+    clipPath.clipMask = true;
+    const raster = buildScaledImageRaster(scope, entry, decodedEl, layer);
+    const clipGroup = new scope.Group({
+      children: [clipPath, raster],
+      clipped: true,
+      applyMatrix: false,
+    });
+    group.addChild(clipGroup);
+  } else {
+    const raster = buildScaledImageRaster(scope, entry, decodedEl, layer);
+    group.addChild(raster);
+  }
+
   group.opacity = clamp(layer.opacity, 0, 1);
   group.blendMode = layer.blendMode ?? 'normal';
   group.visible = layer.visible;
@@ -670,6 +720,7 @@ export interface SyncSceneOptions {
   editingTextDraft?: { layerId: string; content: string } | null;
   outlineMode?: boolean;
   editingGroupId?: string | null;
+  croppingImageId?: string | null;
   effectMaxDim?: number;
   forceRebuild?: boolean;
 }
@@ -768,10 +819,19 @@ function canPatchLeafInPlace(prev: Layer, next: Layer): boolean {
     );
   }
   if (prev.type === 'image' && next.type === 'image') {
+    const sameCrop =
+      prev.crop === next.crop ||
+      (Boolean(prev.crop) &&
+        Boolean(next.crop) &&
+        prev.crop!.x === next.crop!.x &&
+        prev.crop!.y === next.crop!.y &&
+        prev.crop!.width === next.crop!.width &&
+        prev.crop!.height === next.crop!.height);
     return (
       prev.assetId === next.assetId &&
       prev.width === next.width &&
-      prev.height === next.height
+      prev.height === next.height &&
+      sameCrop
     );
   }
   return false;
@@ -1010,6 +1070,10 @@ function setupFreshFrameShell(
     if (layer.stroke && layer.stroke.width > 0) {
       bgPath.strokeColor = toPaperColor(scope, layer.stroke.color, localBox);
       bgPath.strokeWidth = layer.stroke.width;
+      bgPath.strokeCap = layer.stroke.lineCap ?? 'round';
+      bgPath.strokeJoin = layer.stroke.lineJoin ?? 'round';
+      bgPath.dashArray = sanitizeDashArray(layer.stroke.dashArray) ?? [];
+      bgPath.dashOffset = layer.stroke.dashOffset ?? 0;
     }
   }
   group.addChild(bgPath);
@@ -1081,9 +1145,12 @@ function buildPaperItemForLayer(
   const isContainer =
     layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance';
 
-  // Для контейнеров включаем флаги активного редактирования внутри сцены, чтобы при входе/выходе из группы или текста не брать кэш целиком.
+  const isCroppingImage =
+    layer.type === 'image' && options.croppingImageId === layer.id;
+
+  // Для контейнеров включаем флаги активного редактирования внутри сцены, чтобы при входе/выходе из группы, текста или кропа не брать кэш целиком.
   const containerEditSig = isContainer
-    ? `|eg${options.editingGroupId ?? ''}|et${editingTextLayerId ?? ''}|ed${options.editingTextDraft?.layerId ?? ''}:${options.editingTextDraft?.content ?? ''}`
+    ? `|eg${options.editingGroupId ?? ''}|ci${options.croppingImageId ?? ''}|et${editingTextLayerId ?? ''}|ed${options.editingTextDraft?.layerId ?? ''}:${options.editingTextDraft?.content ?? ''}`
     : '';
 
   const contextSig = [
@@ -1092,6 +1159,7 @@ function buildPaperItemForLayer(
     `m${isActiveMask ? 1 : 0}`,
     `eb${isEditingBranch ? 1 : 0}`,
     `ie${isEditing ? 1 : 0}`,
+    `ci${isCroppingImage ? 1 : 0}`,
     `ld${isLivePathEditing ? options.editingTextDraft?.content ?? '' : ''}`,
     `md${pass.effectMaxDim}`,
     containerEditSig,
@@ -1237,14 +1305,15 @@ function buildPaperItemForLayer(
       effectCacheKey = wrapped.effectCacheKey;
     }
   } else {
-    const built = buildImageLayerItem(scope, layer);
+    const built = buildImageLayerItem(scope, layer, isCroppingImage);
     if (outlineMode) {
+      const cropRect = getImageLocalCropRect(layer);
       const box = new scope.Path.Rectangle(
         new scope.Rectangle(
-          -layer.width / 2,
-          -layer.height / 2,
-          layer.width,
-          layer.height
+          cropRect.x,
+          cropRect.y,
+          cropRect.width,
+          cropRect.height
         )
       );
       box.applyMatrix = false;
@@ -1263,7 +1332,7 @@ function buildPaperItemForLayer(
         built,
         false,
         sceneLayers,
-        false,
+        isCroppingImage,
         pass.effectMaxDim,
         pass.activeEffectKeys
       );

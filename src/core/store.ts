@@ -34,12 +34,20 @@ export function sanitizeWorkTelemetry(raw?: Partial<WorkTelemetry> | null): Work
   };
 }
 
+export interface CameraFocusRequest {
+  kind: 'fit-all' | 'focus-artboard';
+  artboardId?: string;
+  seq: number;
+}
+
 export interface EditorState {
   scene: Scene;
   documentSessionId: number;
   selectedIds: string[];
   selectedNode: SelectedNodeRef | null;
   editingGroupId: string | null;
+  croppingImageId: string | null;
+  cropAspectRatio: number | null;
   activeArtboardId: string;
   activeTool: ToolType;
   activeGradientTarget: 'fill' | 'stroke';
@@ -53,11 +61,14 @@ export interface EditorState {
   isDirty: boolean;
   trimView: boolean;
   livePreview: { layerIds: string[]; patch: Partial<Layer> } | null;
+  cameraFocusRequest: CameraFocusRequest | null;
   workTelemetry: WorkTelemetry;
 
   setSelectedIds: (ids: string[]) => void;
   setSelectedNode: (node: SelectedNodeRef | null) => void;
   setEditingGroupId: (id: string | null) => void;
+  setCroppingImageId: (id: string | null) => void;
+  setCropAspectRatio: (ratio: number | null) => void;
   setActiveArtboardId: (id: string) => void;
   setActiveTool: (tool: ToolType) => void;
   setActiveGradientTarget: (target: 'fill' | 'stroke') => void;
@@ -71,6 +82,7 @@ export interface EditorState {
   setDirty: (isDirty: boolean) => void;
   setTrimView: (trimView: boolean) => void;
   setLivePreview: (preview: { layerIds: string[]; patch: Partial<Layer> } | null) => void;
+  requestCameraFocus: (kind: 'fit-all' | 'focus-artboard', artboardId?: string) => void;
   recordWorkCommand: () => void;
   tickActiveWorkTime: (deltaSeconds: number) => void;
   markExternalVectorImported: () => void;
@@ -93,6 +105,8 @@ const temporalOptions: ZundoOptions<EditorState, Pick<EditorState, 'scene'>> = {
   equality: (past, current) => past.scene === current.scene,
 };
 
+let cameraFocusSeq = 0;
+
 export const useEditorStore = create<EditorState>()(
   temporal(
     (set) => ({
@@ -101,6 +115,8 @@ export const useEditorStore = create<EditorState>()(
       selectedIds: [],
       selectedNode: null,
       editingGroupId: null,
+      croppingImageId: null,
+      cropAspectRatio: null,
       activeArtboardId: 'artboard_1',
       activeTool: 'select',
       activeGradientTarget: 'fill',
@@ -114,6 +130,7 @@ export const useEditorStore = create<EditorState>()(
       isDirty: false,
       trimView: false,
       livePreview: null,
+      cameraFocusRequest: null,
       workTelemetry: createEmptyWorkTelemetry(),
 
       setSelectedIds: (ids) =>
@@ -123,11 +140,30 @@ export const useEditorStore = create<EditorState>()(
             state.selectedNode && ids.includes(state.selectedNode.layerId)
               ? state.selectedNode
               : null,
+          croppingImageId:
+            state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
+              ? state.croppingImageId
+              : null,
         })),
 
       setSelectedNode: (node) => set({ selectedNode: node }),
 
       setEditingGroupId: (editingGroupId) => set({ editingGroupId }),
+
+      setCroppingImageId: (croppingImageId) =>
+        set((state) =>
+          state.croppingImageId === croppingImageId
+            ? state
+            : {
+                croppingImageId,
+                cropAspectRatio: croppingImageId ? state.cropAspectRatio : null,
+              }
+        ),
+
+      setCropAspectRatio: (cropAspectRatio) =>
+        set((state) =>
+          state.cropAspectRatio === cropAspectRatio ? state : { cropAspectRatio }
+        ),
 
       setActiveArtboardId: (activeArtboardId) => set({ activeArtboardId }),
 
@@ -135,6 +171,7 @@ export const useEditorStore = create<EditorState>()(
         set((state) => ({
           activeTool: tool,
           selectedNode: tool === 'node' ? state.selectedNode : null,
+          croppingImageId: tool === 'select' ? state.croppingImageId : null,
         })),
 
       setActiveGradientTarget: (target) => set({ activeGradientTarget: target }),
@@ -180,6 +217,18 @@ export const useEditorStore = create<EditorState>()(
         set((state) =>
           state.livePreview === null && livePreview === null ? state : { livePreview }
         ),
+
+      requestCameraFocus: (kind, artboardId) =>
+        set(() => {
+          cameraFocusSeq += 1;
+          return {
+            cameraFocusRequest: {
+              kind,
+              ...(artboardId ? { artboardId } : {}),
+              seq: cameraFocusSeq,
+            },
+          };
+        }),
 
       recordWorkCommand: () =>
         set((state) => ({

@@ -2,9 +2,12 @@ import type { CmykColor } from './colorCmyk';
 
 export type ToolType =
   | 'select'
+  | 'hand'
+  | 'zoom'
   | 'node'
   | 'frame'
   | 'pen'
+  | 'line'
   | 'blob'
   | 'text'
   | 'eyedropper'
@@ -346,11 +349,19 @@ export interface TextLayer extends BaseLayer {
   pathStretch?: boolean;       // Равномерно распределить по длине контура
 }
 
+export interface ImageCrop {
+  x: number;      // 0..1 от исходной ширины
+  y: number;      // 0..1 от исходной высоты
+  width: number;  // (0..1], x + width <= 1
+  height: number; // (0..1], y + height <= 1
+}
+
 export interface ImageLayer extends BaseLayer {
   type: 'image';
   assetId: string; // Ключ в AssetRegistry
   width: number;
   height: number;
+  crop?: ImageCrop;
 }
 
 export interface GroupLayer extends BaseLayer {
@@ -410,6 +421,8 @@ export interface FoldLine {
   offsetMm: number;
 }
 
+export type CompositionOverlay = 'none' | 'thirds' | 'golden' | 'diagonals';
+
 export interface Artboard {
   id: string;
   name: string;
@@ -420,6 +433,7 @@ export interface Artboard {
   background: string;
   layoutGrid?: LayoutGrid;
   foldLines?: FoldLine[];
+  compositionOverlay?: CompositionOverlay;
 }
 
 export interface Guide {
@@ -545,6 +559,14 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
     category: 'digital',
   },
   {
+    id: 'portrait_4_5',
+    label: 'Портретный пост 4:5 (VK / Instagram)',
+    width: 1080,
+    height: 1350,
+    dpi: 72,
+    category: 'digital',
+  },
+  {
     id: 'stories',
     label: 'Stories / Reels',
     width: 1080,
@@ -555,6 +577,14 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
   {
     id: 'desktop',
     label: 'Desktop / YouTube',
+    width: 1920,
+    height: 1080,
+    dpi: 72,
+    category: 'digital',
+  },
+  {
+    id: 'presentation_16_9',
+    label: 'Слайд 16:9 (Презентация)',
     width: 1920,
     height: 1080,
     dpi: 72,

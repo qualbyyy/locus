@@ -7,7 +7,7 @@ import {
 } from '../core/documentFile';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
-import type { PdfColorSpace } from '../export/toAi';
+import type { PdfColorSpace } from '../export/printInspect';
 import { isTauri } from '../platform/io';
 import { Checkbox, Select, Slider } from './controls';
 import { SegmentedButton } from './InspectorControls';
@@ -183,8 +183,8 @@ export function VectorExportModal({
       }}
       className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
-      <div className="animate-modal-in flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
-        <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">
+      <div className="animate-modal-in flex h-[min(560px,86vh)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
+        <div className="flex shrink-0 items-center justify-between border-b border-paper-border px-4 py-2.5">
           <div className="flex items-center gap-2">
             <FileCode2 className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
             <h2 className="text-[13px] font-semibold">
@@ -201,7 +201,7 @@ export function VectorExportModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 p-4 text-[12px]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-[12px]">
           <div>
             <div className="mb-1.5 text-[11px] font-medium text-paper-muted">
               Формат файла
@@ -395,7 +395,7 @@ export function VectorExportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
           <button
             type="button"
             onClick={onClose}

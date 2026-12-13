@@ -2,7 +2,7 @@ import type { AIConfig } from '../core/types';
 import { pauseHistory, resumeHistory, useEditorStore } from '../core/store';
 import { buildSceneContext, sceneContextToText } from './context';
 import { createSendChat, getAiProviderIssue } from './providers';
-import { TOOL_DEFINITIONS, TOOL_LABELS, executeTool } from './registry';
+import type { ToolExecutionResult } from './registry';
 import type {
   AiConversationMessage,
   AiImageAttachment,
@@ -123,7 +123,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 function toolContent(
-  execution: ReturnType<typeof executeTool>,
+  execution: ToolExecutionResult,
   call: AiToolCall
 ): string {
   if (execution.ok) {
@@ -175,6 +175,7 @@ export async function runAiCommand(options: AiRunOptions): Promise<AiRunResult> 
   const wasIdle = pauseHistory();
 
   try {
+    const { TOOL_DEFINITIONS, TOOL_LABELS, executeTool } = await import('./registry');
     while (steps < maxSteps) {
       throwIfAborted(signal);
       if (useEditorStore.getState().documentSessionId !== startSessionId) {

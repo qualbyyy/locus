@@ -16,6 +16,7 @@ import {
   Crop,
   Frame,
   Grid3x3,
+  Hand,
   Hexagon,
   ImagePlus,
   LayoutTemplate,
@@ -33,6 +34,7 @@ import {
   Scan,
   Scissors,
   Shapes,
+  Slash,
   Smartphone,
   Spline,
   Split,
@@ -41,6 +43,7 @@ import {
   Star,
   Tablet,
   Type,
+  ZoomIn,
 } from 'lucide-react';
 import { UI_SCREEN_PRESETS, type SmartShapePreset, type ToolType } from '../core/types';
 
@@ -124,10 +127,14 @@ const GROUP_2_TOOLS: ToolButtonDef[] = [
 
 const GROUP_3_TOOLS: ToolButtonDef[] = [
   { id: 'pen', label: 'Перо', shortcut: 'P', Icon: PenTool },
+  { id: 'line', label: 'Линия', shortcut: 'L', Icon: Slash },
+  { id: 'pencil', label: 'Карандаш', shortcut: 'N', Icon: Pencil },
+  { id: 'shapeBuilder', label: 'Конструктор фигур', shortcut: 'M', Icon: Combine },
+  { id: 'knife', label: 'Нож / Ножницы', shortcut: 'C', Icon: Scissors },
   { id: 'eyedropper', label: 'Пипетка', shortcut: 'E', Icon: Pipette },
 ];
 
-const SECONDARY_TOOL_IDS = new Set<ToolType>(['pencil', 'shapeBuilder', 'knife']);
+const SECONDARY_TOOL_IDS = new Set<ToolType>();
 
 const HOLD_DELAY_MS = 280;
 const VIEWPORT_PADDING = 8;
@@ -794,6 +801,32 @@ export function Toolbar({
             <Scan className={iconDim} strokeWidth={1.65} />
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => onSelectTool('hand')}
+          title="Рука — перетаскивать холст (H)"
+          aria-pressed={activeTool === 'hand'}
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+            activeTool === 'hand'
+              ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+          }`}
+        >
+          <Hand className={iconDim} strokeWidth={1.65} />
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTool('zoom')}
+          title="Лупа — клик: приблизить, Alt+клик: отдалить, рамка: область (Z)"
+          aria-pressed={activeTool === 'zoom'}
+          className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
+            activeTool === 'zoom'
+              ? 'bg-paper-accent/18 text-paper-ink ring-1 ring-inset ring-paper-border'
+              : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+          }`}
+        >
+          <ZoomIn className={iconDim} strokeWidth={1.65} />
+        </button>
         <button
           type="button"
           data-tour="toolbar.fit"

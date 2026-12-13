@@ -530,8 +530,11 @@ export function Slider({
   max,
   step = 1,
   onChange,
+  onPreviewChange,
   onChangeStart,
   onChangeEnd,
+  commitOnRelease = true,
+  formatValue,
   className = '',
   ariaLabel,
   disabled,
@@ -544,8 +547,11 @@ export function Slider({
   max: number;
   step?: number;
   onChange: (value: number) => void;
+  onPreviewChange?: (value: number) => void;
   onChangeStart?: () => void;
   onChangeEnd?: () => void;
+  commitOnRelease?: boolean;
+  formatValue?: (value: number) => string;
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
@@ -556,9 +562,13 @@ export function Slider({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [draftValue, setDraftValue] = useState<number | null>(null);
+  const draggingRef = useRef(false);
+  const draftRef = useRef<number | null>(null);
   const safeMax = max > min ? max : min + 1;
   const safeStep = step > 0 && Number.isFinite(step) ? step : 1;
-  const clamped = Math.min(safeMax, Math.max(min, value));
+  const activeValue = draftValue !== null ? draftValue : value;
+  const clamped = Math.min(safeMax, Math.max(min, activeValue));
   const ratio = (clamped - min) / (safeMax - min);
   const thumbCss = size === 'md' ? '1.25rem' : '0.875rem';
   const thumbHalfCss = size === 'md' ? '0.625rem' : '0.4375rem';
@@ -579,19 +589,19 @@ export function Slider({
     return [0, 0.25, 0.5, 0.75, 1].map((t) => min + (safeMax - min) * t);
   }, [ticks, showTicks, safeStep, min, safeMax]);
 
-  const updateFromClientX = useCallback(
-    (clientX: number) => {
+  const computeValueFromClientX = useCallback(
+    (clientX: number): number | null => {
       const rect = (trackRef.current ?? rootRef.current)?.getBoundingClientRect();
-      if (!rect || rect.width === 0) return;
+      if (!rect || rect.width === 0) return null;
       const liveThumbPx = rect.height > 0 ? rect.height : size === 'md' ? 20 : 14;
       const usableWidth = Math.max(1, rect.width - liveThumbPx);
       const nextRatio = Math.min(
         1,
         Math.max(0, (clientX - rect.left - liveThumbPx / 2) / usableWidth)
       );
-      onChange(roundStepped(min + (safeMax - min) * nextRatio, min, safeStep));
+      return roundStepped(min + (safeMax - min) * nextRatio, min, safeStep);
     },
-    [min, onChange, safeMax, safeStep, size]
+    [min, safeMax, safeStep, size]
   );
 
   const handleKeyDown = (event: ReactKeyboardEvent) => {
@@ -612,7 +622,10 @@ export function Slider({
     }
     if (next === null) return;
     event.preventDefault();
-    onChange(roundStepped(Math.min(safeMax, Math.max(min, next)), min, safeStep));
+    const stepped = roundStepped(Math.min(safeMax, Math.max(min, next)), min, safeStep);
+    onChangeStart?.();
+    onChange(stepped);
+    onChangeEnd?.();
   };
 
   const trackHeightClass = size === 'md' ? 'h-5' : 'h-3.5';
@@ -620,6 +633,11 @@ export function Slider({
   const dotSizeClass = size === 'md' ? 'h-1 w-1' : 'h-0.5 w-0.5';
   const fillWidth = `calc(${thumbCss} + ${ratio} * (100% - ${thumbCss}))`;
   const thumbLeft = `calc(${thumbHalfCss} + ${ratio} * (100% - ${thumbCss}))`;
+  const bubbleLabel = formatValue
+    ? formatValue(clamped)
+    : Number.isInteger(safeStep)
+      ? String(Math.round(clamped))
+      : clamped.toFixed(safeStep < 0.1 ? 2 : 1);
 
   return (
     <div
@@ -635,40 +653,96 @@ export function Slider({
       onPointerDown={(event) => {
         if (disabled) return;
         event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
+        if (typeof event.currentTarget.setPointerCapture === 'function') {
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic pointer events in tests may not register a pointerId
+          }
+        }
+        draggingRef.current = true;
         setDragging(true);
-        onChangeStart?.();
-        updateFromClientX(event.clientX);
+        const next = computeValueFromClientX(event.clientX);
+        if (commitOnRelease) {
+          if (next !== null) {
+            draftRef.current = next;
+            setDraftValue(next);
+            onPreviewChange?.(next);
+          }
+        } else {
+          onChangeStart?.();
+          if (next !== null) {
+            onPreviewChange?.(next);
+            onChange(next);
+          }
+        }
       }}
       onPointerMove={(event) => {
-        if (!dragging || disabled) return;
-        updateFromClientX(event.clientX);
+        if (!draggingRef.current || disabled) return;
+        const next = computeValueFromClientX(event.clientX);
+        if (next === null) return;
+        if (commitOnRelease) {
+          if (draftRef.current !== next) {
+            draftRef.current = next;
+            setDraftValue(next);
+            onPreviewChange?.(next);
+          }
+        } else {
+          onPreviewChange?.(next);
+          onChange(next);
+        }
       }}
       onPointerUp={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        if (
+          typeof event.currentTarget.hasPointerCapture === 'function' &&
+          event.currentTarget.hasPointerCapture(event.pointerId)
+        ) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-        if (dragging) {
+        if (draggingRef.current) {
+          draggingRef.current = false;
           setDragging(false);
-          onChangeEnd?.();
+          if (commitOnRelease) {
+            const finalVal = draftRef.current;
+            draftRef.current = null;
+            setDraftValue(null);
+            if (finalVal !== null) {
+              onChangeStart?.();
+              onChange(finalVal);
+              onChangeEnd?.();
+            }
+          } else {
+            onChangeEnd?.();
+          }
         }
       }}
       onPointerCancel={() => {
-        if (dragging) {
+        if (draggingRef.current) {
+          draggingRef.current = false;
           setDragging(false);
-          onChangeEnd?.();
+          if (commitOnRelease) {
+            draftRef.current = null;
+            setDraftValue(null);
+            onPreviewChange?.(value);
+          } else {
+            onChangeEnd?.();
+          }
         }
       }}
-      className={`relative flex w-full cursor-pointer select-none items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
+      className={`group/slider relative flex w-full cursor-pointer select-none items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-paper-accent ${
         size === 'md' ? 'h-6' : 'h-5'
       } ${disabled ? 'cursor-default opacity-50' : ''} ${className}`}
     >
       <div
         ref={trackRef}
-        className={`relative w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-seg-track)] ${trackHeightClass}`}
+        className={`relative w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-seg-track)] transition-colors group-hover/slider:border-[var(--border-hover)] ${trackHeightClass}`}
       >
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-paper-ink/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+          className={`absolute inset-y-0 left-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ${
+            dragging
+              ? 'bg-paper-ink/35'
+              : 'slider-fill-animated bg-paper-ink/25 group-hover/slider:bg-paper-ink/30'
+          }`}
           style={{ width: fillWidth }}
         />
         {resolvedTicks?.map((tick) => {
@@ -678,7 +752,7 @@ export function Slider({
             <span
               key={tick}
               aria-hidden="true"
-              className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ${dotSizeClass} ${
+              className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 ${dotSizeClass} ${
                 active ? 'bg-paper-ink/55' : 'bg-paper-muted/45'
               }`}
               style={{
@@ -688,8 +762,21 @@ export function Slider({
           );
         })}
       </div>
+      {dragging && (
+        <div
+          role="presentation"
+          className="slider-value-bubble pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded-md border border-paper-border bg-paper-panel px-1.5 py-0.5 font-display text-[10px] font-medium text-paper-ink tabular-nums ui-surface-shadow"
+          style={{ left: thumbLeft }}
+        >
+          {bubbleLabel}
+        </div>
+      )}
       <div
-        className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tool-active-bg)] shadow-[0_1px_4px_rgba(0,0,0,0.45)] ring-1 ring-black/15 ${thumbSizeClass}`}
+        className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tool-active-bg)] ring-1 ring-black/15 ${thumbSizeClass} ${
+          dragging
+            ? 'slider-thumb-base scale-[1.16] shadow-[0_2px_8px_rgba(0,0,0,0.55)] ring-2 ring-paper-accent/40'
+            : 'slider-thumb-animated shadow-[0_1px_4px_rgba(0,0,0,0.45)] group-hover/slider:scale-110'
+        }`}
         style={{ left: thumbLeft }}
       />
     </div>

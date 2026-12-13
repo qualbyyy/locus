@@ -86,6 +86,7 @@ export interface OverlayRenderState {
   selectedIds: string[];
   selectedNode: SelectedNodeRef | null;
   editingGroupId?: string | null;
+  croppingImageId?: string | null;
   activeArtboardId?: string | null;
   activeTool: ToolType;
   activeGradientTarget?: 'fill' | 'stroke';

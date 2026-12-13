@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import {
   Copy,
   Crop,
   Download,
   FileCode2,
   FolderOpen,
+  Palette,
   SlidersHorizontal,
   Trash2,
   Ungroup,
@@ -61,7 +63,20 @@ interface InspectorProps {
   onDuplicateArtboard: (artboardId: string) => void;
   onDeleteArtboard: (artboardId: string) => void;
   onUpdateArtboard: (
-    patch: Partial<Pick<Artboard, 'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid'>> & {
+    patch: Partial<
+      Pick<
+        Artboard,
+        | 'name'
+        | 'x'
+        | 'y'
+        | 'width'
+        | 'height'
+        | 'background'
+        | 'layoutGrid'
+        | 'foldLines'
+        | 'compositionOverlay'
+      >
+    > & {
       dpi?: number;
       unit?: DocumentUnit;
       print?: PrintSettings;
@@ -118,6 +133,7 @@ interface InspectorProps {
   onExpandAppearance: (layerIds: string[]) => void;
   onCopySvg: () => void;
   onExportSelectionRaster: () => void;
+  onOpenRecolor?: () => void;
 }
 
 export function Inspector({
@@ -175,15 +191,22 @@ export function Inspector({
   onExpandAppearance,
   onCopySvg,
   onExportSelectionRaster,
+  onOpenRecolor,
 }: InspectorProps) {
-  const artboards = getSceneArtboards(scene);
-  const activeArtboard = getActiveArtboard(scene, activeArtboardId);
+  const artboards = useMemo(() => getSceneArtboards(scene), [scene]);
+  const activeArtboard = useMemo(
+    () => getActiveArtboard(scene, activeArtboardId),
+    [scene, activeArtboardId]
+  );
 
-  const selectedLayers: Layer[] = [];
-  for (const id of selectedIds) {
-    const found = findLayerById(scene.layers, id);
-    if (found) selectedLayers.push(found);
-  }
+  const selectedLayers = useMemo(() => {
+    const out: Layer[] = [];
+    for (const id of selectedIds) {
+      const found = findLayerById(scene.layers, id);
+      if (found) out.push(found);
+    }
+    return out;
+  }, [scene.layers, selectedIds]);
   const singleLayer = selectedLayers.length === 1 ? selectedLayers[0] : null;
   const singleParentId = singleLayer ? getParentGroupId(scene.layers, singleLayer.id) : null;
   const singleScope = singleLayer ? getScopeLayers(scene.layers, singleParentId) : scene.layers;
@@ -196,26 +219,33 @@ export function Inspector({
   const isChildOfAutoLayout = Boolean(
     singleParent?.type === 'frame' && singleParent.autoLayout?.enabled
   );
-  const allFlatLayers = flattenLayers(scene.layers);
-  const referencedMaskIds = new Set<string>();
-  for (const layer of allFlatLayers) {
-    if (layer.clipMaskId) {
-      referencedMaskIds.add(layer.clipMaskId);
+  const allFlatLayers = useMemo(() => flattenLayers(scene.layers), [scene.layers]);
+  const referencedMaskIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const layer of allFlatLayers) {
+      if (layer.clipMaskId) {
+        ids.add(layer.clipMaskId);
+      }
     }
-  }
-  const availablePaths = allFlatLayers
-    .filter((l): l is PathLayer => l.type === 'path' && !l.locked)
-    .map((l) => ({
-      id: l.id,
-      name: l.name,
-      closed: l.subpaths.some((sp) => sp.closed),
-    }));
+    return ids;
+  }, [allFlatLayers]);
+  const availablePaths = useMemo(
+    () =>
+      allFlatLayers
+        .filter((l): l is PathLayer => l.type === 'path' && !l.locked)
+        .map((l) => ({
+          id: l.id,
+          name: l.name,
+          closed: l.subpaths.some((sp) => sp.closed),
+        })),
+    [allFlatLayers]
+  );
 
   const isLayerActiveMask = (layer: Layer): boolean =>
     layer.type === 'path' &&
     (Boolean(layer.isClipMask) || referencedMaskIds.has(layer.id));
 
-  const documentColors = collectDocumentColors(scene);
+  const documentColors = useMemo(() => collectDocumentColors(scene), [scene]);
 
   const contextMeta = (() => {
     if (selectedLayers.length === 0) {
@@ -244,7 +274,7 @@ export function Inspector({
       case 'image':
         return {
           title: 'Картинка',
-          hint: 'Замена, масштаб и трассировка в вектор',
+          hint: 'Двойной клик — обрезка, трассировка и палитра',
         };
       case 'frame':
         return {
@@ -275,11 +305,24 @@ export function Inspector({
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper-panel"
     >
       <div className="flex shrink-0 flex-col gap-0.5 border-b border-ui-border-soft px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
-          <span className="truncate text-[12px] font-semibold text-paper-ink">
-            {contextMeta.title}
-          </span>
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span className="truncate text-[12px] font-semibold text-paper-ink">
+              {contextMeta.title}
+            </span>
+          </div>
+          {onOpenRecolor && (
+            <button
+              type="button"
+              onClick={onOpenRecolor}
+              title="Перекрасить макет…"
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-paper-border bg-paper-bg px-1.5 text-[10.5px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            >
+              <Palette className="h-3 w-3 text-paper-accent" strokeWidth={1.75} />
+              <span>Цвета</span>
+            </button>
+          )}
         </div>
         {contextMeta.hint && (
           <span className="truncate text-[10.5px] text-paper-muted">

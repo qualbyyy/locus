@@ -55,6 +55,8 @@ export function renderNodeOverlay(
     });
     outline.strokeColor = new scope.Color(accentHex);
     outline.strokeWidth = strokeW;
+    outline.strokeCap = 'round';
+    outline.strokeJoin = 'round';
     overlayLayer.addChild(outline);
 
     sp.anchors.forEach((anchor, anchorIndex) => {
@@ -171,6 +173,8 @@ export function renderPenDraftOverlay(
   });
   path.strokeColor = new scope.Color(accentHex);
   path.strokeWidth = strokeW;
+  path.strokeCap = 'round';
+  path.strokeJoin = 'round';
   overlayLayer.addChild(path);
 
   if (hoverPoint) {
@@ -195,6 +199,8 @@ export function renderPenDraftOverlay(
     });
     preview.strokeColor = new scope.Color(accentHex);
     preview.strokeWidth = strokeW;
+    preview.strokeCap = 'round';
+    preview.strokeJoin = 'round';
     preview.dashArray = [4 / zoom, 4 / zoom];
     overlayLayer.addChild(preview);
   }
@@ -287,11 +293,15 @@ export function renderShapeDraftOverlay(
       draftMatrix
     );
     preview.strokeWidth = stroke.width;
+    preview.strokeCap = stroke.lineCap ?? 'round';
+    preview.strokeJoin = stroke.lineJoin ?? 'round';
     preview.dashArray = sanitizeDashArray(stroke.dashArray) ?? [];
     preview.dashOffset = stroke.dashOffset ?? 0;
   } else {
     preview.strokeColor = new scope.Color(accentHex);
     preview.strokeWidth = 1 / zoom;
+    preview.strokeCap = 'round';
+    preview.strokeJoin = 'round';
   }
   overlayLayer.addChild(preview);
 }
@@ -356,6 +366,8 @@ export function renderShapeBuilderOverlay(
     });
     trailPath.strokeColor = new scope.Color(strokeHex);
     trailPath.strokeWidth = 2 / zoom;
+    trailPath.strokeCap = 'round';
+    trailPath.strokeJoin = 'round';
     trailPath.dashArray = [4 / zoom, 3 / zoom];
     overlayLayer.addChild(trailPath);
   }

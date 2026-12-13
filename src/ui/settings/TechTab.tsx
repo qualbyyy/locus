@@ -18,7 +18,6 @@ import {
   loadSceneDraft,
   useSettingsStore,
 } from '../../core/settings';
-import { APP_INFO } from '../../core/appInfo';
 import type { Scene } from '../../core/types';
 import { isTauri } from '../../platform/io';
 import { Slider } from '../controls';
@@ -102,6 +101,9 @@ export function TechTab({
             ticks={[0, 1, 2, 3]}
             value={perfIndex}
             ariaLabel="Режим производительности"
+            formatValue={(idx) =>
+              PERFORMANCE_MODE_LABELS[PERFORMANCE_MODE_ORDER[Math.round(idx)] ?? 'auto']
+            }
             onChange={(idx) => {
               const mode = PERFORMANCE_MODE_ORDER[Math.round(idx)] ?? 'auto';
               updateSettings({ performanceMode: mode });
@@ -364,35 +366,18 @@ export function TechTab({
             onChange={(showPerfStats) => updateSettings({ showPerfStats })}
           />
 
-          {isTauri() ? (
-            <ToggleRow
-              label="Автосохранение черновика"
-              hint="Сохраняет сцену локально для защиты от случайного закрытия"
-              checked={settings.autosaveEnabled}
-              onChange={(autosaveEnabled) =>
-                updateSettings({ autosaveEnabled })
-              }
-            />
-          ) : (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 text-[11px] text-paper-muted">
-              <span className="flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-paper-muted/80" strokeWidth={1.8} />
-                <span>Автосохранение недоступно в демо-версии</span>
-              </span>
-              <a
-                href={`${APP_INFO.repository}/releases`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0 font-medium text-paper-ink underline-offset-2 hover:underline"
-              >
-                Скачать
-              </a>
-            </div>
-          )}
+          <ToggleRow
+            label="Автосохранение черновика"
+            hint="Сохраняет сцену локально для защиты от случайного закрытия"
+            checked={settings.autosaveEnabled}
+            onChange={(autosaveEnabled) =>
+              updateSettings({ autosaveEnabled })
+            }
+          />
         </div>
       </div>
 
-      {isTauri() && settings.autosaveEnabled && (
+      {settings.autosaveEnabled && (
         <div>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
             Интервал сохранения
@@ -410,8 +395,7 @@ export function TechTab({
         </div>
       )}
 
-      {isTauri() && (
-        <div>
+      <div>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
             Черновик и восстановление
           </div>
@@ -440,7 +424,6 @@ export function TechTab({
             </button>
           </div>
         </div>
-      )}
 
       <div className="flex items-center justify-between border-t border-paper-border pt-4">
         <span className="text-[11px] text-paper-muted">

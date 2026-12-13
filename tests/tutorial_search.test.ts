@@ -65,4 +65,18 @@ describe('tutorial/search', () => {
     const results = searchTutorial(TUTORIAL_CHAPTERS, 'маска');
     expect(results.length).toBeGreaterThan(0);
   });
+
+  it('normalizes ё/е and supports multi-word queries on real Academy content', () => {
+    const yoResults = searchTutorial(TUTORIAL_CHAPTERS, 'слоев');
+    expect(yoResults.some((r) => r.lesson.id === 'layers.stack')).toBe(true);
+
+    const cropResults = searchTutorial(TUTORIAL_CHAPTERS, 'обрезка фото');
+    expect(cropResults.some((r) => r.lesson.id === 'shapes.trace')).toBe(true);
+
+    const recolorResults = searchTutorial(TUTORIAL_CHAPTERS, 'перекрасить макет');
+    expect(recolorResults.some((r) => r.lesson.id === 'color.swatches')).toBe(true);
+
+    const highTraceResults = searchTutorial(TUTORIAL_CHAPTERS, 'высокое качество');
+    expect(highTraceResults.some((r) => r.lesson.id === 'shapes.trace')).toBe(true);
+  });
 });

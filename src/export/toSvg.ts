@@ -12,6 +12,8 @@ import {
   clamp,
   computeLayerLocalBBox,
   computeSubPathsBBox,
+  getImageLocalCropRect,
+  isFullImageCrop,
 } from '../core/math';
 import {
   clonePaint,
@@ -254,7 +256,7 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
         : layer.align === 'right'
           ? clamp(100 - basePct, 0, 100)
           : basePct;
-    return `<text ${attrs.join(' ')}><textPath href="#textpath-${sid}" startOffset="${formatNumber(startOffset)}%">${escapeXml(singleLine)}</textPath></text>`;
+    return `<text ${attrs.join(' ')}><textPath href="#textpath-${sid}" xlink:href="#textpath-${sid}" startOffset="${formatNumber(startOffset)}%">${escapeXml(singleLine)}</textPath></text>`;
   }
 
   const layout = layoutTextLayer(layer);
@@ -279,16 +281,16 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
   return `<text ${attrs.join(' ')}>${spans}</text>`;
 }
 
-function buildPathSvg(layer: PathLayer): string {
+function buildPathSvg(layer: PathLayer, precision = 3): string {
   const { subpaths, extrudeFaces } = resolveEffectivePathGeometry(layer);
   const facePaths = extrudeFaces
     .map((face) => {
-      const fd = buildSvgPathData(face.subpaths, toLocal);
+      const fd = buildSvgPathData(face.subpaths, toLocal, precision);
       return `<path d="${fd}" fill-rule="nonzero" fill="${colorToCssRgb(face.fill)}" stroke="none"/>`;
     })
     .join('');
 
-  const d = buildSvgPathData(subpaths, toLocal);
+  const d = buildSvgPathData(subpaths, toLocal, precision);
   const sid = safeSvgId(layer.id);
   const fills = resolveLayerFills(layer).filter((f) => f.visible);
   const strokes = resolveLayerStrokes(layer).filter(
@@ -368,11 +370,45 @@ function buildPathSvg(layer: PathLayer): string {
 async function buildImageSvg(layer: Layer & { type: 'image' }): Promise<string> {
   const dataUrl = await assetToDataUrl(layer.assetId);
   if (!dataUrl || !dataUrl.startsWith('data:image/')) return '';
-  return (
-    `<image href="${escapeXml(dataUrl)}" x="${formatNumber(-layer.width / 2)}" ` +
+  const escapedUrl = escapeXml(dataUrl);
+  const imgTag =
+    `<image href="${escapedUrl}" xlink:href="${escapedUrl}" x="${formatNumber(-layer.width / 2)}" ` +
     `y="${formatNumber(-layer.height / 2)}" width="${formatNumber(layer.width)}" ` +
-    `height="${formatNumber(layer.height)}" preserveAspectRatio="none"/>`
-  );
+    `height="${formatNumber(layer.height)}" preserveAspectRatio="none"/>`;
+  if (layer.crop && !isFullImageCrop(layer.crop)) {
+    return `<g clip-path="url(#crop-${safeSvgId(layer.id)})">${imgTag}</g>`;
+  }
+  return imgTag;
+}
+
+function buildImageCropDefs(visibleLayers: Layer[]): string {
+  const defs: string[] = [];
+  for (const layer of visibleLayers) {
+    if (layer.type !== 'image' || !layer.crop || isFullImageCrop(layer.crop)) continue;
+    const rect = getImageLocalCropRect(layer);
+    defs.push(
+      `<clipPath id="crop-${safeSvgId(layer.id)}"><rect x="${formatNumber(rect.x)}" y="${formatNumber(rect.y)}" width="${formatNumber(rect.width)}" height="${formatNumber(rect.height)}"/></clipPath>`
+    );
+  }
+  return defs.join('');
+}
+
+function buildFrameClipDefs(visibleLayers: Layer[], precision = 3): string {
+  const defs: string[] = [];
+  for (const layer of visibleLayers) {
+    if (layer.type !== 'frame' && layer.type !== 'instance') continue;
+    if ((layer.clipContent ?? true) === false) continue;
+    const sid = safeSvgId(layer.id);
+    const rectPathD = buildSvgPathData(
+      [buildRoundedRectSubPath(layer.width, layer.height, layer.cornerRadius ?? 0)],
+      toLocal,
+      precision
+    );
+    defs.push(
+      `<clipPath id="frame-clip-${sid}"><path d="${rectPathD}"/></clipPath>`
+    );
+  }
+  return defs.join('');
 }
 
 function collectMaskLayers(scene: Scene): PathLayer[] {
@@ -391,10 +427,11 @@ function collectMaskLayers(scene: Scene): PathLayer[] {
   return result;
 }
 
-function buildMaskDefs(maskLayers: PathLayer[]): string {
+function buildMaskDefs(maskLayers: PathLayer[], precision = 3): string {
   return maskLayers
     .map((mask) => {
-      const d = buildSvgPathData(mask.subpaths, toLocal);
+      const effectiveSubpaths = resolveEffectivePathGeometry(mask).subpaths;
+      const d = buildSvgPathData(effectiveSubpaths, toLocal, precision);
       const transform = layerMatrixAttr(mask);
       const tAttr = transform ? ` transform="${transform}"` : '';
       return `<clipPath id="clip-${safeSvgId(mask.id)}"><path d="${d}" clip-rule="${mask.fillRule}"${tAttr}/></clipPath>`;
@@ -794,19 +831,20 @@ async function buildGroupNodeSvg(
   group: GroupLayer,
   maskLayerIds: Set<string>,
   allSceneLayers: Layer[],
-  clipId?: string | null
+  clipId?: string | null,
+  precision = 3
 ): Promise<string> {
   const attrs: string[] = [
     `id="${safeSvgId(group.id)}"`,
     `data-name="${escapeXml(group.name)}"`,
   ];
-  if (clipId) {
+  const transform = layerMatrixAttr(group);
+  if (clipId && !transform) {
     attrs.push(`clip-path="url(#clip-${safeSvgId(clipId)})"`);
   }
   if (group.opacity < 1) {
     attrs.push(`opacity="${formatNumber(clamp(group.opacity, 0, 1))}"`);
   }
-  const transform = layerMatrixAttr(group);
   if (transform) {
     attrs.push(`transform="${transform}"`);
   }
@@ -816,34 +854,52 @@ async function buildGroupNodeSvg(
   if (group.blendMode && group.blendMode !== 'normal') {
     attrs.push(`style="mix-blend-mode:${escapeXml(group.blendMode)}"`);
   }
-  const body = await buildSvgBodyForList(group.children, maskLayerIds, allSceneLayers);
-  return `<g ${attrs.join(' ')}>${body}</g>`;
+  const body = await buildSvgBodyForList(group.children, maskLayerIds, allSceneLayers, precision);
+  const inner = `<g ${attrs.join(' ')}>${body}</g>`;
+  // Важно: в SVG clip-path на том же <g>, что и transform, применяется в локальных координатах
+  // (двойное преобразование маски). При наличии transform выносим clip-path на внешний <g>.
+  if (clipId && transform) {
+    return `<g clip-path="url(#clip-${safeSvgId(clipId)})">${inner}</g>`;
+  }
+  return inner;
 }
 
 async function buildFrameNodeSvg(
   frame: FrameLayer | InstanceLayer,
   maskLayerIds: Set<string>,
   allSceneLayers: Layer[],
-  extraClipId?: string | null
+  extraClipId?: string | null,
+  precision = 3
 ): Promise<string> {
   const sid = safeSvgId(frame.id);
   const rectPathD = buildSvgPathData(
     [buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0)],
-    toLocal
+    toLocal,
+    precision
   );
   const shouldClip = frame.clipContent ?? true;
-  const clipDef = shouldClip
-    ? `<clipPath id="frame-clip-${sid}"><path d="${rectPathD}"/></clipPath>`
-    : '';
   const bgFill = !frame.fill
     ? 'none'
     : isGradientPaint(frame.fill)
       ? `url(#grad-fill-${sid})`
       : colorToCssRgb(frame.fill);
-  const bgStroke =
-    frame.stroke && frame.stroke.width > 0
-      ? `stroke="${isGradientPaint(frame.stroke.color) ? `url(#grad-stroke-${sid})` : colorToCssRgb(frame.stroke.color)}" stroke-width="${formatNumber(frame.stroke.width)}"`
-      : 'stroke="none"';
+  let bgStroke = 'stroke="none"';
+  if (frame.stroke && frame.stroke.width > 0) {
+    const strokeAttrs = [
+      `stroke="${isGradientPaint(frame.stroke.color) ? `url(#grad-stroke-${sid})` : colorToCssRgb(frame.stroke.color)}"`,
+      `stroke-width="${formatNumber(frame.stroke.width)}"`,
+      `stroke-linecap="${frame.stroke.lineCap ?? 'round'}"`,
+      `stroke-linejoin="${frame.stroke.lineJoin ?? 'round'}"`,
+    ];
+    const dash = sanitizeDashArray(frame.stroke.dashArray);
+    if (dash) {
+      strokeAttrs.push(`stroke-dasharray="${dash.map(formatNumber).join(' ')}"`);
+      if (frame.stroke.dashOffset) {
+        strokeAttrs.push(`stroke-dashoffset="${formatNumber(frame.stroke.dashOffset)}"`);
+      }
+    }
+    bgStroke = strokeAttrs.join(' ');
+  }
   const bgEl =
     bgFill !== 'none' || (frame.stroke && frame.stroke.width > 0)
       ? `<path d="${rectPathD}" fill="${bgFill}" ${bgStroke}/>`
@@ -851,7 +907,8 @@ async function buildFrameNodeSvg(
   const childrenBody = await buildSvgBodyForList(
     frame.children,
     maskLayerIds,
-    allSceneLayers
+    allSceneLayers,
+    precision
   );
   const wrappedChildren = shouldClip
     ? `<g clip-path="url(#frame-clip-${sid})">${childrenBody}</g>`
@@ -865,21 +922,26 @@ async function buildFrameNodeSvg(
   if (frame.blendMode && frame.blendMode !== 'normal') {
     attrs.push(`style="mix-blend-mode:${frame.blendMode}"`);
   }
-  if (extraClipId) attrs.push(`clip-path="url(#clip-${safeSvgId(extraClipId)})"`);
-  return `<g ${attrs.join(' ')}>${clipDef}${bgEl}${wrappedChildren}</g>`;
+  if (extraClipId && !transform) attrs.push(`clip-path="url(#clip-${safeSvgId(extraClipId)})"`);
+  const inner = `<g ${attrs.join(' ')}>${bgEl}${wrappedChildren}</g>`;
+  if (extraClipId && transform) {
+    return `<g clip-path="url(#clip-${safeSvgId(extraClipId)})">${inner}</g>`;
+  }
+  return inner;
 }
 
 async function buildLayerContent(
   layer: Layer,
   maskLayerIds: Set<string>,
   allSceneLayers: Layer[],
-  includeOpacity = false
+  includeOpacity = false,
+  precision = 3
 ): Promise<string> {
   if (layer.type === 'group') {
-    return buildGroupNodeSvg(layer, maskLayerIds, allSceneLayers);
+    return buildGroupNodeSvg(layer, maskLayerIds, allSceneLayers, undefined, precision);
   }
   if (layer.type === 'frame' || layer.type === 'instance') {
-    return buildFrameNodeSvg(layer, maskLayerIds, allSceneLayers);
+    return buildFrameNodeSvg(layer, maskLayerIds, allSceneLayers, undefined, precision);
   }
   const transform = layerMatrixAttr(layer);
   const hasFx = hasRasterEffects(layer.effects);
@@ -896,7 +958,7 @@ async function buildLayerContent(
     }
     return out;
   };
-  if (layer.type === 'path') return wrap(buildPathSvg(layer));
+  if (layer.type === 'path') return wrap(buildPathSvg(layer, precision));
   if (layer.type === 'text') return wrap(buildTextSvg(layer, allSceneLayers));
   return wrap(await buildImageSvg(layer));
 }
@@ -906,10 +968,11 @@ async function buildLayerGroup(
   group: Layer[],
   clipId: string | null,
   maskLayerIds: Set<string>,
-  allSceneLayers: Layer[]
+  allSceneLayers: Layer[],
+  precision = 3
 ): Promise<string> {
   if (group.length === 1 && group[0].type === 'group') {
-    return buildGroupNodeSvg(group[0], maskLayerIds, allSceneLayers, clipId);
+    return buildGroupNodeSvg(group[0], maskLayerIds, allSceneLayers, clipId, precision);
   }
   const attrs: string[] = [];
   if (clipId) {
@@ -925,7 +988,7 @@ async function buildLayerGroup(
   const includeChildOpacity = group.length > 1;
   const inner = await Promise.all(
     group.map((layer) =>
-      buildLayerContent(layer, maskLayerIds, allSceneLayers, includeChildOpacity)
+      buildLayerContent(layer, maskLayerIds, allSceneLayers, includeChildOpacity, precision)
     )
   );
   return `<g ${attrs.join(' ')}>${inner.join('')}</g>`;
@@ -938,7 +1001,8 @@ function isMaskOrHidden(layer: Layer, maskLayerIds: Set<string>): boolean {
 async function buildSvgBodyForList(
   layers: Layer[],
   maskLayerIds: Set<string>,
-  allSceneLayers: Layer[]
+  allSceneLayers: Layer[],
+  precision = 3
 ): Promise<string> {
   const body: string[] = [];
   let i = 0;
@@ -962,7 +1026,8 @@ async function buildSvgBodyForList(
         layers.slice(i, j + 1),
         clipId,
         maskLayerIds,
-        allSceneLayers
+        allSceneLayers,
+        precision
       )
     );
     i = j + 1;
@@ -1026,6 +1091,17 @@ export async function sceneToSvg(
     targetScene = extractSelectionScene(scene, options.layerIds, options.padding ?? 0) ?? scene;
   } else if (options.artboardId) {
     targetScene = extractArtboardScene(scene, getActiveArtboard(scene, options.artboardId));
+  } else {
+    const primaryAb = getSceneArtboards(scene)[0];
+    if (
+      primaryAb &&
+      (primaryAb.x !== 0 ||
+        primaryAb.y !== 0 ||
+        primaryAb.width !== scene.width ||
+        primaryAb.height !== scene.height)
+    ) {
+      targetScene = extractArtboardScene(scene, primaryAb);
+    }
   }
   if (options.outlineText) {
     targetScene = {
@@ -1037,10 +1113,16 @@ export async function sceneToSvg(
   const maskLayers = collectMaskLayers(targetScene);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));
   const visibleLayers = collectVisibleRenderLayers(targetScene.layers, maskLayerIds);
+  const needsXlink = visibleLayers.some(
+    (l) => l.type === 'image' || (l.type === 'text' && Boolean(l.pathId))
+  );
+  const xlinkNs = needsXlink ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : '';
 
+  const safeW = Math.max(1, targetScene.width);
+  const safeH = Math.max(1, targetScene.height);
   const svgOpenAttrs = options.responsive
-    ? `xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(targetScene.width)} ${fmt(targetScene.height)}"`
-    : `xmlns="http://www.w3.org/2000/svg" width="${fmt(targetScene.width)}" height="${fmt(targetScene.height)}" viewBox="0 0 ${fmt(targetScene.width)} ${fmt(targetScene.height)}"`;
+    ? `xmlns="http://www.w3.org/2000/svg"${xlinkNs} viewBox="0 0 ${fmt(safeW)} ${fmt(safeH)}"`
+    : `xmlns="http://www.w3.org/2000/svg"${xlinkNs} width="${fmt(safeW)}" height="${fmt(safeH)}" viewBox="0 0 ${fmt(safeW)} ${fmt(safeH)}"`;
 
   const parts: string[] = [`<svg ${svgOpenAttrs}>`];
 
@@ -1058,42 +1140,35 @@ export async function sceneToSvg(
     targetScene.background !== 'transparent'
   ) {
     parts.push(
-      `<rect x="0" y="0" width="${fmt(targetScene.width)}" height="${fmt(targetScene.height)}" fill="${colorToCssRgb(targetScene.background)}"/>`
+      `<rect x="0" y="0" width="${fmt(safeW)}" height="${fmt(safeH)}" fill="${colorToCssRgb(targetScene.background)}"/>`
     );
   }
   const fontStyleDefs = buildCustomFontStyleDefs(visibleLayers);
   const textPathDefs = buildTextPathDefs(visibleLayers, targetScene.layers);
-  const maskDefs = buildMaskDefs(maskLayers);
+  const maskDefs = buildMaskDefs(maskLayers, precision);
+  const imageCropDefs = buildImageCropDefs(visibleLayers);
+  const frameClipDefs = buildFrameClipDefs(visibleLayers, precision);
   const gradientDefs = buildGradientDefs(visibleLayers, targetScene.layers);
   const filterDefs = buildFilterDefs(visibleLayers);
-  if (fontStyleDefs || textPathDefs || maskDefs || gradientDefs || filterDefs) {
+  if (
+    fontStyleDefs ||
+    textPathDefs ||
+    maskDefs ||
+    imageCropDefs ||
+    frameClipDefs ||
+    gradientDefs ||
+    filterDefs
+  ) {
     parts.push(
-      `<defs>${fontStyleDefs}${textPathDefs}${maskDefs}${gradientDefs}${filterDefs}</defs>`
+      `<defs>${fontStyleDefs}${textPathDefs}${maskDefs}${imageCropDefs}${frameClipDefs}${gradientDefs}${filterDefs}</defs>`
     );
   }
-  parts.push(await buildSvgBodyForList(targetScene.layers, maskLayerIds, targetScene.layers));
+  parts.push(
+    await buildSvgBodyForList(targetScene.layers, maskLayerIds, targetScene.layers, precision)
+  );
   parts.push('</svg>');
 
-  let xml = parts.join(options.minify ? '' : '\n');
-  if (precision !== 3) {
-    // Округляем числа в путях и матрицах до заданной точности, не трогая <metadata>.
-    const metaMarker = '<metadata>';
-    const metaEndMarker = '</metadata>';
-    const metaStart = xml.indexOf(metaMarker);
-    const metaEnd = metaStart >= 0 ? xml.indexOf(metaEndMarker, metaStart) : -1;
-    const roundNumericAttrs = (chunk: string) =>
-      chunk.replace(/(-?\d+\.\d+)/g, (num) => fmt(Number(num)));
-    if (metaStart >= 0 && metaEnd > metaStart) {
-      const endIdx = metaEnd + metaEndMarker.length;
-      xml =
-        roundNumericAttrs(xml.slice(0, metaStart)) +
-        xml.slice(metaStart, endIdx) +
-        roundNumericAttrs(xml.slice(endIdx));
-    } else {
-      xml = roundNumericAttrs(xml);
-    }
-  }
-  return xml;
+  return parts.join(options.minify ? '' : '\n');
 }
 
 export async function sceneToSvgZip(

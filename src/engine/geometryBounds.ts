@@ -34,6 +34,38 @@ export function resolveLayerWorldBBox(
   parentM: Matrix2D,
   sceneLayers: Layer[]
 ): BBox {
+  if (layer.type === 'path') {
+    const eff = resolveEffectivePathGeometry(layer);
+    const hasCustomGeom =
+      eff.subpaths !== layer.subpaths || eff.extrudeFaces.length > 0;
+    if (hasCustomGeom) {
+      const allSubpaths = [
+        ...eff.subpaths,
+        ...eff.extrudeFaces.flatMap((f) => f.subpaths),
+      ];
+      const localBox = computeSubPathsBBox(allSubpaths);
+      const worldM = multiplyMatrices(parentM, getLayerMatrix(layer));
+      const corners = [
+        applyMatrixToPoint(worldM, { x: localBox.x, y: localBox.y }),
+        applyMatrixToPoint(worldM, { x: localBox.x + localBox.width, y: localBox.y }),
+        applyMatrixToPoint(worldM, {
+          x: localBox.x + localBox.width,
+          y: localBox.y + localBox.height,
+        }),
+        applyMatrixToPoint(worldM, { x: localBox.x, y: localBox.y + localBox.height }),
+      ];
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      const minX = Math.min(...xs);
+      const minY = Math.min(...ys);
+      return {
+        x: minX,
+        y: minY,
+        width: Math.max(...xs) - minX,
+        height: Math.max(...ys) - minY,
+      };
+    }
+  }
   if (layer.type === 'text' && layer.pathId) {
     const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);
     if (hostPath) {
@@ -60,7 +92,7 @@ export function resolveLayerWorldBBox(
       };
     }
   }
-  return computeLayerBBoxWithMatrix(layer, parentM);
+  return computeLayerBBoxWithMatrix(layer, parentM, sceneLayers);
 }
 
 export function bboxIntersects(a: BBox, b: BBox): boolean {

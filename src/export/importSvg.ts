@@ -39,7 +39,9 @@ function parseSvgNumericLength(raw: string | null): number | null {
   return val * (unitScale[unit] ?? 1);
 }
 
-function parseViewBox(raw: string | null): { width: number; height: number } | null {
+function parseViewBox(
+  raw: string | null
+): { minX: number; minY: number; width: number; height: number } | null {
   if (!raw) return null;
   const parts = raw
     .trim()
@@ -51,7 +53,7 @@ function parseViewBox(raw: string | null): { width: number; height: number } | n
     parts[2] > 0 &&
     parts[3] > 0
   ) {
-    return { width: parts[2], height: parts[3] };
+    return { minX: parts[0], minY: parts[1], width: parts[2], height: parts[3] };
   }
   return null;
 }
@@ -250,8 +252,18 @@ export async function parseSvgToLayers(
 
   if (sourceWidth <= 0 || sourceHeight <= 0) {
     const rawBBox = computeCombinedWorldBBox(layers);
-    if (sourceWidth <= 0) sourceWidth = Math.max(1, Math.round(rawBBox.width));
-    if (sourceHeight <= 0) sourceHeight = Math.max(1, Math.round(rawBBox.height));
+    if (sourceWidth <= 0) sourceWidth = Math.max(1, Math.ceil(rawBBox.width));
+    if (sourceHeight <= 0) sourceHeight = Math.max(1, Math.ceil(rawBBox.height));
+    // Если у SVG не было ни viewBox, ни размеров, сдвигаем контент к (0, 0), чтобы он не обрезался артбордом
+    if (!viewBox && (Math.abs(rawBBox.x) > 1e-3 || Math.abs(rawBBox.y) > 1e-3)) {
+      for (let i = 0; i < layers.length; i += 1) {
+        layers[i] = {
+          ...layers[i],
+          x: layers[i].x - rawBBox.x,
+          y: layers[i].y - rawBBox.y,
+        };
+      }
+    }
   }
 
   const finalLayers = options.targetArtboard

@@ -4,6 +4,15 @@ export * from './layers';
 export * from './vector';
 export * from './text';
 export * from './snapshots';
+export * from './imageCrop';
+export {
+  applyRecolorMap,
+  collectUniqueColors,
+  createPaletteCardOnArtboard,
+  invertHexLightness,
+  type CollectedColor,
+  type RecolorScope,
+} from '../recolor';
 export {
   createComponentFromSelection,
   createInstance,

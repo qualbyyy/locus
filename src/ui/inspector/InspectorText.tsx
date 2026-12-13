@@ -527,6 +527,7 @@ export function InspectorText({
                   max={100}
                   step={1}
                   ariaLabel="Смещение текста по контуру"
+                  formatValue={(v) => `${Math.round(v)}%`}
                   onChange={(pathOffset) =>
                     onUpdateLayers([layer.id], { pathOffset })
                   }
@@ -558,6 +559,7 @@ export function InspectorText({
                   max={120}
                   step={1}
                   ariaLabel="Отступ текста от края контура"
+                  formatValue={(v) => `${Math.round(v)} px`}
                   onChange={(pathBaselineOffset) =>
                     onUpdateLayers([layer.id], { pathBaselineOffset })
                   }

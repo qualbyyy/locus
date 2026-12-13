@@ -154,7 +154,7 @@ export function SubmitWorkModal({
         role="dialog"
         aria-modal="true"
         aria-label="Сдать работу преподавателю"
-        className="animate-rise w-full max-w-md rounded-2xl border border-ui-border-soft bg-paper-panel p-4 text-paper-ink"
+        className="animate-rise max-h-[88vh] w-full max-w-md overflow-y-auto rounded-2xl border border-ui-border-soft bg-paper-panel p-4 text-paper-ink"
       >
         <div className="flex items-center justify-between gap-2 border-b border-ui-border-soft pb-3">
           <div className="flex items-center gap-2">

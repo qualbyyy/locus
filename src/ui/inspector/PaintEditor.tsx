@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ArrowLeftRight, Check, Crosshair, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   cmykToHex,
@@ -26,8 +26,10 @@ import {
 } from '../../core/paint';
 import { isValidHexColor, hexToRgb } from '../../core/themes';
 import { flattenLayers } from '../../core/layerTree';
-import type { GradientPaint, Paint, Scene } from '../../core/types';
+import type { ColorSwatch, GradientPaint, Paint, Scene } from '../../core/types';
 import { HexColorRow, NumberField, SegmentedButton } from '../InspectorControls';
+
+const EMPTY_SWATCHES: ColorSwatch[] = [];
 
 function addUniqueColor(seen: Set<string>, paint: Paint | null | undefined, max: number): void {
   if (!paint || seen.size >= max) return;
@@ -139,9 +141,20 @@ export function GlobalSwatchesSection({
   activeColor: string;
   onSelect: (hex: string) => void;
 }) {
-  const swatches = useEditorStore((s) => s.scene.swatches) ?? [];
+  const swatches = useEditorStore((s) => s.scene.swatches) ?? EMPTY_SWATCHES;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editHex, setEditHex] = useState('#000000');
+  const [swatchStatus, setSwatchStatus] = useState<'added' | 'already' | null>(null);
+  const swatchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (swatchTimerRef.current !== null) {
+        window.clearTimeout(swatchTimerRef.current);
+        swatchTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const normActive = normalizeHexColor(activeColor);
   const editingSwatch = editingId ? swatches.find((s) => s.id === editingId) : undefined;
@@ -155,15 +168,38 @@ export function GlobalSwatchesSection({
         <button
           type="button"
           onClick={() => {
-            if (normActive) {
-              addColorSwatch({ color: normActive, global: true });
+            if (!normActive) return;
+            const already = swatches.some(
+              (sw) => sw.global && normalizeHexColor(sw.color) === normActive
+            );
+            addColorSwatch({ color: normActive, global: true });
+            if (swatchTimerRef.current !== null) {
+              window.clearTimeout(swatchTimerRef.current);
             }
+            setSwatchStatus(already ? 'already' : 'added');
+            swatchTimerRef.current = window.setTimeout(() => {
+              setSwatchStatus(null);
+              swatchTimerRef.current = null;
+            }, 2000);
           }}
           title="Сохранить текущий цвет как глобальный свотч"
-          className="flex items-center gap-0.5 rounded-lg border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10px] text-paper-ink hover:bg-paper-hover"
+          className={`flex items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] transition-colors ${
+            swatchStatus
+              ? 'border-emerald-500/40 bg-emerald-500/10 font-medium text-emerald-600 dark:text-emerald-400'
+              : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
+          }`}
         >
-          <Plus className="h-2.5 w-2.5 text-paper-accent" strokeWidth={2} />
-          <span>В палитру</span>
+          {swatchStatus ? (
+            <>
+              <Check className="h-2.5 w-2.5" strokeWidth={2.25} />
+              <span>{swatchStatus === 'added' ? 'Добавлено' : 'Уже в палитре'}</span>
+            </>
+          ) : (
+            <>
+              <Plus className="h-2.5 w-2.5 text-paper-accent" strokeWidth={2} />
+              <span>В палитру</span>
+            </>
+          )}
         </button>
       </div>
 

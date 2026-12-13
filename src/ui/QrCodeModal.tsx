@@ -129,9 +129,9 @@ export function QrCodeModal({
         role="dialog"
         aria-modal="true"
         aria-label="Векторный QR-код"
-        className="animate-modal-in flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow"
+        className="animate-modal-in flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow"
       >
-        <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-paper-border px-4 py-2.5">
           <div className="flex items-center gap-2">
             <QrCode className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
             <h2 className="text-[13px] font-semibold">Векторный QR-код</h2>
@@ -147,7 +147,7 @@ export function QrCodeModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-[200px_1fr]">
+        <form onSubmit={handleSubmit} className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 sm:grid-cols-[200px_1fr]">
           {/* Preview */}
           <div className="flex flex-col items-center justify-center gap-2">
             <div

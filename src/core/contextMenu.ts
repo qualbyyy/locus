@@ -20,6 +20,7 @@ export type ContextMenuActionId =
   | 'ungroup'
   | 'bringForward'
   | 'sendBackward'
+  | 'recolor'
   | 'ai'
   | 'toolbarLeft'
   | 'toolbarRight'
@@ -69,6 +70,7 @@ export const CONTEXT_MENU_ACTION_KINDS: Record<ContextMenuActionId, ContextMenuA
   ungroup: 'scene',
   bringForward: 'scene',
   sendBackward: 'scene',
+  recolor: 'scene',
   exportSelection: 'scene',
   ai: 'ai',
   toolbarLeft: 'ui',
@@ -173,7 +175,8 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
       ...(target.hasGroupSelected ? [{ id: 'ungroup' as const, label: 'Разгруппировать' }] : []),
       { id: 'bringForward', label: 'Переместить вперёд', separatorBefore: true },
       { id: 'sendBackward', label: 'Переместить назад' },
-      { id: 'exportSelection', label: 'Экспорт выделенного…', separatorBefore: true },
+      { id: 'recolor', label: 'Перекрасить…', separatorBefore: true },
+      { id: 'exportSelection', label: 'Экспорт выделенного…' },
       ...(target.aiDisabled
         ? []
         : [
@@ -192,6 +195,7 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
     { id: 'paste', label: 'Вставить', disabled: !target.hasCopiedLayers },
     { id: 'selectAll', label: 'Выделить всё', separatorBefore: true },
     { id: 'deselect', label: 'Снять выделение' },
+    { id: 'recolor', label: 'Перекрасить артборд…', separatorBefore: true },
   ];
 }
 

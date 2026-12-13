@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Printer, X } from 'lucide-react';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { exportPrintPdfDialog } from '../core/documentFile';
+import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { pxToMm } from '../core/units';
-import { inspectSceneForPrintExport, type PdfColorSpace } from '../export/toAi';
+import { inspectSceneForPrintExport, type PdfColorSpace } from '../export/printInspect';
 import { Checkbox, Select } from './controls';
 import { SegmentedButton } from './InspectorControls';
 
@@ -38,27 +39,31 @@ export function PrintExportModal({
   const [cropMarks, setCropMarks] = useState<boolean>(true);
   const [outlineText, setOutlineText] = useState<boolean>(true);
   const [isExporting, setIsExporting] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
-    setArtboardChoice(artboards.length > 1 ? activeArtboardId : artboards[0].id);
-    setColorSpace(scene.print?.colorMode ?? 'cmyk');
-    setIncludeBleed((scene.print?.bleedMm ?? 0) > 0);
+    const st = useEditorStore.getState();
+    const curArtboards = getSceneArtboards(st.scene);
+    setArtboardChoice(curArtboards.length > 1 ? st.activeArtboardId : curArtboards[0].id);
+    setColorSpace(st.scene.print?.colorMode ?? 'cmyk');
+    setIncludeBleed((st.scene.print?.bleedMm ?? 0) > 0);
     setCropMarks(true);
     setOutlineText(true);
-  }, [activeArtboardId, artboards, isOpen, scene.print?.bleedMm, scene.print?.colorMode]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -107,8 +112,8 @@ export function PrintExportModal({
       }}
       className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
-      <div className="animate-modal-in flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
-        <div className="flex items-center justify-between border-b border-paper-border px-4 py-2.5">
+      <div className="animate-modal-in flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel text-paper-ink ui-surface-shadow">
+        <div className="flex shrink-0 items-center justify-between border-b border-paper-border px-4 py-2.5">
           <div className="flex items-center gap-2">
             <Printer className="h-4 w-4 text-paper-accent" strokeWidth={1.75} />
             <h2 className="text-[13px] font-semibold">
@@ -126,7 +131,7 @@ export function PrintExportModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="rounded-lg border border-paper-border bg-paper-bg px-3 py-2 text-[11px] text-paper-muted">
             Обрезной формат: <span className="font-medium text-paper-ink">{trimWmm.toFixed(1)} × {trimHmm.toFixed(1)} мм</span>
             {bleedMm > 0 && (
@@ -222,7 +227,7 @@ export function PrintExportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
           <button
             type="button"
             onClick={onClose}

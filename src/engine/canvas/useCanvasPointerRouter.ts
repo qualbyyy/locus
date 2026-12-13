@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { commitImageCrop } from '../../core/commands';
 import { resolvePerformanceConfig } from '../../core/performance';
 import { useSettingsStore } from '../../core/settings';
 import { useEditorStore } from '../../core/store';
@@ -11,6 +12,7 @@ import { createBlobTool } from '../tools/blobTool';
 import { createFrameTool } from '../tools/frameTool';
 import { createEyedropperTool } from '../tools/eyedropperTool';
 import { createKnifeTool } from '../tools/knifeTool';
+import { createLineTool } from '../tools/lineTool';
 import { createNodeTool } from '../tools/nodeTool';
 import { createPenTool } from '../tools/penTool';
 import { createPencilTool } from '../tools/pencilTool';
@@ -23,7 +25,12 @@ import type {
   ToolContext,
   ToolPointerEvent,
 } from '../tools/types';
-import { isCanvasZoomWheel } from '../zoom';
+import { isTauri } from '../../platform/io';
+import {
+  classifyCanvasWheelEvent,
+  createWheelGestureState,
+  pinchScaleToZoomFactor,
+} from '../zoom';
 import type { EditingTextState } from './InlineTextEditor';
 import type { PaperRig } from './usePaperRig';
 
@@ -53,6 +60,8 @@ interface UseCanvasPointerRouterParams {
   showRulers: boolean;
   rulerViewToProject: (vx: number, vy: number) => Point2D | null;
   zoomAtViewPoint: (clientX: number, clientY: number, deltaY: number) => void;
+  zoomByFactorAtViewPoint?: (clientX: number, clientY: number, factor: number) => void;
+  zoomToWorldBox?: (box: { x: number; y: number; width: number; height: number }) => void;
   panByViewDelta: (dx: number, dy: number) => void;
   flushPendingViewport?: () => void;
   onBeforeDestroyRef: React.MutableRefObject<((rig: PaperRig) => void) | null>;
@@ -80,6 +89,8 @@ export function useCanvasPointerRouter({
   showRulers,
   rulerViewToProject,
   zoomAtViewPoint,
+  zoomByFactorAtViewPoint,
+  zoomToWorldBox,
   panByViewDelta,
   flushPendingViewport,
   onBeforeDestroyRef,
@@ -105,6 +116,7 @@ export function useCanvasPointerRouter({
       node: createNodeTool(),
       frame: createFrameTool(),
       pen: createPenTool(),
+      line: createLineTool(),
       blob: createBlobTool(),
       text: createTextTool(),
       eyedropper: createEyedropperTool({
@@ -210,20 +222,35 @@ export function useCanvasPointerRouter({
       detail: event.detail,
     });
 
+    const wheelGestureState = createWheelGestureState();
+
     const handleWheel = (event: WheelEvent) => {
-      if (!isCanvasZoomWheel(event)) return;
+      const action = classifyCanvasWheelEvent(
+        event,
+        wheelGestureState,
+        performance.now()
+      );
+      if (action.kind === 'ignore') return;
       event.preventDefault();
-      zoomAtViewPoint(event.clientX, event.clientY, event.deltaY);
+      if (action.kind === 'pan') {
+        panByViewDelta(action.dx, action.dy);
+      } else {
+        zoomAtViewPoint(event.clientX, event.clientY, action.deltaY);
+      }
     };
 
     let panning = false;
     let lastX = 0;
     let lastY = 0;
+    let zoomDragStartClient: Point2D | null = null;
+    let zoomDragStartWorld: Point2D | null = null;
     let toolStartPoint: Point2D = { x: 0, y: 0 };
 
     const handleMouseDown = (event: MouseEvent) => {
       const shouldPan =
-        event.button === 1 || (event.button === 0 && isSpacePanningRef.current);
+        event.button === 1 ||
+        (event.button === 0 &&
+          (isSpacePanningRef.current || activeToolRef.current === 'hand'));
       if (shouldPan) {
         event.preventDefault();
         panning = true;
@@ -237,6 +264,12 @@ export function useCanvasPointerRouter({
       clearPendingMove();
       if (editingTextRef.current !== null) {
         commitTextEditing();
+        return;
+      }
+
+      if (activeToolRef.current === 'zoom') {
+        zoomDragStartClient = { x: event.clientX, y: event.clientY };
+        zoomDragStartWorld = toWorldPoint(event);
         return;
       }
       const worldPt = toWorldPoint(event);
@@ -282,6 +315,24 @@ export function useCanvasPointerRouter({
         return;
       }
 
+      if (zoomDragStartClient && zoomDragStartWorld) {
+        const dx = Math.abs(event.clientX - zoomDragStartClient.x);
+        const dy = Math.abs(event.clientY - zoomDragStartClient.y);
+        if (dx >= 4 || dy >= 4) {
+          const curWorld = toWorldPoint(event);
+          redrawOverlayFromRefs(rig, {
+            marquee: {
+              x: Math.min(zoomDragStartWorld.x, curWorld.x),
+              y: Math.min(zoomDragStartWorld.y, curWorld.y),
+              width: Math.abs(curWorld.x - zoomDragStartWorld.x),
+              height: Math.abs(curWorld.y - zoomDragStartWorld.y),
+            },
+          });
+          rig.scope.view.update();
+        }
+        return;
+      }
+
       const controller = controllersRef.current?.[activeToolRef.current];
       if (!controller) return;
 
@@ -306,14 +357,20 @@ export function useCanvasPointerRouter({
             });
           }
         }
-      } else if (!isSpacePanningRef.current) {
+      } else if (!isSpacePanningRef.current && activeToolRef.current !== 'hand') {
         pendingMoveEventRef.current = toPointerEvent(event, worldPt, worldPt);
         if (moveRafRef.current === null) {
           moveRafRef.current = requestAnimationFrame(() => {
             moveRafRef.current = null;
             const nextEv = pendingMoveEventRef.current;
             pendingMoveEventRef.current = null;
-            if (!nextEv || isToolPointerDownRef.current || isSpacePanningRef.current || !rigRef.current) {
+            if (
+              !nextEv ||
+              isToolPointerDownRef.current ||
+              isSpacePanningRef.current ||
+              activeToolRef.current === 'hand' ||
+              !rigRef.current
+            ) {
               return;
             }
             controllersRef.current?.[activeToolRef.current]?.onMouseMove(
@@ -332,6 +389,29 @@ export function useCanvasPointerRouter({
         flushPendingViewport?.();
       }
 
+      if (zoomDragStartClient && zoomDragStartWorld) {
+        const dx = Math.abs(event.clientX - zoomDragStartClient.x);
+        const dy = Math.abs(event.clientY - zoomDragStartClient.y);
+        const startW = zoomDragStartWorld;
+        zoomDragStartClient = null;
+        zoomDragStartWorld = null;
+        redrawOverlayFromRefs(rig, { marquee: null });
+        rig.scope.view.update();
+        if (dx >= 8 && dy >= 8 && zoomToWorldBox) {
+          const endW = toWorldPoint(event);
+          zoomToWorldBox({
+            x: Math.min(startW.x, endW.x),
+            y: Math.min(startW.y, endW.y),
+            width: Math.max(1, Math.abs(endW.x - startW.x)),
+            height: Math.max(1, Math.abs(endW.y - startW.y)),
+          });
+        } else {
+          const factor = event.altKey ? 1 / 1.5 : 1.5;
+          zoomByFactorAtViewPoint?.(event.clientX, event.clientY, factor);
+        }
+        return;
+      }
+
       if (!isToolPointerDownRef.current) return;
       flushPendingDrag(rig);
       isToolPointerDownRef.current = false;
@@ -345,7 +425,14 @@ export function useCanvasPointerRouter({
     };
 
     const handleDoubleClick = (event: MouseEvent) => {
-      if (isSpacePanningRef.current || event.button !== 0) return;
+      if (
+        isSpacePanningRef.current ||
+        activeToolRef.current === 'hand' ||
+        activeToolRef.current === 'zoom' ||
+        event.button !== 0
+      ) {
+        return;
+      }
       if (useReviewStore.getState().isReviewReadOnly) return;
       const controller = controllersRef.current?.[activeToolRef.current];
       if (!controller?.onDoubleClick) return;
@@ -362,6 +449,12 @@ export function useCanvasPointerRouter({
         panning = false;
         setIsDraggingPan(false);
         flushPendingViewport?.();
+      }
+      if (zoomDragStartClient || zoomDragStartWorld) {
+        zoomDragStartClient = null;
+        zoomDragStartWorld = null;
+        redrawOverlayFromRefs(rig, { marquee: null });
+        rig.scope.view.update();
       }
       if (isToolPointerDownRef.current && rigRef.current) {
         flushPendingDrag(rigRef.current);
@@ -388,7 +481,83 @@ export function useCanvasPointerRouter({
       });
     };
 
+    let gesturePrevScale = 1;
+    const handleGestureStart = (event: Event) => {
+      event.preventDefault();
+      const ge = event as Event & { scale?: number };
+      gesturePrevScale =
+        typeof ge.scale === 'number' && Number.isFinite(ge.scale) && ge.scale > 0
+          ? ge.scale
+          : 1;
+    };
+    const handleGestureChange = (event: Event) => {
+      event.preventDefault();
+      const ge = event as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (typeof ge.scale !== 'number' || !Number.isFinite(ge.scale) || ge.scale <= 0) return;
+      const factor = pinchScaleToZoomFactor(gesturePrevScale, ge.scale);
+      gesturePrevScale = ge.scale;
+      if (Math.abs(factor - 1) < 1e-4) return;
+      const rect = canvas.getBoundingClientRect();
+      const cx =
+        typeof ge.clientX === 'number' && Number.isFinite(ge.clientX)
+          ? ge.clientX
+          : rect.left + rect.width / 2;
+      const cy =
+        typeof ge.clientY === 'number' && Number.isFinite(ge.clientY)
+          ? ge.clientY
+          : rect.top + rect.height / 2;
+      zoomByFactorAtViewPoint?.(cx, cy, factor);
+    };
+    const handleGestureEnd = (event: Event) => {
+      event.preventDefault();
+      gesturePrevScale = 1;
+    };
+
+    let unlistenNativePinch: (() => void) | null = null;
+    let disposedPinchListener = false;
+    let nativePinchPrevScale = 1;
+    if (isTauri() && zoomByFactorAtViewPoint) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) =>
+          listen<{ phase: string; scale: number; x: number; y: number }>(
+            'locus://touchpad-pinch',
+            (ev) => {
+              const { phase, scale, x, y } = ev.payload;
+              if (phase === 'begin') {
+                nativePinchPrevScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+                return;
+              }
+              if (phase === 'end' || phase === 'cancel') {
+                nativePinchPrevScale = 1;
+                return;
+              }
+              const factor = pinchScaleToZoomFactor(nativePinchPrevScale, scale);
+              nativePinchPrevScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+              if (Math.abs(factor - 1) < 1e-4) return;
+              const rect = canvas.getBoundingClientRect();
+              const cx = Number.isFinite(x) ? x : rect.left + rect.width / 2;
+              const cy = Number.isFinite(y) ? y : rect.top + rect.height / 2;
+              if (cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom) {
+                return;
+              }
+              zoomByFactorAtViewPoint(cx, cy, factor);
+            }
+          )
+        )
+        .then((unlisten) => {
+          if (disposedPinchListener) {
+            unlisten();
+          } else {
+            unlistenNativePinch = unlisten;
+          }
+        })
+        .catch(() => {});
+    }
+
     canvas.addEventListener('wheel', handleWheel, { passive: false });
+    canvas.addEventListener('gesturestart', handleGestureStart, { passive: false });
+    canvas.addEventListener('gesturechange', handleGestureChange, { passive: false });
+    canvas.addEventListener('gestureend', handleGestureEnd, { passive: false });
     canvas.addEventListener('contextmenu', handleContextMenu);
     canvas.addEventListener('mousedown', handleMouseDown);
     canvas.addEventListener('dblclick', handleDoubleClick);
@@ -397,6 +566,8 @@ export function useCanvasPointerRouter({
     window.addEventListener('blur', handleWindowBlur);
 
     return () => {
+      disposedPinchListener = true;
+      unlistenNativePinch?.();
       if (cursorRafRef.current !== null) {
         cancelAnimationFrame(cursorRafRef.current);
         cursorRafRef.current = null;
@@ -409,6 +580,9 @@ export function useCanvasPointerRouter({
       clearPendingMove();
       isToolPointerDownRef.current = false;
       canvas.removeEventListener('wheel', handleWheel);
+      canvas.removeEventListener('gesturestart', handleGestureStart);
+      canvas.removeEventListener('gesturechange', handleGestureChange);
+      canvas.removeEventListener('gestureend', handleGestureEnd);
       canvas.removeEventListener('contextmenu', handleContextMenu);
       canvas.removeEventListener('mousedown', handleMouseDown);
       canvas.removeEventListener('dblclick', handleDoubleClick);
@@ -430,6 +604,8 @@ export function useCanvasPointerRouter({
     panByViewDelta,
     rigRef,
     zoomAtViewPoint,
+    zoomByFactorAtViewPoint,
+    zoomToWorldBox,
   ]);
 
   useEffect(() => {
@@ -457,6 +633,9 @@ export function useCanvasPointerRouter({
       overlayExtrasRef.current.shapeBuilder = null;
       overlayExtrasRef.current.freehandDraft = null;
       if (!finished) {
+        if (useEditorStore.getState().croppingImageId) {
+          commitImageCrop();
+        }
         const effectMaxDim = resolvePerformanceConfig(
           useSettingsStore.getState().settings.performanceMode
         ).effectMaxDim;
@@ -464,6 +643,7 @@ export function useCanvasPointerRouter({
           editingTextLayerId: editingTextRef.current?.layerId ?? null,
           outlineMode: outlineModeRef.current,
           editingGroupId: editingGroupIdRef.current,
+          croppingImageId: useEditorStore.getState().croppingImageId,
           effectMaxDim,
         });
       }

@@ -22,8 +22,29 @@ export function SnapshotsModal({ open, onClose, onNotice }: SnapshotsModalProps)
   const [nameInput, setNameInput] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+  const saveTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      setJustSaved(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +64,14 @@ export function SnapshotsModal({ open, onClose, onNotice }: SnapshotsModalProps)
     const snap = createSceneSnapshot(nameInput);
     setNameInput('');
     onNotice?.(`Снимок «${snap.name}» сохранён`);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    setJustSaved(true);
+    saveTimerRef.current = window.setTimeout(() => {
+      setJustSaved(false);
+      saveTimerRef.current = null;
+    }, 2000);
   };
 
   const handleRestore = (id: string, name: string) => {
@@ -70,7 +99,7 @@ export function SnapshotsModal({ open, onClose, onNotice }: SnapshotsModalProps)
         role="dialog"
         aria-modal="true"
         aria-label="Снимки версий"
-        className="animate-modal-in flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
+        className="animate-modal-in flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
           <div className="flex items-center gap-2">
@@ -89,7 +118,7 @@ export function SnapshotsModal({ open, onClose, onNotice }: SnapshotsModalProps)
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -106,8 +135,17 @@ export function SnapshotsModal({ open, onClose, onNotice }: SnapshotsModalProps)
               onClick={handleCreate}
               className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium hover:opacity-90"
             >
-              <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Сохранить</span>
+              {justSaved ? (
+                <>
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>Сохранено</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Сохранить</span>
+                </>
+              )}
             </button>
           </div>
 

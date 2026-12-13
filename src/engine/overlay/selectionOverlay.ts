@@ -63,6 +63,21 @@ export function renderClipMaskOutlines(
   }
 }
 
+export function isStraightOpenPath(layer: Layer): boolean {
+  if (layer.type !== 'path' || layer.fill !== null || layer.subpaths.length !== 1) {
+    return false;
+  }
+  const sp = layer.subpaths[0];
+  if (sp.closed || sp.anchors.length < 2) return false;
+  return sp.anchors.every(
+    (a) =>
+      Math.abs(a.handleIn.x) < 1e-3 &&
+      Math.abs(a.handleIn.y) < 1e-3 &&
+      Math.abs(a.handleOut.x) < 1e-3 &&
+      Math.abs(a.handleOut.y) < 1e-3
+  );
+}
+
 export function renderSelectOverlay(
   scope: paper.PaperScope,
   overlayLayer: paper.Layer,
@@ -111,6 +126,37 @@ export function renderSelectOverlay(
   if (selectedLayers.length === 1) {
     const layer = selectedLayers[0];
     const { worldM } = getDraftMatrices(scene, layer.id, draftOverrides);
+
+    if (layer.type === 'path' && isStraightOpenPath(layer)) {
+      const anchors = layer.subpaths[0].anchors;
+      const pts = anchors.map((a) => applyMatrixToPoint(worldM, { x: a.x, y: a.y }));
+      const line = new scope.Path({
+        segments: pts.map((p) => new scope.Point(p.x, p.y)),
+        closed: false,
+        applyMatrix: false,
+      });
+      line.strokeColor = new scope.Color(accentHex);
+      line.strokeWidth = strokeW;
+      overlayLayer.addChild(line);
+
+      if (layer.locked) return;
+
+      const ptRadius = 4.5 / zoom;
+      for (let idx = 0; idx < pts.length; idx++) {
+        const pt = pts[idx];
+        const dot = new scope.Path.Circle(
+          new scope.Point(pt.x, pt.y),
+          ptRadius
+        );
+        dot.fillColor = new scope.Color('#ffffff');
+        dot.strokeColor = new scope.Color(accentHex);
+        dot.strokeWidth = 1.5 / zoom;
+        dot.data = { lineEndpointIndex: idx, layerId: layer.id };
+        overlayLayer.addChild(dot);
+      }
+      return;
+    }
+
     const box = resolveLayerLocalBBox(layer, scene.layers, { effectivePath: true });
     const tl = applyMatrixToPoint(worldM, { x: box.x, y: box.y });
     const tr = applyMatrixToPoint(worldM, { x: box.x + box.width, y: box.y });

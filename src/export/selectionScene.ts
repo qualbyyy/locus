@@ -8,7 +8,6 @@ import {
   applyMatrixToPoint,
   applyMatrixToVector,
   clamp,
-  computeLayerBBoxWithMatrix,
   decomposeMatrix,
   getLayerMatrix,
   IDENTITY_MATRIX,
@@ -18,6 +17,7 @@ import {
 } from '../core/math';
 import type { BBox, BlendMode, Layer, Scene, SubPath } from '../core/types';
 import { getEffectsPadding } from '../engine/effects';
+import { resolveLayerWorldBBox } from '../engine/geometryBounds';
 
 function cloneLayer<T extends Layer>(layer: T): T {
   return typeof globalThis.structuredClone === 'function'
@@ -43,7 +43,7 @@ function collectMaxEffectsAndStrokePadding(
     const sw = layer.stroke?.width ?? 0;
     if (sw > 0) {
       const layerScale = Math.max(Math.abs(layer.scaleX), Math.abs(layer.scaleY), 1);
-      pad = Math.max(pad, sw * layerScale * parentScale * 0.6);
+      pad = Math.max(pad, sw * layerScale * parentScale);
     }
   }
   if (isContainerLayer(layer)) {
@@ -207,7 +207,7 @@ export function extractSelectionScene(
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const { layer, parentMatrix } of selectedNodes) {
-    const box: BBox = computeLayerBBoxWithMatrix(layer, parentMatrix);
+    const box: BBox = resolveLayerWorldBBox(layer, parentMatrix, scene.layers);
     const parentScale = Math.max(
       Math.hypot(parentMatrix.a, parentMatrix.b),
       Math.hypot(parentMatrix.c, parentMatrix.d),

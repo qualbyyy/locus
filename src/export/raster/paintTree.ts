@@ -5,7 +5,10 @@ import {
   computeLayerLocalBBox,
   computeSubPathsBBox,
   degToRad,
+  getImageLocalCropRect,
   getLayerMatrix,
+  isFullImageCrop,
+  normalizeImageCrop,
 } from '../../core/math';
 import {
   normalizeGradientStops,
@@ -297,6 +300,26 @@ function drawTrackedText(
   });
 }
 
+export function drawCroppedImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  layer: Layer & { type: 'image' }
+): void {
+  if (layer.crop && !isFullImageCrop(layer.crop)) {
+    const crop = normalizeImageCrop(layer.crop);
+    const natW = img.naturalWidth || img.width || layer.width;
+    const natH = img.naturalHeight || img.height || layer.height;
+    const sx = crop.x * natW;
+    const sy = crop.y * natH;
+    const sw = crop.width * natW;
+    const sh = crop.height * natH;
+    const rect = getImageLocalCropRect(layer);
+    ctx.drawImage(img, sx, sy, sw, sh, rect.x, rect.y, rect.width, rect.height);
+  } else {
+    ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
+  }
+}
+
 export async function paintImageLayer(
   ctx: CanvasRenderingContext2D,
   layer: Layer & { type: 'image' }
@@ -312,14 +335,14 @@ export async function paintImageLayer(
   if (needsOffscreenEffectSurface(layer.effects)) {
     const surface = createLayerEffectSurface(computeLayerLocalBBox(layer), layer.effects);
     if (surface) {
-      surface.ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
+      drawCroppedImage(surface.ctx, img, layer);
       finishLayerEffectSurface(ctx, surface, layer.effects);
       ctx.restore();
       return;
     }
   }
   applyEffectsToContext(ctx, layer.effects);
-  ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
+  drawCroppedImage(ctx, img, layer);
   ctx.restore();
 }
 
@@ -445,6 +468,11 @@ async function paintFrameLayer(
     if (strokeStyle) {
       ctx.strokeStyle = strokeStyle;
       ctx.lineWidth = frame.stroke.width;
+      ctx.lineCap = frame.stroke.lineCap ?? 'round';
+      ctx.lineJoin = frame.stroke.lineJoin ?? 'round';
+      const dash = sanitizeDashArray(frame.stroke.dashArray);
+      ctx.setLineDash(dash ?? []);
+      ctx.lineDashOffset = frame.stroke.dashOffset ?? 0;
       ctx.stroke();
     }
   }
@@ -514,14 +542,14 @@ function paintGroupChildrenSync(
         if (needsOffscreenEffectSurface(child.effects)) {
           const surface = createLayerEffectSurface(computeLayerLocalBBox(child), child.effects);
           if (surface) {
-            surface.ctx.drawImage(img, -child.width / 2, -child.height / 2, child.width, child.height);
+            drawCroppedImage(surface.ctx, img, child);
             finishLayerEffectSurface(ctx, surface, child.effects);
             ctx.restore();
             continue;
           }
         }
         applyEffectsToContext(ctx, child.effects);
-        ctx.drawImage(img, -child.width / 2, -child.height / 2, child.width, child.height);
+        drawCroppedImage(ctx, img, child);
         ctx.restore();
       }
     }

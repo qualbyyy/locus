@@ -445,7 +445,7 @@ export function TaskBuilderModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 text-[12px]">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5 text-[12px]">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="space-y-1 sm:col-span-2">
               <span className="text-[11px] font-medium text-paper-muted">Название задания</span>

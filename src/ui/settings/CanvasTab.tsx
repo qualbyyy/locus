@@ -65,6 +65,7 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
                 max={0.6}
                 step={0.01}
                 ariaLabel="Прозрачность сетки"
+                formatValue={(v) => `${Math.round(v * 100)}%`}
                 onChange={(gridOpacity) => updateSettings({ gridOpacity })}
               />
             </label>

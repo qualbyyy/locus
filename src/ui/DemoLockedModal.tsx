@@ -56,7 +56,7 @@ export function DemoLockedModal({ featureName, onClose }: DemoLockedModalProps) 
           Недоступно в демо-версии
         </h2>
         <p className="mt-1.5 text-[12px] leading-relaxed text-paper-muted">
-          Функция «{featureName}» доступна только в полной версии Locus для ПК — вместе с ИИ-ассистентом, печатным PDF, системными шрифтами и автосохранением.
+          Функция «{featureName}» доступна только в полной версии Locus для ПК — вместе с ИИ-ассистентом, печатным PDF, импортом/экспортом PSD/AI/FIG, практикумами и системными шрифтами.
         </p>
 
         <div className="mt-4 flex items-center justify-end gap-2">

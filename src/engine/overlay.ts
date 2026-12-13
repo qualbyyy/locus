@@ -1,12 +1,14 @@
 import { findLayerById, flattenLayers } from '../core/layerTree';
 import { computeCombinedWorldBBox } from '../core/math';
 import type { Layer, PathLayer } from '../core/types';
+import { renderCropOverlay } from './overlay/cropOverlay';
 import { renderRedlinesOverlay } from './overlay/redlinesOverlay';
 import {
   renderReviewDpiBadgesOverlay,
   renderReviewPinsOverlay,
 } from './overlay/reviewOverlay';
 import {
+  renderCompositionOverlay,
   renderFoldLinesOverlay,
   renderGridOverlay,
   renderLayoutGridOverlay,
@@ -68,6 +70,7 @@ export function renderOverlay(
         renderGridOverlay(scope, overlayLayer, state.scene, state.grid, zoom);
       }
       renderLayoutGridOverlay(scope, overlayLayer, state.scene, zoom);
+      renderCompositionOverlay(scope, overlayLayer, state.scene, zoom);
       renderManualGuidesOverlay(scope, overlayLayer, state, zoom);
     }
     if (!state.trimView || state.forceShowPrintZones) {
@@ -113,7 +116,28 @@ export function renderOverlay(
       accentHex
     );
 
-    if (state.activeTool === 'select') {
+    const croppingLayer =
+      state.croppingImageId
+        ? findLayerById(state.scene.layers, state.croppingImageId)
+        : null;
+
+    if (
+      state.activeTool === 'select' &&
+      croppingLayer &&
+      croppingLayer.type === 'image' &&
+      croppingLayer.visible &&
+      !croppingLayer.locked
+    ) {
+      renderCropOverlay(
+        scope,
+        overlayLayer,
+        state.scene,
+        croppingLayer,
+        state.draftOverrides,
+        zoom,
+        accentHex
+      );
+    } else if (state.activeTool === 'select') {
       renderSelectOverlay(
         scope,
         overlayLayer,
@@ -163,7 +187,12 @@ export function renderOverlay(
       }
     } else if (state.activeTool === 'pen' && state.penDraft) {
       renderPenDraftOverlay(scope, overlayLayer, state.penDraft, zoom, accentHex);
-    } else if (state.activeTool === 'blob' && state.shapeDraft) {
+    } else if (
+      (state.activeTool === 'blob' ||
+        state.activeTool === 'line' ||
+        state.activeTool === 'frame') &&
+      state.shapeDraft
+    ) {
       renderShapeDraftOverlay(scope, overlayLayer, state.shapeDraft, zoom, accentHex);
     } else if (state.activeTool === 'shapeBuilder' && state.shapeBuilder) {
       renderShapeBuilderOverlay(

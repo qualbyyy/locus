@@ -4,9 +4,9 @@ import {
   useImperativeHandle,
   useRef,
 } from 'react';
-import { ChevronRight, FolderOpen, X } from 'lucide-react';
+import { Check, ChevronRight, Crop, FolderOpen, X } from 'lucide-react';
 import { useCanvasBackdropStore } from '../core/canvasBackdrop';
-import { addGuide } from '../core/commands';
+import { addGuide, cancelImageCrop, commitImageCrop } from '../core/commands';
 import {
   findLayerPath,
   getParentGroupId,
@@ -16,6 +16,7 @@ import { useEditorStore } from '../core/store';
 import type { Scene, SelectedNodeRef, ToolType } from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
 import { CanvasRulers } from '../ui/CanvasRulers';
+import { CanvasScrollbars } from '../ui/CanvasScrollbars';
 import { InlineTextEditor, useInlineTextEditing } from './canvas/InlineTextEditor';
 import { useCanvasPointerRouter } from './canvas/useCanvasPointerRouter';
 import { useCanvasViewport } from './canvas/useCanvasViewport';
@@ -23,6 +24,7 @@ import { type PaperRig, usePaperRig } from './canvas/usePaperRig';
 
 export interface PaperCanvasHandle {
   fitArtboard: () => void;
+  fitAllArtboards: () => void;
   focusArtboard: (artboardId: string) => void;
   focusPoint: (x: number, y: number) => void;
   zoomToSelection: () => void;
@@ -72,6 +74,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
     const canvasBackdrop = useCanvasBackdropStore((s) => s.meta?.url ?? null);
     const activeGradientTarget = useEditorStore((s) => s.activeGradientTarget);
     const editingGroupId = useEditorStore((s) => s.editingGroupId);
+    const croppingImageId = useEditorStore((s) => s.croppingImageId);
     const activeArtboardId = useEditorStore((s) => s.activeArtboardId);
     const setEditingGroupId = useEditorStore((s) => s.setEditingGroupId);
     const reviewPinMode = useReviewStore((s) =>
@@ -133,6 +136,8 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       showRulers,
       rulerViewToProject: viewport.rulerViewToProject,
       zoomAtViewPoint: viewport.zoomAtViewPoint,
+      zoomByFactorAtViewPoint: viewport.zoomByFactorAtViewPoint,
+      zoomToWorldBox: viewport.zoomToWorldBox,
       panByViewDelta: viewport.panByViewDelta,
       flushPendingViewport: viewport.flushPendingViewport,
       onBeforeDestroyRef,
@@ -142,6 +147,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
       ref,
       () => ({
         fitArtboard: viewport.fitArtboard,
+        fitAllArtboards: viewport.fitAllArtboards,
         focusArtboard: viewport.focusArtboard,
         focusPoint: viewport.focusPoint,
         zoomToSelection: viewport.zoomToSelection,
@@ -155,6 +161,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         inlineText.startTextEditing,
         pointer.finishActiveTool,
         viewport.fitArtboard,
+        viewport.fitAllArtboards,
         viewport.focusArtboard,
         viewport.focusPoint,
         viewport.resetZoom100,
@@ -173,13 +180,16 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
 
     const cursorClass = pointer.isDraggingPan
       ? 'cursor-grabbing'
-      : isSpacePanning
+      : isSpacePanning || activeTool === 'hand'
         ? 'cursor-grab'
-        : reviewPinMode
+        : activeTool === 'zoom'
+          ? 'cursor-zoom-in'
+          : reviewPinMode
           ? 'cursor-crosshair'
           : activeTool === 'text'
           ? 'cursor-text'
           : activeTool === 'pen' ||
+              activeTool === 'line' ||
               activeTool === 'blob' ||
               activeTool === 'eyedropper' ||
               activeTool === 'shapeBuilder' ||
@@ -203,7 +213,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         data-tour="canvas.root"
         onPointerMove={pointer.handleContainerPointerMove}
         onPointerLeave={pointer.handleContainerPointerLeave}
-        className={`relative isolate h-full w-full flex-1 overflow-hidden bg-paper-canvas ${cursorClass}`}
+        className={`relative isolate h-full w-full flex-1 overflow-hidden bg-paper-canvas touch-none ${cursorClass}`}
         style={
           canvasBackdrop
             ? {
@@ -214,7 +224,7 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
             : undefined
         }
       >
-        <canvas ref={rigState.canvasRef} className="block h-full w-full outline-none" />
+        <canvas ref={rigState.canvasRef} className="block h-full w-full touch-none outline-none" />
         {showRulers && (
           <CanvasRulers
             unit={scene.unit ?? 'px'}
@@ -229,6 +239,12 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
             onCreateGuide={handleCreateGuide}
           />
         )}
+        <CanvasScrollbars
+          showRulers={showRulers}
+          viewTick={viewport.viewTick}
+          getScrollMetrics={viewport.getScrollMetrics}
+          onScrollToCenter={viewport.setViewCenter}
+        />
         <InlineTextEditor
           scope={rigState.rigRef.current?.scope ?? null}
           scene={scene}
@@ -292,6 +308,35 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
               className="ml-1 flex h-5 w-5 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
             >
               <X className="h-3 w-3" strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+        {croppingImageId && (
+          <div
+            style={{
+              left: hudLeft + (showRulers ? 16 : 0),
+              top: hudTop + (groupTrail.length > 0 && editingGroupId ? 36 : 0),
+            }}
+            className="animate-rise absolute z-20 flex items-center gap-1.5 rounded-lg border border-ui-border-soft bg-paper-panel px-2.5 py-1 text-[11px] text-paper-ink ui-surface-shadow"
+          >
+            <Crop className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
+            <span className="font-medium">Обрезка изображения</span>
+            <button
+              type="button"
+              onClick={() => commitImageCrop()}
+              className="ml-1 flex items-center gap-1 rounded ui-cta px-2 py-0.5 text-[11px] font-medium hover:opacity-90"
+            >
+              <Check className="h-3 w-3" strokeWidth={2} />
+              <span>Готово</span>
+            </button>
+            <button
+              type="button"
+              title="Отмена (Esc)"
+              onClick={() => cancelImageCrop()}
+              className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+            >
+              <X className="h-3 w-3" strokeWidth={1.75} />
+              <span>Отмена</span>
             </button>
           </div>
         )}

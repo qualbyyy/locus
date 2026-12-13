@@ -5,9 +5,12 @@ export type ShortcutActionId =
   | 'file.save'
   | 'file.saveAs'
   | 'tool.select'
+  | 'tool.hand'
+  | 'tool.zoom'
   | 'tool.node'
   | 'tool.frame'
   | 'tool.pen'
+  | 'tool.line'
   | 'tool.blob'
   | 'tool.text'
   | 'tool.eyedropper'
@@ -38,6 +41,7 @@ export type ShortcutActionId =
   | 'app.commandBar'
   | 'app.openTutorial'
   | 'vector.textToOutlines'
+  | 'vector.outlineStroke'
   | 'vector.combineCompound'
   | 'vector.splitCompound'
   | 'layer.backward'
@@ -93,6 +97,18 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     defaultCombo: 'KeyV',
   },
   {
+    id: 'tool.hand',
+    label: 'Рука (перемещение холста)',
+    category: 'tools',
+    defaultCombo: 'KeyH',
+  },
+  {
+    id: 'tool.zoom',
+    label: 'Лупа (масштаб)',
+    category: 'tools',
+    defaultCombo: 'KeyZ',
+  },
+  {
     id: 'tool.node',
     label: 'Прямое выделение (Узлы)',
     category: 'tools',
@@ -109,6 +125,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Перо (Pen)',
     category: 'tools',
     defaultCombo: 'KeyP',
+  },
+  {
+    id: 'tool.line',
+    label: 'Линия (Line)',
+    category: 'tools',
+    defaultCombo: 'KeyL',
   },
   {
     id: 'tool.blob',
@@ -293,6 +315,12 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     label: 'Перевести текст в кривые',
     category: 'vector',
     defaultCombo: 'Ctrl+Shift+KeyO',
+  },
+  {
+    id: 'vector.outlineStroke',
+    label: 'Обводку в контур (закрепить линию)',
+    category: 'vector',
+    defaultCombo: 'Ctrl+Alt+KeyO',
   },
   {
     id: 'vector.combineCompound',

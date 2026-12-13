@@ -13,7 +13,7 @@ import { isAiDisabled, useRuntimePolicyStore } from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import type { ShortcutActionId } from '../core/shortcuts';
 import type { Scene } from '../core/types';
-import { IS_WEB_DEMO, isTauri } from '../platform/io';
+import { IS_WEB_DEMO } from '../platform/io';
 import { AboutTab } from './settings/AboutTab';
 import { AiTab } from './settings/AiTab';
 import { AppearanceTab } from './settings/AppearanceTab';
@@ -151,9 +151,9 @@ export function SettingsModal({
         e.preventDefault();
         handleApplyAndClose();
       }}
-      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 p-4 sm:items-center"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
     >
-      <div className="animate-modal-in my-auto flex h-[min(540px,calc(100vh-2rem))] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
+      <div className="animate-modal-in flex h-[min(610px,88vh)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
           <span className="text-[14px] font-semibold text-paper-ink">
             Настройки <span className="font-brand font-bold tracking-tight">Locus</span>
@@ -230,7 +230,6 @@ export function SettingsModal({
                 onSetShortcutConflict={setShortcutConflict}
                 onSetShortcutOverride={setShortcutOverride}
                 onResetShortcuts={resetShortcuts}
-                readOnly={!isTauri()}
                 onLockedFeature={onLockedFeature}
               />
             )}

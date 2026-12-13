@@ -21,6 +21,7 @@ import {
   createDefaultScene,
   type Artboard,
   type ColorSwatch,
+  type CompositionOverlay,
   type DocumentUnit,
   type FoldLine,
   type Guide,
@@ -30,6 +31,7 @@ import {
   type Scene,
 } from '../types';
 import { commitScene, createLayerId, validateSelectionAgainstScene } from './helpers';
+import { clearImageCropSessionState } from './imageCrop';
 
 function normalizePrintSettings(raw: PrintSettings): PrintSettings {
   return {
@@ -101,6 +103,7 @@ export function resetDocument(
   clearAssets();
   clearProjectFonts();
   clearClipboard();
+  clearImageCropSessionState();
   const nextScene = createDefaultScene(init);
   useEditorStore.setState((state) => ({
     scene: nextScene,
@@ -108,9 +111,12 @@ export function resetDocument(
     selectedIds: [],
     selectedNode: null,
     editingGroupId: null,
+    croppingImageId: null,
+    cropAspectRatio: null,
     activeArtboardId: PRIMARY_ARTBOARD_ID,
     isDirty: false,
     livePreview: null,
+    cameraFocusRequest: null,
     trimView: false,
   }));
   resetHistoryPause();
@@ -121,6 +127,7 @@ export function resetDocument(
 
 export function loadScene(scene: Scene): Scene {
   clearClipboard();
+  clearImageCropSessionState();
   const normalizedLayers = mapLayerTree(scene.layers, (layer) =>
     layer.type === 'path' ? normalizePathLayer(layer) : layer
   );
@@ -132,9 +139,12 @@ export function loadScene(scene: Scene): Scene {
     selectedIds: [],
     selectedNode: null,
     editingGroupId: null,
+    croppingImageId: null,
+    cropAspectRatio: null,
     activeArtboardId: firstArtboardId,
     isDirty: false,
     livePreview: null,
+    cameraFocusRequest: null,
     trimView: false,
   }));
   resetHistoryPause();
@@ -338,6 +348,9 @@ export function duplicateArtboard(
       ...(source.foldLines?.length
         ? { foldLines: source.foldLines.map((f) => ({ ...f })) }
         : {}),
+      ...(source.compositionOverlay && source.compositionOverlay !== 'none'
+        ? { compositionOverlay: source.compositionOverlay }
+        : {}),
     };
 
     let nextLayers = scene.layers;
@@ -380,12 +393,29 @@ export function duplicateArtboard(
   return created;
 }
 
+function normalizeCompositionOverlay(
+  raw: CompositionOverlay | undefined
+): CompositionOverlay | undefined {
+  if (raw === 'thirds' || raw === 'golden' || raw === 'diagonals') {
+    return raw;
+  }
+  return undefined;
+}
+
 export function updateArtboardById(
   artboardId: string,
   patch: Partial<
     Pick<
       Artboard,
-      'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+      | 'name'
+      | 'x'
+      | 'y'
+      | 'width'
+      | 'height'
+      | 'background'
+      | 'layoutGrid'
+      | 'foldLines'
+      | 'compositionOverlay'
     >
   >
 ): Scene {
@@ -403,6 +433,10 @@ export function updateArtboardById(
       patch.foldLines !== undefined
         ? normalizeFoldLines(patch.foldLines)
         : target.foldLines;
+    const nextCompositionOverlay =
+      patch.compositionOverlay !== undefined
+        ? normalizeCompositionOverlay(patch.compositionOverlay)
+        : normalizeCompositionOverlay(target.compositionOverlay);
     const nextAb: Artboard = {
       ...target,
       name: patch.name !== undefined ? patch.name.trim() || target.name : target.name,
@@ -424,6 +458,11 @@ export function updateArtboardById(
     } else {
       delete nextAb.foldLines;
     }
+    if (nextCompositionOverlay) {
+      nextAb.compositionOverlay = nextCompositionOverlay;
+    } else {
+      delete nextAb.compositionOverlay;
+    }
 
     if (
       nextAb.name === target.name &&
@@ -433,7 +472,8 @@ export function updateArtboardById(
       nextAb.height === target.height &&
       nextAb.background === target.background &&
       sameLayoutGrid(nextAb.layoutGrid, target.layoutGrid) &&
-      sameFoldLines(nextAb.foldLines, target.foldLines)
+      sameFoldLines(nextAb.foldLines, target.foldLines) &&
+      (nextAb.compositionOverlay ?? 'none') === (target.compositionOverlay ?? 'none')
     ) {
       return scene;
     }
@@ -447,7 +487,8 @@ export function updateArtboardById(
       first.y !== 0 ||
       first.name !== 'Артборд 1' ||
       Boolean(first.layoutGrid) ||
-      Boolean(first.foldLines?.length);
+      Boolean(first.foldLines?.length) ||
+      Boolean(first.compositionOverlay && first.compositionOverlay !== 'none');
 
     return {
       ...scene,
@@ -457,6 +498,121 @@ export function updateArtboardById(
       ...(shouldStoreArray ? { artboards: nextArtboards } : {}),
     };
   });
+}
+
+const arrangedScenes = new WeakSet<Scene>();
+
+export function arrangeArtboards(options: {
+  columns: number;
+  gapX?: number;
+  gapY?: number;
+}): Scene {
+  const columns = clamp(Math.round(options.columns), 1, 12);
+  const gapX = clamp(
+    Math.round(
+      options.gapX !== undefined && Number.isFinite(options.gapX)
+        ? options.gapX
+        : ARTBOARD_DEFAULT_GAP
+    ),
+    0,
+    4000
+  );
+  const gapY = clamp(
+    Math.round(
+      options.gapY !== undefined && Number.isFinite(options.gapY)
+        ? options.gapY
+        : gapX
+    ),
+    0,
+    4000
+  );
+
+  let hasMultipleArtboards = false;
+  const resultScene = commitScene((scene) => {
+    const base = getSceneArtboards(scene);
+    if (base.length <= 1) return scene;
+    hasMultipleArtboards = true;
+
+    const startX = base[0].x;
+    const startY = base[0].y;
+    const rowCount = Math.ceil(base.length / columns);
+    const colWidths = new Array<number>(columns).fill(0);
+    const rowHeights = new Array<number>(rowCount).fill(0);
+
+    base.forEach((ab, idx) => {
+      const col = idx % columns;
+      const row = Math.floor(idx / columns);
+      if (ab.width > colWidths[col]) colWidths[col] = ab.width;
+      if (ab.height > rowHeights[row]) rowHeights[row] = ab.height;
+    });
+
+    const colOffsets = new Array<number>(columns).fill(startX);
+    for (let c = 1; c < columns; c += 1) {
+      colOffsets[c] = colOffsets[c - 1] + colWidths[c - 1] + gapX;
+    }
+    const rowOffsets = new Array<number>(rowCount).fill(startY);
+    for (let r = 1; r < rowCount; r += 1) {
+      rowOffsets[r] = rowOffsets[r - 1] + rowHeights[r - 1] + gapY;
+    }
+
+    let anyMoved = false;
+    const deltas = new Map<string, { dx: number; dy: number }>();
+    const nextArtboards = base.map((ab, idx) => {
+      const col = idx % columns;
+      const row = Math.floor(idx / columns);
+      const nextX = Math.round(colOffsets[col]);
+      const nextY = Math.round(rowOffsets[row]);
+      const dx = nextX - ab.x;
+      const dy = nextY - ab.y;
+      if (dx !== 0 || dy !== 0) {
+        anyMoved = true;
+        deltas.set(ab.id, { dx, dy });
+        return { ...ab, x: nextX, y: nextY };
+      }
+      return ab;
+    });
+
+    if (!anyMoved) return scene;
+
+    let layersChanged = false;
+    const nextLayers = scene.layers.map((layer) => {
+      const b = computeLayerWorldBBox(layer, scene.layers);
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      const owner = base.find(
+        (ab) =>
+          cx >= ab.x &&
+          cx <= ab.x + ab.width &&
+          cy >= ab.y &&
+          cy <= ab.y + ab.height
+      );
+      if (!owner) return layer;
+      const delta = deltas.get(owner.id);
+      if (!delta) return layer;
+      layersChanged = true;
+      return {
+        ...layer,
+        x: layer.x + delta.dx,
+        y: layer.y + delta.dy,
+      };
+    });
+
+    const first = nextArtboards[0];
+    return {
+      ...scene,
+      width: first.width,
+      height: first.height,
+      background: first.background,
+      artboards: nextArtboards,
+      layers: layersChanged ? nextLayers : scene.layers,
+    };
+  });
+
+  if (hasMultipleArtboards) {
+    arrangedScenes.add(resultScene);
+    useEditorStore.getState().requestCameraFocus('fit-all');
+  }
+  return resultScene;
 }
 
 export function deleteArtboard(artboardId: string): boolean {
@@ -478,7 +634,8 @@ export function deleteArtboard(artboardId: string): boolean {
       first.y !== 0 ||
       first.name !== 'Артборд 1' ||
       Boolean(first.layoutGrid) ||
-      Boolean(first.foldLines?.length);
+      Boolean(first.foldLines?.length) ||
+      Boolean(first.compositionOverlay && first.compositionOverlay !== 'none');
 
     const result: Scene = {
       ...scene,
@@ -564,6 +721,32 @@ export function clearGuides(): void {
   });
 }
 
+function diffArtboardLayouts(
+  prevScene: Scene,
+  nextScene: Scene
+): { movedCount: number; countChanged: boolean } {
+  const prev = getSceneArtboards(prevScene);
+  const next = getSceneArtboards(nextScene);
+  const prevMap = new Map(prev.map((ab) => [ab.id, ab] as const));
+  let movedCount = 0;
+  for (const ab of next) {
+    const old = prevMap.get(ab.id);
+    if (
+      !old ||
+      old.x !== ab.x ||
+      old.y !== ab.y ||
+      old.width !== ab.width ||
+      old.height !== ab.height
+    ) {
+      movedCount += 1;
+    }
+  }
+  return {
+    movedCount,
+    countChanged: prev.length !== next.length,
+  };
+}
+
 export function undoCommand(): void {
   const temporal = useEditorStore.temporal.getState();
   if (temporal.pastStates.length === 0) return;
@@ -576,6 +759,13 @@ export function undoCommand(): void {
     useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
+  if (curScene !== prevScene) {
+    const diff = diffArtboardLayouts(prevScene, curScene);
+    if (diff.movedCount > 0 || diff.countChanged) {
+      const latest = useEditorStore.getState();
+      latest.requestCameraFocus('focus-artboard', latest.activeArtboardId);
+    }
+  }
 }
 
 export function redoCommand(): void {
@@ -590,6 +780,15 @@ export function redoCommand(): void {
     useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
+  if (curScene !== prevScene) {
+    const diff = diffArtboardLayouts(prevScene, curScene);
+    if (arrangedScenes.has(curScene) || diff.movedCount >= 2) {
+      useEditorStore.getState().requestCameraFocus('fit-all');
+    } else if (diff.movedCount > 0 || diff.countChanged) {
+      const latest = useEditorStore.getState();
+      latest.requestCameraFocus('focus-artboard', latest.activeArtboardId);
+    }
+  }
 }
 
 export function runCommandBatch(fn: () => void): void {

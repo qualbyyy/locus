@@ -91,7 +91,10 @@ export function buildEffectCacheKey(
   }
 
   if (layer.type === 'image') {
-    return `${base}|ae${assetEpoch}|aid${layer.assetId}|w${layer.width}|h${layer.height}`;
+    const cropSig = layer.crop
+      ? `${layer.crop.x},${layer.crop.y},${layer.crop.width},${layer.crop.height}`
+      : 'full';
+    return `${base}|ae${assetEpoch}|aid${layer.assetId}|w${layer.width}|h${layer.height}|cr${cropSig}`;
   }
 
   if (layer.type === 'group') {

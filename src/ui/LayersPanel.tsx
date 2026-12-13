@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type UIEvent,
 } from 'react';
 import {
@@ -55,6 +56,7 @@ interface LayersPanelProps {
   onToggleLocked: (id: string) => void;
   onRenameLayer: (id: string, name: string) => void;
   onMoveLayer: (id: string, direction: 'up' | 'down', toExtreme?: boolean) => void;
+  onMoveLayerTo?: (layerId: string, targetParentId: string | null, targetIndex: number) => boolean;
   onDeleteLayer: (id: string) => void;
   onDeleteSelected?: (ids: string[]) => void;
   onReleaseMask?: (maskId: string) => void;
@@ -109,9 +111,18 @@ function LayerTypeIcon({ layer, expanded }: { layer: Layer; expanded?: boolean }
 
 interface FlatLayerRow {
   layer: Layer;
+  parentId: string | null;
+  siblingIndex: number;
   depth: number;
   isTop: boolean;
   isBottom: boolean;
+}
+
+type DropPosition = 'above' | 'inside' | 'below';
+
+interface DropIndicator {
+  targetId: string;
+  position: DropPosition;
 }
 
 type LayerTypeFilter = 'all' | 'text' | 'path' | 'image' | 'hidden';
@@ -159,6 +170,13 @@ interface LayerRowProps {
   onDeleteLayer: (id: string) => void;
   onDeleteSelected?: (ids: string[]) => void;
   onReleaseMask?: (maskId: string) => void;
+  canDrag: boolean;
+  isDraggingSelf: boolean;
+  dropPosition: DropPosition | null;
+  onRowDragStart: (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => void;
+  onRowDragOver: (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => void;
+  onRowDrop: (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => void;
+  onRowDragEnd: () => void;
 }
 
 const LayerRow = memo(function LayerRow({
@@ -183,28 +201,57 @@ const LayerRow = memo(function LayerRow({
   onMoveLayer,
   onDeleteLayer,
   onReleaseMask,
+  canDrag,
+  isDraggingSelf,
+  dropPosition,
+  onRowDragStart,
+  onRowDragOver,
+  onRowDrop,
+  onRowDragEnd,
 }: LayerRowProps) {
   const { layer, depth, isTop, isBottom } = row;
   const isGroup = isContainerLayer(layer);
+  const draggable = canDrag && !isEditing && !layer.locked;
 
   return (
     <li
       data-layer-id={layer.id}
+      draggable={draggable}
+      onDragStart={draggable ? (e) => onRowDragStart(e, row) : undefined}
+      onDragOver={canDrag ? (e) => onRowDragOver(e, row) : undefined}
+      onDrop={canDrag ? (e) => onRowDrop(e, row) : undefined}
+      onDragEnd={canDrag ? onRowDragEnd : undefined}
       onClick={(e) => onSelectLayer(layer.id, e.shiftKey)}
       onDoubleClick={(e) => {
         e.stopPropagation();
         onStartRename(layer);
       }}
-      className="flex h-[30px] items-center px-1.5"
+      className={`relative flex h-[30px] items-center px-1.5 ${
+        isDraggingSelf ? 'opacity-45' : ''
+      }`}
     >
+      {dropPosition === 'above' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2 right-2 top-0 z-10 h-0.5 rounded-full bg-paper-accent"
+        />
+      )}
+      {dropPosition === 'below' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0 left-2 right-2 z-10 h-0.5 rounded-full bg-paper-accent"
+        />
+      )}
       <div
         style={{ paddingLeft: `${10 + depth * 14}px` }}
         className={`group flex h-7 w-full cursor-pointer items-center justify-between gap-1 rounded-lg pr-1.5 text-[12px] transition-colors ${
-          isSelected
-            ? 'bg-paper-accent/18 font-medium text-paper-ink'
-            : isIsolationActive
-              ? 'bg-paper-accent/8 text-paper-ink ring-1 ring-inset ring-paper-accent/30'
-              : 'text-paper-ink hover:bg-ui-control/70'
+          dropPosition === 'inside'
+            ? 'bg-paper-accent/18 text-paper-ink ring-2 ring-inset ring-paper-accent'
+            : isSelected
+              ? 'bg-paper-accent/18 font-medium text-paper-ink'
+              : isIsolationActive
+                ? 'bg-paper-accent/8 text-paper-ink ring-1 ring-inset ring-paper-accent/30'
+                : 'text-paper-ink hover:bg-ui-control/70'
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -416,6 +463,7 @@ export const LayersPanel = memo(function LayersPanel({
   onToggleLocked,
   onRenameLayer,
   onMoveLayer,
+  onMoveLayerTo,
   onDeleteLayer,
   onDeleteSelected,
   onReleaseMask,
@@ -442,6 +490,9 @@ export const LayersPanel = memo(function LayersPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<LayerTypeFilter>('all');
   const [screenMenuOpen, setScreenMenuOpen] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
+  const draggedIdRef = useRef<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [windowRange, setWindowRange] = useState<{ start: number; end: number }>({
     start: 0,
@@ -508,27 +559,134 @@ export const LayersPanel = memo(function LayersPanel({
 
   const visibleRows = useMemo(() => {
     const flat: FlatLayerRow[] = [];
-    const visit = (list: Layer[], depth: number) => {
+    const visit = (list: Layer[], parentId: string | null, depth: number) => {
+      const indexed = list.map((layer, siblingIndex) => ({ layer, siblingIndex })).reverse();
       const ordered = matchedIds
-        ? [...list].reverse().filter((l) => matchedIds.has(l.id))
-        : [...list].reverse();
+        ? indexed.filter((item) => matchedIds.has(item.layer.id))
+        : indexed;
       for (let i = 0; i < ordered.length; i += 1) {
-        const layer = ordered[i];
+        const { layer, siblingIndex } = ordered[i];
         flat.push({
           layer,
+          parentId,
+          siblingIndex,
           depth,
           isTop: i === 0,
           isBottom: i === ordered.length - 1,
         });
         const isGroup = isContainerLayer(layer);
         if (isGroup && !collapsedIds.has(layer.id) && layer.children.length > 0) {
-          visit(layer.children, depth + 1);
+          visit(layer.children, layer.id, depth + 1);
         }
       }
     };
-    visit(layers, 0);
+    visit(layers, null, 0);
     return flat;
   }, [collapsedIds, layers, matchedIds]);
+
+  const canDragLayers = Boolean(onMoveLayerTo) && !isFilterActive && editingId === null;
+
+  const rowById = useMemo(
+    () => new Map(visibleRows.map((r) => [r.layer.id, r] as const)),
+    [visibleRows]
+  );
+
+  const handleRowDragStart = useCallback(
+    (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => {
+      draggedIdRef.current = row.layer.id;
+      setDraggedId(row.layer.id);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', row.layer.id);
+    },
+    []
+  );
+
+  const computeDropPos = (
+    e: DragEvent<HTMLLIElement>,
+    targetLayer: Layer
+  ): DropPosition => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+    const acceptsChildren =
+      (targetLayer.type === 'group' || targetLayer.type === 'frame') &&
+      !targetLayer.locked;
+    if (acceptsChildren) {
+      if (ratio < 0.25) return 'above';
+      if (ratio > 0.75) return 'below';
+      return 'inside';
+    }
+    return ratio < 0.5 ? 'above' : 'below';
+  };
+
+  const handleRowDragOver = useCallback(
+    (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => {
+      const sourceId = draggedIdRef.current;
+      if (!sourceId || sourceId === row.layer.id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const position = computeDropPos(e, row.layer);
+      setDropIndicator((prev) =>
+        prev && prev.targetId === row.layer.id && prev.position === position
+          ? prev
+          : { targetId: row.layer.id, position }
+      );
+    },
+    []
+  );
+
+  const handleRowDragEnd = useCallback(() => {
+    draggedIdRef.current = null;
+    setDraggedId(null);
+    setDropIndicator(null);
+  }, []);
+
+  const handleRowDrop = useCallback(
+    (e: DragEvent<HTMLLIElement>, row: FlatLayerRow) => {
+      e.preventDefault();
+      const sourceId = draggedIdRef.current || e.dataTransfer.getData('text/plain');
+      draggedIdRef.current = null;
+      setDraggedId(null);
+      setDropIndicator(null);
+
+      if (!sourceId || !onMoveLayerTo || sourceId === row.layer.id) return;
+
+      const position = computeDropPos(e, row.layer);
+      if (
+        position === 'inside' &&
+        (row.layer.type === 'group' || row.layer.type === 'frame') &&
+        !row.layer.locked
+      ) {
+        const ok = onMoveLayerTo(sourceId, row.layer.id, row.layer.children.length);
+        if (ok) {
+          setCollapsedIds((prev) => {
+            if (!prev.has(row.layer.id)) return prev;
+            const next = new Set(prev);
+            next.delete(row.layer.id);
+            return next;
+          });
+        }
+        return;
+      }
+
+      const targetParentId = row.parentId;
+      const sourceRow = rowById.get(sourceId);
+      const sameParent = sourceRow?.parentId === targetParentId;
+      let finalIndex: number;
+      if (position === 'above') {
+        finalIndex =
+          sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
+            ? row.siblingIndex
+            : row.siblingIndex + 1;
+      } else {
+        finalIndex =
+          sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
+            ? Math.max(0, row.siblingIndex - 1)
+            : row.siblingIndex;
+      }
+      onMoveLayerTo(sourceId, targetParentId, finalIndex);
+    },
+    [onMoveLayerTo, rowById]
+  );
 
   const computeWindowForScroll = useCallback(
     (scrollTop: number, height: number, total: number) => {
@@ -964,6 +1122,11 @@ export const LayersPanel = memo(function LayersPanel({
         <ul
           ref={listRef}
           onScroll={handleListScroll}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setDropIndicator(null);
+            }
+          }}
           data-tour="layers.list"
           className="panel-scroll flex-1 py-1 pr-1.5"
         >
@@ -999,6 +1162,15 @@ export const LayersPanel = memo(function LayersPanel({
                 onMoveLayer={onMoveLayer}
                 onDeleteLayer={onDeleteLayer}
                 onReleaseMask={onReleaseMask}
+                canDrag={canDragLayers}
+                isDraggingSelf={draggedId === layer.id}
+                dropPosition={
+                  dropIndicator?.targetId === layer.id ? dropIndicator.position : null
+                }
+                onRowDragStart={handleRowDragStart}
+                onRowDragOver={handleRowDragOver}
+                onRowDrop={handleRowDrop}
+                onRowDragEnd={handleRowDragEnd}
               />
             );
           })}

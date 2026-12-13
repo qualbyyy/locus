@@ -27,6 +27,7 @@ import {
 } from './raster/effectsPipeline';
 import {
   defaultPaintLayer,
+  drawCroppedImage,
   paintGroupLayer,
   paintGroupSync,
   paintImageLayer,
@@ -271,7 +272,7 @@ export function rasterizeLayerLocalWithEffects(
     if (needsOffscreenEffectSurface(localLayer.effects)) {
       const surface = createLayerEffectSurface(computeLayerLocalBBox(localLayer), localLayer.effects);
       if (surface) {
-        surface.ctx.drawImage(img, -localLayer.width / 2, -localLayer.height / 2, localLayer.width, localLayer.height);
+        drawCroppedImage(surface.ctx, img, localLayer);
         finishLayerEffectSurface(ctx, surface, localLayer.effects);
         ctx.restore();
         return {
@@ -283,7 +284,7 @@ export function rasterizeLayerLocalWithEffects(
       }
     }
     applyEffectsToContext(ctx, localLayer.effects);
-    ctx.drawImage(img, -localLayer.width / 2, -localLayer.height / 2, localLayer.width, localLayer.height);
+    drawCroppedImage(ctx, img, localLayer);
     ctx.restore();
   }
 

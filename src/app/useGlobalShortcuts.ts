@@ -1,10 +1,18 @@
 import {
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type RefObject,
   type SetStateAction,
 } from 'react';
+import {
+  computeAcceleratedArrowStep,
+  createArrowHoldState,
+  isArrowKey,
+  resetArrowHoldState,
+  type ArrowHoldState,
+} from '../core/arrowAcceleration';
 import {
   copyLayerStyle,
   copySelectedLayers,
@@ -12,12 +20,15 @@ import {
   pasteLayerStyle,
 } from '../core/clipboard';
 import {
+  cancelImageCrop,
+  commitImageCrop,
   createComponentFromSelection,
   deleteAnchor,
   deleteLayers,
   detachInstance,
   duplicateLayers,
   nudgeLayers,
+  outlineStrokeLayers,
   redoCommand,
   reorderLayer,
   selectAllLayers,
@@ -63,6 +74,7 @@ export interface UseGlobalShortcutsOptions {
   preflightOpen?: boolean;
   qrModalOpen?: boolean;
   findReplaceOpen?: boolean;
+  recolorOpen?: boolean;
   snapshotsOpen?: boolean;
   batchExportOpen?: boolean;
   taskBuilderOpen?: boolean;
@@ -114,6 +126,7 @@ export function useGlobalShortcuts({
   preflightOpen = false,
   qrModalOpen = false,
   findReplaceOpen = false,
+  recolorOpen = false,
   snapshotsOpen = false,
   batchExportOpen = false,
   taskBuilderOpen = false,
@@ -153,11 +166,17 @@ export function useGlobalShortcuts({
   showNotice,
 }: UseGlobalShortcutsOptions) {
   const [isSpacePanning, setIsSpacePanning] = useState(false);
+  const arrowHoldRef = useRef<ArrowHoldState>(createArrowHoldState());
 
   useEffect(() => {
+    const resetArrowHold = () => {
+      resetArrowHoldState(arrowHoldRef.current);
+    };
+
     const handleKeyDown = (event: KeyboardEvent) => {
       const isBlockingModal = isUnsavedOpen || effectModalTarget !== null;
       if (isBlockingModal) {
+        resetArrowHold();
         return;
       }
 
@@ -202,6 +221,7 @@ export function useGlobalShortcuts({
         printExportOpen ||
         preflightOpen ||
         qrModalOpen ||
+        recolorOpen ||
         snapshotsOpen ||
         batchExportOpen ||
         taskBuilderOpen ||
@@ -302,6 +322,7 @@ export function useGlobalShortcuts({
       }
 
       if (editable) {
+        resetArrowHold();
         return;
       }
 
@@ -339,6 +360,12 @@ export function useGlobalShortcuts({
           case 'tool.select':
             setActiveTool('select');
             return;
+          case 'tool.hand':
+            setActiveTool('hand');
+            return;
+          case 'tool.zoom':
+            setActiveTool('zoom');
+            return;
           case 'tool.node':
             setActiveTool('node');
             return;
@@ -347,6 +374,9 @@ export function useGlobalShortcuts({
             return;
           case 'tool.pen':
             setActiveTool('pen');
+            return;
+          case 'tool.line':
+            setActiveTool('line');
             return;
           case 'tool.blob':
             setActiveTool('blob');
@@ -435,6 +465,13 @@ export function useGlobalShortcuts({
           case 'vector.textToOutlines':
             void handleConvertToOutlines(st.selectedIds);
             return;
+          case 'vector.outlineStroke': {
+            const created = outlineStrokeLayers(st.selectedIds);
+            if (created.length === 0) {
+              showNotice('Выберите слой с видимой обводкой');
+            }
+            return;
+          }
           case 'vector.combineCompound':
             handleCombineCompound(st.selectedIds);
             return;
@@ -487,26 +524,37 @@ export function useGlobalShortcuts({
         return;
       }
 
-      if (
-        event.key === 'ArrowUp' ||
-        event.key === 'ArrowDown' ||
-        event.key === 'ArrowLeft' ||
-        event.key === 'ArrowRight'
-      ) {
-        if (useReviewStore.getState().isReviewReadOnly) return;
+      if (isArrowKey(event.key)) {
+        if (useReviewStore.getState().isReviewReadOnly) {
+          resetArrowHold();
+          return;
+        }
         const ids = useEditorStore.getState().selectedIds;
         if (ids.length > 0) {
           event.preventDefault();
-          const step = event.shiftKey
+          const baseStep = event.shiftKey
             ? currentSettings.nudgeShiftStep
             : currentSettings.nudgeStep;
+          const step = computeAcceleratedArrowStep(arrowHoldRef.current, {
+            key: event.key,
+            shiftKey: event.shiftKey,
+            repeat: event.repeat,
+            baseStep,
+            now: performance.now(),
+          });
           const dx =
             event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
           const dy =
             event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
           nudgeLayers(ids, dx, dy);
+        } else {
+          resetArrowHold();
         }
         return;
+      }
+
+      if (event.key !== 'Shift') {
+        resetArrowHold();
       }
 
       switch (event.code) {
@@ -527,12 +575,22 @@ export function useGlobalShortcuts({
           break;
         }
         case 'Enter': {
+          if (useEditorStore.getState().croppingImageId) {
+            event.preventDefault();
+            commitImageCrop();
+            break;
+          }
           if (canvasRef.current?.finishActiveTool()) {
             event.preventDefault();
           }
           break;
         }
         case 'Escape': {
+          if (useEditorStore.getState().croppingImageId) {
+            event.preventDefault();
+            cancelImageCrop();
+            break;
+          }
           const handled = canvasRef.current?.finishActiveTool();
           if (!handled) {
             const st = useEditorStore.getState();
@@ -555,19 +613,38 @@ export function useGlobalShortcuts({
       if (event.code === 'Space') {
         setIsSpacePanning(false);
       }
+      if (
+        isArrowKey(event.key) &&
+        (arrowHoldRef.current.key === event.key || arrowHoldRef.current.key === null)
+      ) {
+        resetArrowHold();
+      } else if (event.key === 'Shift') {
+        resetArrowHold();
+      }
     };
 
     const handleBlur = () => {
       setIsSpacePanning(false);
+      resetArrowHold();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        setIsSpacePanning(false);
+        resetArrowHold();
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      resetArrowHold();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [
     aiDisabled,
@@ -618,6 +695,7 @@ export function useGlobalShortcuts({
     batchExportOpen,
     exitPresentationMode,
     findReplaceOpen,
+    recolorOpen,
   ]);
 
   return { isSpacePanning };

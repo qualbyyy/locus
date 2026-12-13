@@ -205,7 +205,7 @@ export async function restoreRoundTripBundle(
     for (const font of bundle.fonts ?? []) {
       if (!font?.id || !font.family || !font.base64) continue;
       preparedFonts.push(
-        prepareProjectFontEntry({
+        await prepareProjectFontEntry({
           id: font.id,
           family: font.family,
           fileName: font.fileName || `${font.family}.ttf`,

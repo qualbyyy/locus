@@ -16,10 +16,13 @@ import {
   type ProjectFontEntry,
 } from '../core/fonts';
 import { flattenLayers, mapLayerTree } from '../core/layerTree';
+import { isFullImageCrop, normalizeImageCrop } from '../core/math';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
 import type {
   Artboard,
+  CompositionOverlay,
   FontStyle,
+  ImageCrop,
   Layer,
   Scene,
   SceneSnapshot,
@@ -166,6 +169,26 @@ function isValidFoldLine(value: unknown): boolean {
   );
 }
 
+function isValidCompositionOverlay(value: unknown): value is CompositionOverlay {
+  return (
+    value === 'none' ||
+    value === 'thirds' ||
+    value === 'golden' ||
+    value === 'diagonals'
+  );
+}
+
+function isValidImageCrop(value: unknown): value is ImageCrop {
+  if (!value || typeof value !== 'object') return false;
+  const c = value as Partial<ImageCrop>;
+  return (
+    isFiniteNum(c.x) &&
+    isFiniteNum(c.y) &&
+    isFiniteNum(c.width) &&
+    isFiniteNum(c.height)
+  );
+}
+
 function isValidArtboard(ab: unknown): ab is Artboard {
   if (!ab || typeof ab !== 'object') return false;
   const a = ab as Partial<Artboard>;
@@ -188,7 +211,9 @@ function isValidArtboard(ab: unknown): ab is Artboard {
     (a.foldLines === undefined ||
       (Array.isArray(a.foldLines) &&
         a.foldLines.length <= 32 &&
-        a.foldLines.every(isValidFoldLine)))
+        a.foldLines.every(isValidFoldLine))) &&
+    (a.compositionOverlay === undefined ||
+      isValidCompositionOverlay(a.compositionOverlay))
   );
 }
 
@@ -249,7 +274,8 @@ function isValidLayerNode(value: unknown, depth: number): value is Layer {
         isFiniteNum(l.width) &&
         l.width > 0 &&
         isFiniteNum(l.height) &&
-        l.height > 0
+        l.height > 0 &&
+        (l.crop === undefined || isValidImageCrop(l.crop))
       );
     case 'group':
       return (
@@ -554,7 +580,7 @@ export async function restoreZipResources(zip: JSZip): Promise<void> {
     }
     for (const font of fonts) {
       preparedFonts.push(
-        prepareProjectFontEntry({
+        await prepareProjectFontEntry({
           id: font.id,
           family: font.family,
           fileName: font.fileName,
@@ -645,6 +671,22 @@ export function migrateScene(scene: Scene): Scene {
             }
           : {}),
       };
+    }
+    if (layer.type === 'image' && layer.crop) {
+      const normalized = normalizeImageCrop(layer.crop);
+      if (isFullImageCrop(normalized)) {
+        const copy = { ...layer };
+        delete copy.crop;
+        return copy;
+      }
+      if (
+        normalized.x !== layer.crop.x ||
+        normalized.y !== layer.crop.y ||
+        normalized.width !== layer.crop.width ||
+        normalized.height !== layer.crop.height
+      ) {
+        return { ...layer, crop: normalized };
+      }
     }
     return layer;
   });
@@ -877,7 +919,7 @@ export async function openLocusFromBytes(
 
     for (const font of fonts) {
       preparedFonts.push(
-        prepareProjectFontEntry({
+        await prepareProjectFontEntry({
           id: font.id,
           family: font.family,
           fileName: font.fileName,
@@ -898,6 +940,7 @@ export async function openLocusFromBytes(
   const loaded = loadScene(scene);
   useEditorStore.setState({
     editingGroupId: null,
+    croppingImageId: null,
     activeArtboardId: getSceneArtboards(loaded)[0].id,
   });
   if (submission) {

@@ -3,6 +3,8 @@ import type {
   AnchorPoint,
   BaseLayer,
   BBox,
+  ImageCrop,
+  ImageLayer,
   Layer,
   PathLayer,
   Point2D,
@@ -477,6 +479,56 @@ function findHostPathAndParentMatrix(
   return null;
 }
 
+export const MIN_IMAGE_CROP_SIZE = 0.02;
+
+export function normalizeImageCrop(crop: ImageCrop): ImageCrop {
+  const rawX = Number.isFinite(crop.x) ? crop.x : 0;
+  const rawY = Number.isFinite(crop.y) ? crop.y : 0;
+  const rawW = Number.isFinite(crop.width) ? crop.width : 1;
+  const rawH = Number.isFinite(crop.height) ? crop.height : 1;
+
+  const x = clamp(rawX, 0, 1 - MIN_IMAGE_CROP_SIZE);
+  const y = clamp(rawY, 0, 1 - MIN_IMAGE_CROP_SIZE);
+  const width = clamp(rawW, MIN_IMAGE_CROP_SIZE, 1 - x);
+  const height = clamp(rawH, MIN_IMAGE_CROP_SIZE, 1 - y);
+
+  return {
+    x: Number(x.toFixed(6)),
+    y: Number(y.toFixed(6)),
+    width: Number(width.toFixed(6)),
+    height: Number(height.toFixed(6)),
+  };
+}
+
+export function isFullImageCrop(crop?: ImageCrop | null): boolean {
+  if (!crop) return true;
+  const n = normalizeImageCrop(crop);
+  return (
+    n.x <= 1e-4 &&
+    n.y <= 1e-4 &&
+    n.width >= 1 - 1e-4 &&
+    n.height >= 1 - 1e-4
+  );
+}
+
+export function getImageLocalCropRect(layer: ImageLayer): BBox {
+  if (!layer.crop) {
+    return {
+      x: -layer.width / 2,
+      y: -layer.height / 2,
+      width: layer.width,
+      height: layer.height,
+    };
+  }
+  const crop = normalizeImageCrop(layer.crop);
+  return {
+    x: -layer.width / 2 + crop.x * layer.width,
+    y: -layer.height / 2 + crop.y * layer.height,
+    width: crop.width * layer.width,
+    height: crop.height * layer.height,
+  };
+}
+
 export function computeLayerLocalBBox(layer: Layer, sceneLayers?: Layer[]): BBox {
   if (layer.type === 'path') {
     return computeSubPathsBBox(layer.subpaths);
@@ -487,7 +539,10 @@ export function computeLayerLocalBBox(layer: Layer, sceneLayers?: Layer[]): BBox
     }
     return computeCombinedWorldBBox(layer.children, sceneLayers ?? layer.children);
   }
-  if (layer.type === 'image' || layer.type === 'frame' || layer.type === 'instance') {
+  if (layer.type === 'image') {
+    return getImageLocalCropRect(layer);
+  }
+  if (layer.type === 'frame' || layer.type === 'instance') {
     return {
       x: -layer.width / 2,
       y: -layer.height / 2,
@@ -599,7 +654,10 @@ export function computeLayerBBoxWithMatrix(
 }
 
 function estimateTextOrImageLocal(layer: Exclude<Layer, { type: 'path' | 'group' }>): BBox {
-  if (layer.type === 'image' || layer.type === 'frame' || layer.type === 'instance') {
+  if (layer.type === 'image') {
+    return getImageLocalCropRect(layer);
+  }
+  if (layer.type === 'frame' || layer.type === 'instance') {
     return {
       x: -layer.width / 2,
       y: -layer.height / 2,

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getActiveArtboard } from '../../core/artboards';
+import {
+  getActiveArtboard,
+  getArtboardsCombinedBBox,
+  getSceneArtboards,
+} from '../../core/artboards';
 import { findLayerById, getParentWorldMatrix } from '../../core/layerTree';
 import { useSettingsStore } from '../../core/settings';
+import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene } from '../../core/types';
 import { resolveLayerWorldBBox } from '../geometryBounds';
 import { getWheelZoomFactor } from '../zoom';
@@ -9,6 +14,17 @@ import type { PaperRig } from './usePaperRig';
 
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 16;
+
+export interface ViewportScrollMetrics {
+  centerX: number;
+  centerY: number;
+  viewW: number;
+  viewH: number;
+  worldMinX: number;
+  worldMaxX: number;
+  worldMinY: number;
+  worldMaxY: number;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -42,6 +58,7 @@ export function useCanvasViewport({
     clientX: number;
     clientY: number;
     deltaY: number;
+    factor: number;
   } | null>(null);
   const pendingPanRef = useRef<{ dx: number; dy: number } | null>(null);
   const viewportRafRef = useRef<number | null>(null);
@@ -74,7 +91,7 @@ export function useCanvasViewport({
       changed = true;
     }
 
-    if (pendingWheel && canvas && pendingWheel.deltaY !== 0) {
+    if (pendingWheel && canvas && (pendingWheel.deltaY !== 0 || pendingWheel.factor !== 1)) {
       const rect = canvas.getBoundingClientRect();
       const viewPoint = new scope.Point(
         pendingWheel.clientX - rect.left,
@@ -82,8 +99,12 @@ export function useCanvasViewport({
       );
       const before = scope.view.viewToProject(viewPoint);
       const wheelSpeed = useSettingsStore.getState().settings.wheelZoomSpeed;
+      const wheelFactor =
+        pendingWheel.deltaY !== 0
+          ? getWheelZoomFactor(pendingWheel.deltaY, wheelSpeed)
+          : 1;
       const nextZoom = clamp(
-        scope.view.zoom * getWheelZoomFactor(pendingWheel.deltaY, wheelSpeed),
+        scope.view.zoom * wheelFactor * pendingWheel.factor,
         MIN_ZOOM,
         MAX_ZOOM
       );
@@ -192,6 +213,34 @@ export function useCanvasViewport({
     focusArtboard(activeArtboardIdRef.current);
   }, [activeArtboardIdRef, focusArtboard]);
 
+  const fitAllArtboards = useCallback(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
+    const artboards = getSceneArtboards(sceneRef.current);
+    if (artboards.length === 0) return;
+    const box = getArtboardsCombinedBBox(artboards);
+    if (box.width <= 0 || box.height <= 0) return;
+    fitBoxInView(rig, box);
+  }, [fitBoxInView, rigRef, sceneRef]);
+
+  const cameraFocusRequest = useEditorStore((s) => s.cameraFocusRequest);
+  const lastFocusSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!cameraFocusRequest || cameraFocusRequest.seq === lastFocusSeqRef.current) {
+      return;
+    }
+    lastFocusSeqRef.current = cameraFocusRequest.seq;
+    const rafId = requestAnimationFrame(() => {
+      if (cameraFocusRequest.kind === 'fit-all') {
+        fitAllArtboards();
+      } else {
+        focusArtboard(cameraFocusRequest.artboardId ?? activeArtboardIdRef.current);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [activeArtboardIdRef, cameraFocusRequest, fitAllArtboards, focusArtboard]);
+
   const zoomToSelection = useCallback(() => {
     const rig = rigRef.current;
     if (!rig) return;
@@ -268,6 +317,15 @@ export function useCanvasViewport({
     [flushPendingViewport, onZoomChangeRef, redrawOverlayFromRefs, rigRef, updateArtboardBorderWidth]
   );
 
+  const zoomToWorldBox = useCallback(
+    (box: { x: number; y: number; width: number; height: number }) => {
+      const rig = rigRef.current;
+      if (!rig) return;
+      fitBoxInView(rig, box);
+    },
+    [fitBoxInView, rigRef]
+  );
+
   const zoomIn = useCallback(() => stepZoom(1.25), [stepZoom]);
   const zoomOut = useCallback(() => stepZoom(1 / 1.25), [stepZoom]);
 
@@ -278,6 +336,22 @@ export function useCanvasViewport({
         clientX,
         clientY,
         deltaY: (prev?.deltaY ?? 0) + deltaY,
+        factor: prev?.factor ?? 1,
+      };
+      scheduleViewportFlush();
+    },
+    [scheduleViewportFlush]
+  );
+
+  const zoomByFactorAtViewPoint = useCallback(
+    (clientX: number, clientY: number, factor: number) => {
+      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 1e-4) return;
+      const prev = pendingWheelRef.current;
+      pendingWheelRef.current = {
+        clientX,
+        clientY,
+        deltaY: prev?.deltaY ?? 0,
+        factor: (prev?.factor ?? 1) * factor,
       };
       scheduleViewportFlush();
     },
@@ -374,19 +448,74 @@ export function useCanvasViewport({
     [rigRef]
   );
 
+  const getScrollMetrics = useCallback((): ViewportScrollMetrics | null => {
+    const rig = rigRef.current;
+    if (!rig) return null;
+    const { scope } = rig;
+    const zoom = scope.view.zoom || 1;
+    const viewW = scope.view.viewSize.width / zoom;
+    const viewH = scope.view.viewSize.height / zoom;
+    if (viewW <= 0 || viewH <= 0) return null;
+
+    const centerX = scope.view.center.x;
+    const centerY = scope.view.center.y;
+    const viewLeft = centerX - viewW / 2;
+    const viewRight = centerX + viewW / 2;
+    const viewTop = centerY - viewH / 2;
+    const viewBottom = centerY + viewH / 2;
+
+    const artboards = getSceneArtboards(sceneRef.current);
+    const contentBox =
+      artboards.length > 0
+        ? getArtboardsCombinedBBox(artboards)
+        : { x: 0, y: 0, width: 1200, height: 800 };
+
+    const padX = Math.max(contentBox.width * 1.5, viewW * 1.0, 800);
+    const padY = Math.max(contentBox.height * 1.5, viewH * 1.0, 800);
+
+    return {
+      centerX,
+      centerY,
+      viewW,
+      viewH,
+      worldMinX: Math.min(contentBox.x - padX, viewLeft),
+      worldMaxX: Math.max(contentBox.x + contentBox.width + padX, viewRight),
+      worldMinY: Math.min(contentBox.y - padY, viewTop),
+      worldMaxY: Math.max(contentBox.y + contentBox.height + padY, viewBottom),
+    };
+  }, [rigRef, sceneRef]);
+
+  const setViewCenter = useCallback(
+    (x: number, y: number) => {
+      flushPendingViewport();
+      const rig = rigRef.current;
+      if (!rig) return;
+      rig.scope.view.center = new rig.scope.Point(x, y);
+      redrawOverlayFromRefs(rig);
+      rig.scope.view.update();
+      setViewTick((t) => t + 1);
+    },
+    [flushPendingViewport, redrawOverlayFromRefs, rigRef]
+  );
+
   return {
     viewTick,
     fitArtboard,
+    fitAllArtboards,
     focusArtboard,
     focusPoint,
     zoomToSelection,
     resetZoom100,
     zoomIn,
     zoomOut,
+    zoomToWorldBox,
     zoomAtViewPoint,
+    zoomByFactorAtViewPoint,
     panByViewDelta,
     flushPendingViewport,
     rulerViewToProject,
     rulerProjectToView,
+    getScrollMetrics,
+    setViewCenter,
   };
 }

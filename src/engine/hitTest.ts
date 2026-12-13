@@ -33,6 +33,25 @@ export function getGradientHandleHit(
   return null;
 }
 
+export function getLineEndpointHit(
+  ctx: ToolContext,
+  point: Point2D
+): { layerId: string; anchorIndex: number } | null {
+  const tolerance = 9 / Math.max(0.05, ctx.scope.view.zoom);
+  const children = ctx.overlayLayer.children;
+  for (let i = children.length - 1; i >= 0; i--) {
+    const child = children[i];
+    const anchorIndex = child.data?.lineEndpointIndex;
+    const layerId = child.data?.layerId;
+    if (typeof anchorIndex !== 'number' || typeof layerId !== 'string') continue;
+    const dist = Math.hypot(point.x - child.position.x, point.y - child.position.y);
+    if (dist <= tolerance) {
+      return { layerId, anchorIndex };
+    }
+  }
+  return null;
+}
+
 export function getSelectHandleHit(
   ctx: ToolContext,
   point: Point2D

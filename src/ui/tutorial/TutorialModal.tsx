@@ -64,14 +64,11 @@ const CHAPTER_ICONS: Record<
 };
 
 const WEB_LOCKED_CHAPTERS: Record<string, string> = {
-  ai: 'ИИ-ассистент и проверка макета',
+  ai: 'ИИ-ассистент',
   education: 'Практикум и проверка работ',
 };
 
-const WEB_LOCKED_LESSONS: Record<string, string> = {
-  'start.drafts': 'Автосохранение и черновики',
-  'start.printSetup': 'Полиграфия и печатный PDF',
-};
+const WEB_LOCKED_LESSONS: Record<string, string> = {};
 
 const WEB_LOCKED_STEPS: Record<string, string> = {
   'export.vector.ai': 'Экспорт в Adobe Illustrator',
@@ -423,7 +420,7 @@ export function TutorialModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="tutorial-title"
-        className="animate-modal-in flex h-[min(640px,82vh)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
+        className="animate-modal-in flex h-[min(640px,86vh)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-paper-border px-4">
           <div className="flex items-center gap-2">
@@ -518,7 +515,7 @@ export function TutorialModal({
             </div>
           </nav>
 
-          <div className="min-w-0 flex-1 overflow-y-auto p-4">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
             {isSearching ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[11px] text-paper-muted">

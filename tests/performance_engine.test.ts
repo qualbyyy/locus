@@ -312,6 +312,56 @@ describe('26.12.3 Block 1: Performance profiles, cache, incremental sync & UI', 
     expect(onChange).toHaveBeenCalledWith(105);
   });
 
+  it('commits Slider changes on pointer release while emitting live preview during drag', () => {
+    const onChange = vi.fn();
+    const onPreviewChange = vi.fn();
+    const container = renderIntoDom(
+      createElement(Slider, {
+        value: 50,
+        min: 0,
+        max: 100,
+        step: 5,
+        ariaLabel: 'Размытие',
+        onChange,
+        onPreviewChange,
+      })
+    );
+
+    const slider = container.querySelector('[role="slider"]') as HTMLElement;
+    const track = slider.firstElementChild as HTMLElement;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 214,
+      bottom: 14,
+      width: 214,
+      height: 14,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    act(() => {
+      slider.dispatchEvent(
+        new MouseEvent('pointerdown', { clientX: 107, bubbles: true })
+      );
+      slider.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 167, bubbles: true })
+      );
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onPreviewChange).toHaveBeenCalledWith(80);
+    expect(slider.getAttribute('aria-valuenow')).toBe('80');
+
+    act(() => {
+      slider.dispatchEvent(
+        new MouseEvent('pointerup', { clientX: 167, bubbles: true })
+      );
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(80);
+  });
+
   it('preserves 100% export resolution in potato mode', async () => {
     const scene = createDefaultScene();
     scene.width = 400;

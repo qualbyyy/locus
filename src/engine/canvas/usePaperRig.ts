@@ -26,6 +26,132 @@ import { clearSyncSceneCache, syncSceneToPaper } from '../sync';
 import type { OverlayExtras } from '../tools/types';
 import type { EditingTextState } from './InlineTextEditor';
 
+export interface ArtboardLabelLayout {
+  visible: boolean;
+  content: string;
+  screenFontSize: number;
+}
+
+/**
+ * Подбирает текст и размер подписи артборда в зависимости от видимой ширины на экране,
+ * чтобы при сильном отдалении подписи не наезжали на соседние артборды.
+ */
+export function computeArtboardLabelLayout(
+  name: string,
+  artboardWidth: number,
+  artboardHeight: number,
+  zoom: number,
+  isActive: boolean
+): ArtboardLabelLayout {
+  const safeZoom = Math.max(0.005, zoom);
+  const screenWidth = artboardWidth * safeZoom;
+  const availPx = screenWidth - 6;
+
+  if (screenWidth < 34 || availPx < 24) {
+    return { visible: false, content: '', screenFontSize: 11 };
+  }
+
+  const screenFontSize = screenWidth >= 92 ? 11 : screenWidth >= 58 ? 10 : 9;
+  const charWidthPx = screenFontSize * (isActive ? 0.64 : 0.6);
+
+  const fullText = `${name} · ${artboardWidth}×${artboardHeight}`;
+  if (fullText.length * charWidthPx <= availPx) {
+    return { visible: true, content: fullText, screenFontSize };
+  }
+
+  if (name.length * charWidthPx <= availPx) {
+    return { visible: true, content: name, screenFontSize };
+  }
+
+  const maxChars = Math.floor(availPx / charWidthPx);
+  if (maxChars >= 3) {
+    const trimmed = name.slice(0, maxChars - 1).trimEnd();
+    if (trimmed.length > 0) {
+      return { visible: true, content: `${trimmed}…`, screenFontSize };
+    }
+  }
+
+  return { visible: false, content: '', screenFontSize };
+}
+
+function applyArtboardLabelLayout(
+  scope: paper.PaperScope,
+  label: paper.PointText,
+  zoom: number
+): void {
+  const data = label.data as
+    | {
+        artboardX?: number;
+        artboardY?: number;
+        artboardWidth?: number;
+        artboardHeight?: number;
+        artboardName?: string;
+        isActive?: boolean;
+      }
+    | undefined;
+  if (
+    !data ||
+    typeof data.artboardY !== 'number' ||
+    typeof data.artboardWidth !== 'number' ||
+    typeof data.artboardHeight !== 'number' ||
+    typeof data.artboardName !== 'string'
+  ) {
+    label.fontSize = 11 / zoom;
+    return;
+  }
+
+  const layout = computeArtboardLabelLayout(
+    data.artboardName,
+    data.artboardWidth,
+    data.artboardHeight,
+    zoom,
+    Boolean(data.isActive)
+  );
+  label.visible = layout.visible;
+  if (!layout.visible) {
+    label.content = '';
+    return;
+  }
+
+  label.fontSize = layout.screenFontSize / zoom;
+  label.content = layout.content;
+  label.point = new scope.Point(
+    typeof data.artboardX === 'number' ? data.artboardX : label.point.x,
+    data.artboardY - 6 / zoom
+  );
+
+  // Дополнительная проверка по реальным метрикам шрифта в Canvas/Paper.js
+  const maxWorldWidth = Math.max(0, data.artboardWidth - 6 / zoom);
+  if (label.bounds && label.bounds.width > maxWorldWidth && maxWorldWidth > 0) {
+    const name = data.artboardName;
+    if (label.content !== name) {
+      label.content = name;
+    }
+    if (label.bounds.width > maxWorldWidth) {
+      let lo = 1;
+      let hi = Math.max(1, name.length - 1);
+      let best = '';
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const cand = `${name.slice(0, mid).trimEnd()}…`;
+        label.content = cand;
+        if (label.bounds.width <= maxWorldWidth) {
+          best = cand;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (best.length >= 2) {
+        label.content = best;
+      } else {
+        label.content = '';
+        label.visible = false;
+      }
+    }
+  }
+}
+
 export function applyPaperPixelRatio(
   scope: paper.PaperScope,
   targetDpr: number
@@ -235,6 +361,7 @@ export function usePaperRig({
   const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
   const themeId = useSettingsStore((s) => s.settings.themeId);
   const trimView = useEditorStore((s) => s.trimView);
+  const croppingImageId = useEditorStore((s) => s.croppingImageId);
   const livePreview = useEditorStore((s) => s.livePreview);
   const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
   const perfConfig = resolvePerformanceConfig(performanceMode);
@@ -254,6 +381,8 @@ export function usePaperRig({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rigRef = useRef<PaperRig | null>(null);
   const refImageCacheRef = useRef<ReferenceImageCacheEntry | null>(null);
+  const artboardSigRef = useRef<string>('');
+  const trimMaskSigRef = useRef<string>('');
 
   const sceneRef = useRef(scene);
   const selectedIdsRef = useRef(selectedIds);
@@ -261,6 +390,7 @@ export function usePaperRig({
   const activeToolRef = useRef(activeTool);
   const activeGradientTargetRef = useRef(activeGradientTarget);
   const editingGroupIdRef = useRef(editingGroupId);
+  const croppingImageIdRef = useRef(croppingImageId);
   const activeArtboardIdRef = useRef(activeArtboardId);
   const outlineModeRef = useRef(outlineMode);
   const isSpacePanningRef = useRef(isSpacePanning);
@@ -275,6 +405,7 @@ export function usePaperRig({
   activeToolRef.current = activeTool;
   activeGradientTargetRef.current = activeGradientTarget;
   editingGroupIdRef.current = editingGroupId;
+  croppingImageIdRef.current = croppingImageId;
   activeArtboardIdRef.current = activeArtboardId;
   outlineModeRef.current = outlineMode;
   isSpacePanningRef.current = isSpacePanning;
@@ -298,6 +429,7 @@ export function usePaperRig({
         selectedIds: selectedIdsRef.current,
         selectedNode: selectedNodeRef.current,
         editingGroupId: editingGroupIdRef.current,
+        croppingImageId: croppingImageIdRef.current,
         activeArtboardId: activeArtboardIdRef.current,
         activeTool: activeToolRef.current,
         activeGradientTarget: activeGradientTargetRef.current,
@@ -341,26 +473,32 @@ export function usePaperRig({
       rect.strokeWidth = (rect.data?.isActiveArtboard ? 1.5 : 1) / zoom;
     }
     for (const label of rig.artboardLabels) {
-      label.fontSize = 11 / zoom;
-      if (typeof label.data?.artboardY === 'number') {
-        label.point = new rig.scope.Point(
-          label.point.x,
-          label.data.artboardY - 6 / zoom
-        );
-      }
+      applyArtboardLabelLayout(rig.scope, label, zoom);
     }
   }, []);
 
   const drawArtboard = useCallback(
     (rig: PaperRig, targetScene: Scene, activeAbId: string) => {
       const { scope, artboardLayer, sceneLayer } = rig;
+      const curThemeId = useSettingsStore.getState().settings.themeId;
+      const artboards = getSceneArtboards(targetScene);
+      const nextSig = `${curThemeId}|${activeAbId}|${artboards
+        .map(
+          (ab) =>
+            `${ab.id}:${ab.name}:${ab.x}:${ab.y}:${ab.width}:${ab.height}:${ab.background || '#ffffff'}`
+        )
+        .join(';')}`;
+      if (artboardSigRef.current === nextSig) {
+        return;
+      }
+      artboardSigRef.current = nextSig;
+
       scope.activate();
       artboardLayer.activate();
       artboardLayer.removeChildren();
 
       const zoom = Math.max(0.05, scope.view.zoom);
-      const accentHex = getCanvasSelectionColor(useSettingsStore.getState().settings.themeId);
-      const artboards = getSceneArtboards(targetScene);
+      const accentHex = getCanvasSelectionColor(curThemeId);
       const rects: paper.Path.Rectangle[] = [];
       const labels: paper.PointText[] = [];
 
@@ -388,7 +526,15 @@ export function usePaperRig({
             fillColor: new scope.Color(isActive ? accentHex : '#7b746a'),
             applyMatrix: false,
           });
-          label.data = { artboardY: ab.y };
+          label.data = {
+            artboardX: ab.x,
+            artboardY: ab.y,
+            artboardWidth: ab.width,
+            artboardHeight: ab.height,
+            artboardName: ab.name,
+            isActive,
+          };
+          applyArtboardLabelLayout(scope, label, zoom);
           label.locked = true;
           labels.push(label);
         }
@@ -398,7 +544,6 @@ export function usePaperRig({
       rig.artboardLabels = labels;
 
       sceneLayer.activate();
-      scope.view.update();
     },
     []
   );
@@ -406,6 +551,16 @@ export function usePaperRig({
   const drawTrimMask = useCallback(
     (rig: PaperRig, targetScene: Scene, enabled: boolean) => {
       const { scope, trimMaskLayer, sceneLayer } = rig;
+      const curThemeId = useSettingsStore.getState().settings.themeId;
+      const artboards = enabled ? getSceneArtboards(targetScene) : [];
+      const nextSig = enabled
+        ? `1|${curThemeId}|${artboards.map((ab) => `${ab.x}:${ab.y}:${ab.width}:${ab.height}`).join(';')}`
+        : '0';
+      if (trimMaskSigRef.current === nextSig) {
+        return;
+      }
+      trimMaskSigRef.current = nextSig;
+
       scope.activate();
       trimMaskLayer.activate();
       trimMaskLayer.removeChildren();
@@ -423,7 +578,7 @@ export function usePaperRig({
         const outer = new scope.Path.Rectangle(
           new scope.Rectangle(-500000, -500000, 1000000, 1000000)
         );
-        const holes = getSceneArtboards(targetScene).map(
+        const holes = artboards.map(
           (ab) =>
             new scope.Path.Rectangle(new scope.Rectangle(ab.x, ab.y, ab.width, ab.height))
         );
@@ -513,6 +668,8 @@ export function usePaperRig({
       itemMap: new Map(),
     };
     rigRef.current = rig;
+    artboardSigRef.current = '';
+    trimMaskSigRef.current = '';
     drawArtboard(rig, sceneRef.current, activeArtboardIdRef.current);
     drawTrimMask(rig, sceneRef.current, useEditorStore.getState().trimView);
     drawReferenceLayer(
@@ -525,6 +682,7 @@ export function usePaperRig({
       editingTextLayerId: editingTextRef.current?.layerId ?? null,
       outlineMode: outlineModeRef.current,
       editingGroupId: editingGroupIdRef.current,
+      croppingImageId: croppingImageIdRef.current,
       effectMaxDim: perfConfigRef.current.effectMaxDim,
     });
     redrawOverlayFromRefs(rig);
@@ -534,6 +692,8 @@ export function usePaperRig({
       onBeforeDestroyRef.current?.(rig);
       rigRef.current = null;
       refImageCacheRef.current = null;
+      artboardSigRef.current = '';
+      trimMaskSigRef.current = '';
       releaseEffectCacheScope(sceneLayer);
       clearSyncSceneCache(sceneLayer);
       scope.project?.remove();
@@ -569,6 +729,7 @@ export function usePaperRig({
           : null,
         outlineMode: outlineModeRef.current,
         editingGroupId: editingGroupIdRef.current,
+        croppingImageId: croppingImageIdRef.current,
         effectMaxDim: perfConfigRef.current.effectMaxDim,
         forceRebuild: true,
       });
@@ -588,7 +749,7 @@ export function usePaperRig({
     if (!rig) return;
     const effectiveScene = applyLivePreviewToScene(scene, livePreview);
     drawArtboard(rig, effectiveScene, activeArtboardIdRef.current);
-    drawTrimMask(rig, effectiveScene, trimView);
+    drawTrimMask(rig, effectiveScene, useEditorStore.getState().trimView);
     const curEdit = editingTextRef.current;
     overlayExtrasRef.current.editingTextCaret = curEdit
       ? {
@@ -604,6 +765,7 @@ export function usePaperRig({
         : null,
       outlineMode,
       editingGroupId,
+      croppingImageId,
       effectMaxDim: perfConfig.effectMaxDim,
     });
     overlayExtrasRef.current.draftOverrides = undefined;
@@ -611,6 +773,7 @@ export function usePaperRig({
     redrawOverlayFromRefs(rig);
     rig.scope.view.update();
   }, [
+    croppingImageId,
     drawArtboard,
     drawTrimMask,
     editingGroupId,
@@ -621,7 +784,6 @@ export function usePaperRig({
     perfConfig.effectMaxDim,
     redrawOverlayFromRefs,
     scene,
-    trimView,
   ]);
 
   useEffect(() => {
@@ -646,6 +808,7 @@ export function usePaperRig({
         editingTextDraft: { layerId: editingText.layerId, content: editingText.draft },
         outlineMode: outlineModeRef.current,
         editingGroupId: editingGroupIdRef.current,
+        croppingImageId: croppingImageIdRef.current,
         effectMaxDim: perfConfigRef.current.effectMaxDim,
       });
     }

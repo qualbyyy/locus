@@ -94,7 +94,7 @@ export function useAutosaveGuard({
   }, []);
 
   useEffect(() => {
-    if (!isTauri() || !autosaveEnabled) return;
+    if (!autosaveEnabled) return;
     const intervalMs = Math.max(15, autosaveIntervalSec) * 1000;
     const timer = window.setInterval(() => {
       runIdleSave();
@@ -103,7 +103,7 @@ export function useAutosaveGuard({
   }, [autosaveEnabled, autosaveIntervalSec, runIdleSave]);
 
   useEffect(() => {
-    if (!isTauri() || !autosaveEnabled || !isDirty || scene.layers.length === 0) return;
+    if (!autosaveEnabled || !isDirty || scene.layers.length === 0) return;
     const timer = window.setTimeout(() => {
       runIdleSave();
     }, autosaveDebounceMs);
@@ -111,7 +111,6 @@ export function useAutosaveGuard({
   }, [autosaveDebounceMs, autosaveEnabled, isDirty, runIdleSave, scene]);
 
   useEffect(() => {
-    if (!isTauri()) return;
     const flushDraft = () => {
       cancelIdleRef.current?.();
       cancelIdleRef.current = null;

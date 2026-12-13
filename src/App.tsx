@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -43,6 +45,7 @@ import {
   flipLayers,
   groupLayers,
   loadScene,
+  moveLayerTo,
   offsetPathLayers,
   outlineStrokeLayers,
   redoCommand,
@@ -95,21 +98,11 @@ import { isCanvasZoomWheel } from './engine/zoom';
 import { PaperCanvas, type PaperCanvasHandle } from './engine/PaperCanvas';
 import { AiTaskIndicator } from './ui/AiTaskIndicator';
 import { CanvasHintBar } from './ui/CanvasHintBar';
-import { CommandBar } from './ui/CommandBar';
 import { ContextMenu } from './ui/ContextMenu';
 import { isVectorEffectKind, type EffectTarget } from './ui/inspector/EffectControls';
-import { EffectModal } from './ui/inspector/EffectModal';
 import { Inspector } from './ui/Inspector';
 import { LayersPanel } from './ui/LayersPanel';
-import { PreflightModal } from './ui/PreflightModal';
-import { PrintExportModal } from './ui/PrintExportModal';
-import { RasterExportModal } from './ui/RasterExportModal';
-import { VectorExportModal } from './ui/VectorExportModal';
-import { SnapshotsModal } from './ui/SnapshotsModal';
-import { BatchExportModal } from './ui/BatchExportModal';
-import { QrCodeModal } from './ui/QrCodeModal';
-import { FindReplacePanel } from './ui/FindReplacePanel';
-import { SettingsModal, type SettingsTabId } from './ui/SettingsModal';
+import type { SettingsTabId } from './ui/SettingsModal';
 import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
@@ -117,20 +110,73 @@ import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
 import { DemoLockedModal } from './ui/DemoLockedModal';
 import { WebWelcomeModal } from './ui/WebWelcomeModal';
 import { IS_WEB_DEMO, isTauri, pickOpenFiles } from './platform/io';
-import { SubmitWorkModal } from './ui/education/SubmitWorkModal';
-import { TaskBuilderModal } from './ui/education/TaskBuilderModal';
-import { TaskPanel } from './ui/education/TaskPanel';
-import { TeacherReviewPanel } from './ui/education/TeacherReviewPanel';
 import { loadReviewBatchFromFiles } from './education/reviewBatch';
 import { useReviewStore } from './education/reviewStore';
 import { evaluateTask } from './education/taskEvaluator';
 import { useEducationLibraryStore } from './education/libraryStore';
 import { activateLoadedTask, useTaskStore } from './education/taskStore';
 import type { LocusTask } from './education/taskTypes';
-import { TutorialModal } from './ui/tutorial/TutorialModal';
-import { TutorialSpotlight } from './ui/tutorial/TutorialSpotlight';
 import { dismissTutorialWelcome } from './tutorial/progress';
 import { useTutorialStore } from './tutorial/store';
+
+const CommandBar = lazy(() =>
+  import('./ui/CommandBar').then((m) => ({ default: m.CommandBar }))
+);
+const EffectModal = lazy(() =>
+  import('./ui/inspector/EffectModal').then((m) => ({ default: m.EffectModal }))
+);
+const PreflightModal = lazy(() =>
+  import('./ui/PreflightModal').then((m) => ({ default: m.PreflightModal }))
+);
+const PrintExportModal = lazy(() =>
+  import('./ui/PrintExportModal').then((m) => ({ default: m.PrintExportModal }))
+);
+const RasterExportModal = lazy(() =>
+  import('./ui/RasterExportModal').then((m) => ({ default: m.RasterExportModal }))
+);
+const VectorExportModal = lazy(() =>
+  import('./ui/VectorExportModal').then((m) => ({ default: m.VectorExportModal }))
+);
+const SnapshotsModal = lazy(() =>
+  import('./ui/SnapshotsModal').then((m) => ({ default: m.SnapshotsModal }))
+);
+const RecolorModal = lazy(() =>
+  import('./ui/RecolorModal').then((m) => ({ default: m.RecolorModal }))
+);
+const BatchExportModal = lazy(() =>
+  import('./ui/BatchExportModal').then((m) => ({ default: m.BatchExportModal }))
+);
+const QrCodeModal = lazy(() =>
+  import('./ui/QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
+);
+const FindReplacePanel = lazy(() =>
+  import('./ui/FindReplacePanel').then((m) => ({ default: m.FindReplacePanel }))
+);
+const SettingsModal = lazy(() =>
+  import('./ui/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const SubmitWorkModal = lazy(() =>
+  import('./ui/education/SubmitWorkModal').then((m) => ({ default: m.SubmitWorkModal }))
+);
+const TaskBuilderModal = lazy(() =>
+  import('./ui/education/TaskBuilderModal').then((m) => ({ default: m.TaskBuilderModal }))
+);
+const TaskPanel = lazy(() =>
+  import('./ui/education/TaskPanel').then((m) => ({ default: m.TaskPanel }))
+);
+const TeacherReviewPanel = lazy(() =>
+  import('./ui/education/TeacherReviewPanel').then((m) => ({
+    default: m.TeacherReviewPanel,
+  }))
+);
+const TutorialModal = lazy(() =>
+  import('./ui/tutorial/TutorialModal').then((m) => ({ default: m.TutorialModal }))
+);
+const TutorialSpotlight = lazy(() =>
+  import('./ui/tutorial/TutorialSpotlight').then((m) => ({
+    default: m.TutorialSpotlight,
+  }))
+);
 
 export { resetLaunchFileCacheForTest };
 
@@ -151,13 +197,13 @@ export function App() {
   const textToolMode = useEditorStore((s) => s.textToolMode);
   const knifeToolMode = useEditorStore((s) => s.knifeToolMode);
   const pencilSmoothness = useEditorStore((s) => s.pencilSmoothness);
-  const zoomPercent = useEditorStore((s) => s.zoomPercent);
   const isDirty = useEditorStore((s) => s.isDirty);
   const trimView = useEditorStore((s) => s.trimView);
   const setTrimView = useEditorStore((s) => s.setTrimView);
   const activeArtboardId = useEditorStore((s) => s.activeArtboardId);
   const editingGroupId = useEditorStore((s) => s.editingGroupId);
   const isAcademyOpen = useTutorialStore((state) => state.isAcademyOpen);
+  const hasTutorialHighlight = useTutorialStore((state) => state.highlight !== null);
 
   const setSelectedIds = useEditorStore((s) => s.setSelectedIds);
   const setSelectedNode = useEditorStore((s) => s.setSelectedNode);
@@ -227,6 +273,7 @@ export function App() {
   const [submitWorkOpen, setSubmitWorkOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [recolorOpen, setRecolorOpen] = useState(false);
   const [rasterExportFormat, setRasterExportFormat] = useState<'png' | 'jpg' | 'webp'>('png');
   const [rasterExportScope, setRasterExportScope] =
     useState<'artboard' | 'selection'>('artboard');
@@ -418,6 +465,43 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let lastToastAt = 0;
+    const notifyError = (rawMessage: string) => {
+      if (/ResizeObserver loop/i.test(rawMessage)) return;
+      const now = Date.now();
+      if (now - lastToastAt < 4000) return;
+      lastToastAt = now;
+      const clean = rawMessage.trim().slice(0, 90);
+      showNotice(clean ? `Ошибка: ${clean}` : 'Произошла непредвиденная ошибка');
+    };
+
+    const handleWindowError = (event: ErrorEvent) => {
+      const msg = event.error instanceof Error ? event.error.message : event.message || '';
+      console.error('[GlobalError]', event.error ?? msg);
+      notifyError(msg);
+    };
+
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const msg =
+        reason instanceof Error
+          ? reason.message
+          : typeof reason === 'string'
+            ? reason
+            : 'Необработанная ошибка промиса';
+      console.error('[UnhandledRejection]', reason);
+      notifyError(msg);
+    };
+
+    window.addEventListener('error', handleWindowError);
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    return () => {
+      window.removeEventListener('error', handleWindowError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    };
+  }, [showNotice]);
+
   const openRasterExport = useCallback(
     (format: 'png' | 'jpg' | 'webp', scope: 'artboard' | 'selection' = 'artboard') => {
       setRasterExportScope(scope);
@@ -428,6 +512,10 @@ export function App() {
   );
 
   const openPrintExport = useCallback(() => {
+    if (!isTauri()) {
+      setLockedFeatureName('Печатный PDF (для типографии)');
+      return;
+    }
     setContextMenu(null);
     setPrintExportOpen(true);
   }, []);
@@ -447,10 +535,6 @@ export function App() {
   }, []);
 
   const handleRunPreflight = useCallback(() => {
-    if (!isTauri()) {
-      setLockedFeatureName('Проверка макета (Preflight)');
-      return;
-    }
     setContextMenu(null);
     setPreflightOpen(true);
   }, []);
@@ -582,10 +666,7 @@ export function App() {
 
   useEffect(() => {
     const preventWebviewZoom = (event: WheelEvent) => {
-      if (
-        isCanvasZoomWheel(event) &&
-        !(event.target instanceof HTMLCanvasElement)
-      ) {
+      if (isCanvasZoomWheel(event)) {
         event.preventDefault();
       }
     };
@@ -593,11 +674,18 @@ export function App() {
       event.preventDefault();
     };
 
-    window.addEventListener('wheel', preventWebviewZoom, { passive: false });
-    window.addEventListener('gesturestart', preventGesture);
+    window.addEventListener('wheel', preventWebviewZoom, {
+      passive: false,
+      capture: true,
+    });
+    window.addEventListener('gesturestart', preventGesture, { passive: false });
+    window.addEventListener('gesturechange', preventGesture, { passive: false });
+    window.addEventListener('gestureend', preventGesture, { passive: false });
     return () => {
-      window.removeEventListener('wheel', preventWebviewZoom);
+      window.removeEventListener('wheel', preventWebviewZoom, { capture: true });
       window.removeEventListener('gesturestart', preventGesture);
+      window.removeEventListener('gesturechange', preventGesture);
+      window.removeEventListener('gestureend', preventGesture);
     };
   }, []);
 
@@ -778,14 +866,30 @@ export function App() {
       patch: Partial<
         Pick<
           Artboard,
-          'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+          | 'name'
+          | 'x'
+          | 'y'
+          | 'width'
+          | 'height'
+          | 'background'
+          | 'layoutGrid'
+          | 'foldLines'
+          | 'compositionOverlay'
         >
       > & { dpi?: number; unit?: DocumentUnit; print?: PrintSettings }
     ) => {
       const abPatch: Partial<
         Pick<
           Artboard,
-          'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+          | 'name'
+          | 'x'
+          | 'y'
+          | 'width'
+          | 'height'
+          | 'background'
+          | 'layoutGrid'
+          | 'foldLines'
+          | 'compositionOverlay'
         >
       > = {};
       if (patch.name !== undefined) abPatch.name = patch.name;
@@ -796,6 +900,9 @@ export function App() {
       if (patch.background !== undefined) abPatch.background = patch.background;
       if (patch.layoutGrid !== undefined) abPatch.layoutGrid = patch.layoutGrid;
       if (patch.foldLines !== undefined) abPatch.foldLines = patch.foldLines;
+      if (patch.compositionOverlay !== undefined) {
+        abPatch.compositionOverlay = patch.compositionOverlay;
+      }
       const hasAbPatch = Object.keys(abPatch).length > 0;
       const hasScenePatch =
         patch.dpi !== undefined || patch.unit !== undefined || patch.print !== undefined;
@@ -933,6 +1040,7 @@ export function App() {
     preflightOpen,
     qrModalOpen,
     findReplaceOpen,
+    recolorOpen,
     snapshotsOpen,
     batchExportOpen,
     taskBuilderOpen,
@@ -1048,6 +1156,7 @@ export function App() {
     openBatchExportModal: () => setBatchExportOpen(true),
     openQrModal: () => setQrModalOpen(true),
     openFindReplace: () => setFindReplaceOpen(true),
+    openRecolor: () => setRecolorOpen(true),
     handlePlaceImage,
     handleImportSvg,
     handleQuickExportPng,
@@ -1197,6 +1306,12 @@ export function App() {
           return;
         case 'exportSelection':
           handleExportSelectionRaster(ids);
+          return;
+        case 'recolor':
+          if (ids.length > 0 && !ids.every((id) => useEditorStore.getState().selectedIds.includes(id))) {
+            setSelectedIds(ids);
+          }
+          setRecolorOpen(true);
           return;
         case 'cut': {
           if (copySelectedLayers(ids) > 0) deleteLayers(ids);
@@ -1504,56 +1619,60 @@ export function App() {
       </div>
 
       {activeSubmission && leftPanelTab === 'review' ? (
-        <TeacherReviewPanel
-          scene={scene}
-          onNotice={showNotice}
-          onFocusPoint={(x, y) => {
-            canvasRef.current?.focusPoint(x, y);
-          }}
-          onReworkTask={handleReworkSubmission}
-          onAfterBatchSwitch={() => {
-            requestAnimationFrame(() => {
-              canvasRef.current?.fitArtboard();
-            });
-          }}
-          onFocusLayer={(layerId) => {
-            setSelectedIds([layerId]);
-            setSelectedNode(null);
-            requestAnimationFrame(() => {
-              canvasRef.current?.zoomToSelection();
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <TeacherReviewPanel
+            scene={scene}
+            onNotice={showNotice}
+            onFocusPoint={(x, y) => {
+              canvasRef.current?.focusPoint(x, y);
+            }}
+            onReworkTask={handleReworkSubmission}
+            onAfterBatchSwitch={() => {
+              requestAnimationFrame(() => {
+                canvasRef.current?.fitArtboard();
+              });
+            }}
+            onFocusLayer={(layerId) => {
+              setSelectedIds([layerId]);
+              setSelectedNode(null);
+              requestAnimationFrame(() => {
+                canvasRef.current?.zoomToSelection();
+              });
+            }}
+          />
+        </Suspense>
       ) : activeTask && leftPanelTab === 'task' ? (
-        <TaskPanel
-          scene={scene}
-          embedded
-          onRunPreflight={handleRunPreflight}
-          onOpenDocSetup={() => {
-            deselectAllLayers();
-            setPanelsCollapsed(false);
-            setShowInspector(true);
-            requestAnimationFrame(() => {
-              const scroller = document.querySelector(
-                '[data-tour="inspector.root"] .panel-scroll'
-              );
-              if (scroller instanceof HTMLElement) {
-                scroller.scrollTop = 0;
-              }
-            });
-            showNotice('Параметры листа открыты в Инспекторе справа');
-          }}
-          onOpenInspector={() => {
-            setPanelsCollapsed(false);
-            setShowInspector(true);
-          }}
-          onOpenLayers={() => {
-            setPanelsCollapsed(false);
-            setShowLayers(true);
-            setLeftPanelTab('layers');
-          }}
-          onNotice={showNotice}
-        />
+        <Suspense fallback={null}>
+          <TaskPanel
+            scene={scene}
+            embedded
+            onRunPreflight={handleRunPreflight}
+            onOpenDocSetup={() => {
+              deselectAllLayers();
+              setPanelsCollapsed(false);
+              setShowInspector(true);
+              requestAnimationFrame(() => {
+                const scroller = document.querySelector(
+                  '[data-tour="inspector.root"] .panel-scroll'
+                );
+                if (scroller instanceof HTMLElement) {
+                  scroller.scrollTop = 0;
+                }
+              });
+              showNotice('Параметры листа открыты в Инспекторе справа');
+            }}
+            onOpenInspector={() => {
+              setPanelsCollapsed(false);
+              setShowInspector(true);
+            }}
+            onOpenLayers={() => {
+              setPanelsCollapsed(false);
+              setShowLayers(true);
+              setLeftPanelTab('layers');
+            }}
+            onNotice={showNotice}
+          />
+        </Suspense>
       ) : leftPanelTab === 'assets' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
           {masterComponents.length === 0 ? (
@@ -1609,6 +1728,7 @@ export function App() {
           onToggleLocked={handleToggleLayerLocked}
           onRenameLayer={handleRenameLayer}
           onMoveLayer={handleMoveLayer}
+          onMoveLayerTo={moveLayerTo}
           onDeleteLayer={handleDeleteLayerById}
           onDeleteSelected={deleteLayers}
           onReleaseMask={handleReleaseMaskById}
@@ -1677,6 +1797,7 @@ export function App() {
       onExpandAppearance={handleExpandAppearance}
       onCopySvg={() => handleCopySvg()}
       onExportSelectionRaster={() => handleExportSelectionRaster()}
+      onOpenRecolor={() => setRecolorOpen(true)}
     />
   );
 
@@ -2037,7 +2158,6 @@ export function App() {
         <TopBar
           documentName={scene.name}
           isDirty={isDirty}
-          zoomPercent={zoomPercent}
           canUndo={canUndo}
           canRedo={canRedo}
           menuState={menuState}
@@ -2389,15 +2509,22 @@ export function App() {
           )}
           <button
             type="button"
+            aria-pressed={trimView}
             onClick={() => setTrimView(!trimView)}
             title="Режим обрезки (Trim View · Shift+W)"
-            className={`ml-1 rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+            className={`ml-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-none transition-colors ${
               trimView
-                ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)] font-medium'
-                : 'text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
+                : 'border-paper-border bg-paper-bg/80 text-paper-ink/80 hover:border-paper-accent/50 hover:bg-paper-hover hover:text-paper-ink'
             }`}
           >
-            Trim
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                trimView ? 'bg-[var(--tool-active-fg)]' : 'bg-paper-muted/60'
+              }`}
+            />
+            <span>Trim</span>
           </button>
         </div>
         <CanvasHintBar
@@ -2448,17 +2575,19 @@ export function App() {
         </div>
       )}
 
-      {!IS_WEB_DEMO && (
-        <CommandBar
-          isOpen={!aiDisabled && isCommandBarOpen}
-          preflightTrigger={preflightTrigger}
-          onPreflightConsumed={() => setPreflightTrigger(0)}
-          onClose={closeCommandBar}
-          onOpenSettings={(tab) => {
-            setIsCommandBarOpen(false);
-            openSettingsTab(tab ?? null);
-          }}
-        />
+      {!IS_WEB_DEMO && !aiDisabled && (isCommandBarOpen || preflightTrigger > 0) && (
+        <Suspense fallback={null}>
+          <CommandBar
+            isOpen={isCommandBarOpen}
+            preflightTrigger={preflightTrigger}
+            onPreflightConsumed={() => setPreflightTrigger(0)}
+            onClose={closeCommandBar}
+            onOpenSettings={(tab) => {
+              setIsCommandBarOpen(false);
+              openSettingsTab(tab ?? null);
+            }}
+          />
+        </Suspense>
       )}
 
       {!IS_WEB_DEMO && !aiDisabled && <AiTaskIndicator onOpen={openCommandBar} />}
@@ -2534,58 +2663,58 @@ export function App() {
         onDismiss={() => setIsWebWelcomeOpen(false)}
       />
 
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        initialTab={settingsInitialTab}
-        onClose={() => {
-          setIsSettingsModalOpen(false);
-          setSettingsInitialTab(null);
-        }}
-        onRestoreDraft={handleRestoreDraft}
-        onOpenTutorial={openTutorial}
-        onLockedFeature={setLockedFeatureName}
-      />
+      {isSettingsModalOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen={isSettingsModalOpen}
+            initialTab={settingsInitialTab}
+            onClose={() => {
+              setIsSettingsModalOpen(false);
+              setSettingsInitialTab(null);
+            }}
+            onRestoreDraft={handleRestoreDraft}
+            onOpenTutorial={openTutorial}
+            onLockedFeature={setLockedFeatureName}
+          />
+        </Suspense>
+      )}
 
-      <TutorialModal onLockedFeature={setLockedFeatureName} />
+      {isAcademyOpen && (
+        <Suspense fallback={null}>
+          <TutorialModal onLockedFeature={setLockedFeatureName} />
+        </Suspense>
+      )}
 
-      <TutorialSpotlight
-        onEnsurePanel={(panel) => {
-          if (panel === 'toolbar') setShowToolbar(true);
-          else if (panel === 'layers') setShowLayers(true);
-          else if (panel === 'inspector') setShowInspector(true);
-        }}
-      />
+      {hasTutorialHighlight && (
+        <Suspense fallback={null}>
+          <TutorialSpotlight
+            onEnsurePanel={(panel) => {
+              if (panel === 'toolbar') setShowToolbar(true);
+              else if (panel === 'layers') setShowLayers(true);
+              else if (panel === 'inspector') setShowInspector(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <RasterExportModal
-        isOpen={rasterExportOpen}
-        scene={scene}
-        selectedIds={selectedIds}
-        activeArtboardId={activeArtboardId}
-        initialFormat={rasterExportFormat}
-        initialScope={rasterExportScope}
-        onClose={() => setRasterExportOpen(false)}
-        onExported={(target) => showNotice(`Экспортировано: ${target}`)}
-        onError={(msg) => showNotice(msg)}
-      />
-
-      {!IS_WEB_DEMO && (
-        <>
-          <PrintExportModal
-            isOpen={printExportOpen}
+      {rasterExportOpen && (
+        <Suspense fallback={null}>
+          <RasterExportModal
+            isOpen={rasterExportOpen}
             scene={scene}
+            selectedIds={selectedIds}
             activeArtboardId={activeArtboardId}
-            onClose={() => setPrintExportOpen(false)}
-            onExported={(target) => showNotice(`Экспортирован печатный PDF: ${target}`)}
+            initialFormat={rasterExportFormat}
+            initialScope={rasterExportScope}
+            onClose={() => setRasterExportOpen(false)}
+            onExported={(target) => showNotice(`Экспортировано: ${target}`)}
             onError={(msg) => showNotice(msg)}
           />
+        </Suspense>
+      )}
 
-          <SubmitWorkModal
-            isOpen={submitWorkOpen}
-            scene={scene}
-            onClose={() => setSubmitWorkOpen(false)}
-            onNotice={showNotice}
-          />
-
+      {preflightOpen && (
+        <Suspense fallback={null}>
           <PreflightModal
             isOpen={preflightOpen}
             scene={scene}
@@ -2608,23 +2737,49 @@ export function App() {
             }}
             onOpenPrintExport={openPrintExport}
           />
+        </Suspense>
+      )}
 
-          <TaskBuilderModal
-            isOpen={taskBuilderOpen}
-            currentScene={scene}
-            editingTask={editingTaskForBuilder}
-            onClose={() => {
-              setTaskBuilderOpen(false);
-              setEditingTaskForBuilder(null);
-            }}
-            onSaveToLibrary={(task) => {
-              const saved = useEducationLibraryStore.getState().saveTask(task);
-              showNotice(`Задание «${saved.title}» сохранено в практикум`);
-            }}
-            onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
-            onError={showNotice}
-          />
-        </>
+      {!IS_WEB_DEMO && (
+        <Suspense fallback={null}>
+          {printExportOpen && (
+            <PrintExportModal
+              isOpen={printExportOpen}
+              scene={scene}
+              activeArtboardId={activeArtboardId}
+              onClose={() => setPrintExportOpen(false)}
+              onExported={(target) => showNotice(`Экспортирован печатный PDF: ${target}`)}
+              onError={(msg) => showNotice(msg)}
+            />
+          )}
+
+          {submitWorkOpen && (
+            <SubmitWorkModal
+              isOpen={submitWorkOpen}
+              scene={scene}
+              onClose={() => setSubmitWorkOpen(false)}
+              onNotice={showNotice}
+            />
+          )}
+
+          {taskBuilderOpen && (
+            <TaskBuilderModal
+              isOpen={taskBuilderOpen}
+              currentScene={scene}
+              editingTask={editingTaskForBuilder}
+              onClose={() => {
+                setTaskBuilderOpen(false);
+                setEditingTaskForBuilder(null);
+              }}
+              onSaveToLibrary={(task) => {
+                const saved = useEducationLibraryStore.getState().saveTask(task);
+                showNotice(`Задание «${saved.title}» сохранено в практикум`);
+              }}
+              onSaved={(target) => showNotice(`Задание сохранено: ${target}`)}
+              onError={showNotice}
+            />
+          )}
+        </Suspense>
       )}
 
       <UnsavedChangesModal
@@ -2636,64 +2791,99 @@ export function App() {
         onSave={() => void resolveUnsaved('save')}
       />
 
-      <EffectModal
-        target={effectModalTarget}
-        layers={selectedLayers}
-        onClose={() => setEffectModalTarget(null)}
-        onApply={(ids, patch) => {
-          updateLayerEffects(ids, patch);
-        }}
-      />
+      {effectModalTarget && (
+        <Suspense fallback={null}>
+          <EffectModal
+            target={effectModalTarget}
+            layers={selectedLayers}
+            onClose={() => setEffectModalTarget(null)}
+            onApply={(ids, patch) => {
+              updateLayerEffects(ids, patch);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <VectorExportModal
-        isOpen={vectorExportFormat !== null}
-        initialFormat={vectorExportFormat}
-        scene={scene}
-        activeArtboardId={activeArtboardId}
-        onClose={() => setVectorExportFormat(null)}
-        onSaved={(target, formatLabel) => {
-          showNotice(`Сохранено (${formatLabel}): ${target}`);
-        }}
-        onError={showNotice}
-        onLockedFeature={setLockedFeatureName}
-      />
+      {vectorExportFormat !== null && (
+        <Suspense fallback={null}>
+          <VectorExportModal
+            isOpen={vectorExportFormat !== null}
+            initialFormat={vectorExportFormat}
+            scene={scene}
+            activeArtboardId={activeArtboardId}
+            onClose={() => setVectorExportFormat(null)}
+            onSaved={(target, formatLabel) => {
+              showNotice(`Сохранено (${formatLabel}): ${target}`);
+            }}
+            onError={showNotice}
+            onLockedFeature={setLockedFeatureName}
+          />
+        </Suspense>
+      )}
 
-      <SnapshotsModal
-        open={snapshotsOpen}
-        onClose={() => setSnapshotsOpen(false)}
-        onNotice={showNotice}
-      />
+      {snapshotsOpen && (
+        <Suspense fallback={null}>
+          <SnapshotsModal
+            open={snapshotsOpen}
+            onClose={() => setSnapshotsOpen(false)}
+            onNotice={showNotice}
+          />
+        </Suspense>
+      )}
 
-      <BatchExportModal
-        open={batchExportOpen}
-        onClose={() => setBatchExportOpen(false)}
-        onNotice={showNotice}
-      />
+      {recolorOpen && (
+        <Suspense fallback={null}>
+          <RecolorModal
+            open={recolorOpen}
+            onClose={() => setRecolorOpen(false)}
+            onNotice={showNotice}
+          />
+        </Suspense>
+      )}
 
-      <QrCodeModal
-        isOpen={qrModalOpen}
-        scene={scene}
-        activeArtboardId={activeArtboardId}
-        onClose={() => setQrModalOpen(false)}
-        onInserted={(msg) => {
-          setActiveTool('select');
-          showNotice(msg);
-        }}
-      />
+      {batchExportOpen && (
+        <Suspense fallback={null}>
+          <BatchExportModal
+            open={batchExportOpen}
+            onClose={() => setBatchExportOpen(false)}
+            onNotice={showNotice}
+            onLockedFeature={setLockedFeatureName}
+          />
+        </Suspense>
+      )}
 
-      <FindReplacePanel
-        isOpen={findReplaceOpen}
-        scene={scene}
-        onClose={() => setFindReplaceOpen(false)}
-        onFocusLayer={(layerId) => {
-          setSelectedIds([layerId]);
-          setSelectedNode(null);
-          requestAnimationFrame(() => {
-            canvasRef.current?.zoomToSelection();
-          });
-        }}
-        onNotice={showNotice}
-      />
+      {qrModalOpen && (
+        <Suspense fallback={null}>
+          <QrCodeModal
+            isOpen={qrModalOpen}
+            scene={scene}
+            activeArtboardId={activeArtboardId}
+            onClose={() => setQrModalOpen(false)}
+            onInserted={(msg) => {
+              setActiveTool('select');
+              showNotice(msg);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {findReplaceOpen && (
+        <Suspense fallback={null}>
+          <FindReplacePanel
+            isOpen={findReplaceOpen}
+            scene={scene}
+            onClose={() => setFindReplaceOpen(false)}
+            onFocusLayer={(layerId) => {
+              setSelectedIds([layerId]);
+              setSelectedNode(null);
+              requestAnimationFrame(() => {
+                canvasRef.current?.zoomToSelection();
+              });
+            }}
+            onNotice={showNotice}
+          />
+        </Suspense>
+      )}
 
       <DemoLockedModal
         featureName={lockedFeatureName}

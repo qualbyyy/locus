@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   DEFAULT_EFFECT_PATCH as BASE_DEFAULT_EFFECT_PATCH,
   WARP_STYLES,
@@ -302,12 +303,18 @@ export function LiveSliderRow({
   onChange: (val: number) => void;
   onChangeEnd: () => void;
 }) {
+  const [previewVal, setPreviewVal] = useState<number | null>(null);
+  useEffect(() => {
+    setPreviewVal(null);
+  }, [value]);
+  const shown = previewVal !== null ? previewVal : value;
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between text-[11px]">
         <span className="text-paper-muted">{label}</span>
-        <span className="font-display text-paper-ink">
-          {value}
+        <span className="font-display tabular-nums text-paper-ink">
+          {shown}
           {unit}
         </span>
       </div>
@@ -317,8 +324,13 @@ export function LiveSliderRow({
         max={max}
         step={step}
         ariaLabel={label}
+        formatValue={(v) => `${v}${unit}`}
+        onPreviewChange={setPreviewVal}
         onChangeStart={onChangeStart}
-        onChange={onChange}
+        onChange={(v) => {
+          setPreviewVal(null);
+          onChange(v);
+        }}
         onChangeEnd={onChangeEnd}
       />
     </div>

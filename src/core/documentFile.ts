@@ -64,6 +64,9 @@ export async function openWorkspaceBytes(
   bytes: Uint8Array
 ): Promise<OpenedWorkspaceFile> {
   if (/\.locus-task$/i.test(fileName)) {
+    if (IS_WEB_DEMO) {
+      throw new Error('Практикум (.locus-task) недоступен в веб-демо');
+    }
     const task = await parseLocusTaskBytes(bytes);
     return { kind: 'task', task };
   }

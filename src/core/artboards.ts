@@ -197,6 +197,10 @@ export function extractArtboardScene(scene: Scene, artboard: Artboard): Scene {
         includedIds.add(mask.id);
         cursor = mask.clipMaskId;
       }
+      if (layer.type === 'text' && layer.pathId && !includedIds.has(layer.pathId)) {
+        const host = byId.get(layer.pathId);
+        if (host) includedIds.add(host.id);
+      }
     }
   }
 

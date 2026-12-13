@@ -49,6 +49,7 @@ export interface MenuBarActions {
   onOpenBatchExport?: () => void;
   onOpenQrModal?: () => void;
   onOpenFindReplace?: () => void;
+  onOpenRecolor?: () => void;
   onImportImage: () => void;
   onImportSvg: () => void;
   onQuickExportPng: () => void;
@@ -190,7 +191,7 @@ function MenuDropdown({
               onClick={() => {
                 if (item.disabled) return;
                 if (hasSub) {
-                  setHoveredIdx((cur) => (cur === idx ? null : idx));
+                  setHoveredIdx(idx);
                   return;
                 }
                 item.onClick?.();
@@ -258,6 +259,7 @@ export function MenuBar({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [compactOpen, setCompactOpen] = useState(false);
   const rootRef = useRef<HTMLElement | null>(null);
+  const hoverSwitchedRef = useRef(false);
 
   useEffect(() => {
     if (!openMenuId && !compactOpen) return;
@@ -290,7 +292,13 @@ export function MenuBar({
         label: 'Файл',
         items: [
           { label: 'Новый…', shortcut: isTauri() ? 'Ctrl+N' : undefined, onClick: actions.onNewDocument },
-          { label: 'Открыть (.locus, .svg, .ai, .fig)…', shortcut: 'Ctrl+O', onClick: actions.onOpenDocument },
+          {
+            label: isTauri()
+              ? 'Открыть (.locus, .svg, .ai, .fig)…'
+              : 'Открыть (.locus, .svg)…',
+            shortcut: 'Ctrl+O',
+            onClick: actions.onOpenDocument,
+          },
           { type: 'sep' },
           { label: 'Сохранить', shortcut: 'Ctrl+S', onClick: actions.onSaveDocument },
           { label: 'Сохранить как…', shortcut: 'Ctrl+Shift+S', onClick: () => actions.onOpenSaveAs?.('locus') },
@@ -309,10 +317,17 @@ export function MenuBar({
             : []),
           ...(actions.onOpenReviewBatch
             ? [
-                {
-                  label: 'Проверить работы (стопка .locus)…',
-                  onClick: actions.onOpenReviewBatch,
-                },
+                isTauri()
+                  ? {
+                      label: 'Проверить работы (стопка .locus)…',
+                      onClick: actions.onOpenReviewBatch,
+                    }
+                  : {
+                      label: 'Проверить работы (стопка .locus)…',
+                      locked: true,
+                      onClick: () =>
+                        actions.onLockedFeature?.('Проверка работ студентов'),
+                    },
               ]
             : []),
           { label: 'Импорт изображения…', onClick: actions.onImportImage },
@@ -382,13 +397,7 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Добавить артборд', onClick: actions.onAddArtboard },
           { label: 'Параметры документа…', onClick: actions.onOpenDocSetup },
-          isTauri()
-            ? { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight }
-            : {
-                label: 'Проверка макета (Preflight)…',
-                locked: true,
-                onClick: () => actions.onLockedFeature?.('Проверка макета (Preflight)'),
-              },
+          { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
           ...(actions.onOpenTaskBuilder || (isTauri() && actions.onOpenLibraryManager)
             ? [
                 { type: 'sep' as const },
@@ -429,6 +438,7 @@ export function MenuBar({
           { label: 'Дублировать', shortcut: 'Ctrl+D', disabled: !state.hasSelection, onClick: actions.onDuplicate },
           { label: 'Удалить', shortcut: 'Del', disabled: !state.hasSelection, onClick: actions.onDelete },
           { label: 'Найти и заменить текст…', shortcut: 'Ctrl+F', onClick: () => actions.onOpenFindReplace?.() },
+          { label: 'Перекрасить макет…', onClick: () => actions.onOpenRecolor?.() },
           { type: 'sep' },
           { label: 'Настройки…', shortcut: 'Ctrl+,', onClick: actions.onOpenSettings },
         ],
@@ -631,25 +641,34 @@ export function MenuBar({
           { label: 'Инспектор', checked: state.showInspector, onClick: actions.onToggleInspector },
           ...(actions.onToggleTaskPanel
             ? [
-                {
-                  label: 'Панель задания (Практикум)',
-                  checked: Boolean(state.showTaskPanel),
-                  disabled: !state.hasActiveTask,
-                  onClick: actions.onToggleTaskPanel,
-                },
+                isTauri()
+                  ? {
+                      label: 'Панель задания (Практикум)',
+                      checked: Boolean(state.showTaskPanel),
+                      disabled: !state.hasActiveTask,
+                      onClick: actions.onToggleTaskPanel,
+                    }
+                  : {
+                      label: 'Панель задания (Практикум)',
+                      locked: true,
+                      onClick: () =>
+                        actions.onLockedFeature?.('Практикум и задания'),
+                    },
               ]
             : []),
           { type: 'sep' },
           ...(!state.aiDisabled
             ? [{ label: 'Командная строка ИИ', shortcut: 'Ctrl+K', onClick: actions.onOpenCommandBar }]
-            : []),
-          isTauri()
-            ? { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight }
-            : {
-                label: 'Проверить макет (Preflight)',
-                locked: true,
-                onClick: () => actions.onLockedFeature?.('Проверка макета (Preflight)'),
-              },
+            : !isTauri()
+              ? [
+                  {
+                    label: 'Командная строка ИИ',
+                    locked: true,
+                    onClick: () => actions.onLockedFeature?.('ИИ-ассистент'),
+                  },
+                ]
+              : []),
+          { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight },
         ],
       },
       {
@@ -687,7 +706,7 @@ export function MenuBar({
           <span className="hidden font-brand font-bold tracking-tight sm:inline">Locus</span>
           {!isTauri() && (
             <span
-              title="Демо в браузере: без ИИ, автосейва и системных шрифтов"
+              title="Демо в браузере: без ИИ, экспорта AI/FIG/PSD/PDF, практикумов и системных шрифтов"
               className="rounded-full bg-paper-accent px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.06em] leading-tight text-[var(--tool-active-fg)]"
             >
               DEMO
@@ -712,7 +731,7 @@ export function MenuBar({
                   <button
                     type="button"
                     data-tour={menu.id === 'effect' ? 'menu.effects' : `menu.${menu.id}`}
-                    onClick={() => setOpenMenuId((cur) => (cur === menu.id ? null : menu.id))}
+                    onClick={() => setOpenMenuId(menu.id)}
                     className={`flex h-7 w-full items-center justify-between gap-3 px-2.5 text-left transition-colors ${
                       isOpen ? 'bg-paper-hover text-paper-ink' : 'text-paper-ink hover:bg-paper-hover'
                     }`}
@@ -749,11 +768,22 @@ export function MenuBar({
             <button
               type="button"
               data-tour={menu.id === 'effect' ? 'menu.effects' : `menu.${menu.id}`}
-              onClick={() => setOpenMenuId((cur) => (cur === menu.id ? null : menu.id))}
+              onClick={() => {
+                if (hoverSwitchedRef.current) {
+                  hoverSwitchedRef.current = false;
+                  setOpenMenuId(menu.id);
+                  return;
+                }
+                setOpenMenuId((cur) => (cur === menu.id ? null : menu.id));
+              }}
               onMouseEnter={() => {
                 if (openMenuId && openMenuId !== menu.id) {
+                  hoverSwitchedRef.current = true;
                   setOpenMenuId(menu.id);
                 }
+              }}
+              onMouseLeave={() => {
+                hoverSwitchedRef.current = false;
               }}
               className={`h-7 whitespace-nowrap rounded-lg px-2 text-[12px] transition-colors ${
                 isOpen

@@ -3,7 +3,6 @@ import { extractArtboardScene, getSceneArtboards } from '../core/artboards';
 import type { Scene } from '../core/types';
 import { zeroCanvas } from './raster/canvasPool';
 import { rasterizeSceneToBytes } from './rasterize';
-import { sceneToAiBytes } from './toAi';
 import { sceneToSvg } from './toSvg';
 
 export type BatchExportFormat = 'png1x' | 'png2x' | 'jpg' | 'webp' | 'svg' | 'ai';
@@ -104,6 +103,7 @@ export async function buildBatchExportZip(
         const svg = await sceneToSvg(abScene, { artboardId: ab.id });
         zip.file(uniqueName(`${docBase}${abPart}`, 'svg'), svg);
       } else if (fmt === 'ai') {
+        const { sceneToAiBytes } = await import('./toAi');
         const aiBytes = await sceneToAiBytes(abScene);
         zip.file(uniqueName(`${docBase}${abPart}`, 'ai'), aiBytes);
       }

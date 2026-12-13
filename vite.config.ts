@@ -10,13 +10,10 @@ const WEB_DEMO_PKG_STUBS: Record<string, string> = {
   'ag-psd': 'export default {};',
   'pdf-lib': 'export default {};',
   fzstd: 'export const decompress = () => { throw new Error("Недоступно в веб-демо"); };',
-  '@pdf-lib/fontkit':
-    'export const create = () => { throw new Error("Недоступно в веб-демо"); }; export default { create };',
 };
 
 const WEB_DEMO_SRC_STUBS: Record<string, string> = {
   '/src/ui/PrintExportModal': 'export const PrintExportModal = () => null;',
-  '/src/ui/PreflightModal': 'export const PreflightModal = () => null;',
   '/src/ui/CommandBar': 'export const CommandBar = () => null;',
   '/src/ui/AiTaskIndicator': 'export const AiTaskIndicator = () => null;',
   '/src/ui/settings/AiTab': 'export const AiTab = () => null;',

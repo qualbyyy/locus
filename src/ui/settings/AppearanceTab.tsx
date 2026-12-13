@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { inferImageMimeType } from '../../core/assets';
 import { useCanvasBackdropStore } from '../../core/canvasBackdrop';
 import type { AppSettings, SettingsPatch } from '../../core/settings';
@@ -23,6 +23,11 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
   const canvasBackdrop = useCanvasBackdropStore((s) => s.meta);
   const [canvasStatus, setCanvasStatus] = useState<string | null>(null);
   const [isCanvasImageLoading, setIsCanvasImageLoading] = useState(false);
+  const [uiScalePreview, setUiScalePreview] = useState<number | null>(null);
+  useEffect(() => {
+    setUiScalePreview(null);
+  }, [settings.uiScale]);
+  const displayedUiScale = uiScalePreview ?? settings.uiScale;
 
   const activeThemePreset = getThemePreset(settings.themeId);
 
@@ -150,7 +155,7 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-medium text-paper-ink tabular-nums">
-              {settings.uiScale}%
+              {displayedUiScale}%
             </span>
             {settings.uiScale !== 100 && (
               <button
@@ -169,7 +174,12 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
             size="md"
             value={settings.uiScale}
             ariaLabel="Размер интерфейса"
-            onChange={(uiScale) => updateSettings({ uiScale })}
+            formatValue={(v) => `${v}%`}
+            onPreviewChange={setUiScalePreview}
+            onChange={(uiScale) => {
+              setUiScalePreview(null);
+              updateSettings({ uiScale });
+            }}
           />
           <div className="flex justify-between text-[10px] text-paper-muted tabular-nums">
             <span>{UI_SCALE_MIN}%</span>

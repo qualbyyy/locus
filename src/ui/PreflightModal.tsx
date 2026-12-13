@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Lock,
   Printer,
   RefreshCw,
   ShieldCheck,
@@ -17,6 +19,7 @@ import {
 } from '../core/preflight';
 import type { Scene } from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
+import { isTauri } from '../platform/io';
 
 interface PreflightModalProps {
   isOpen: boolean;
@@ -51,7 +54,28 @@ export function PreflightModal({
 }: PreflightModalProps) {
   const [refreshTick, setRefreshTick] = useState(0);
   const [isOutlining, setIsOutlining] = useState(false);
+  const [justChecked, setJustChecked] = useState(false);
+  const checkTimerRef = useRef<number | null>(null);
   const isReviewReadOnly = useReviewStore((s) => s.isReviewReadOnly);
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (checkTimerRef.current !== null) {
+        window.clearTimeout(checkTimerRef.current);
+        checkTimerRef.current = null;
+      }
+      setJustChecked(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (checkTimerRef.current !== null) {
+        window.clearTimeout(checkTimerRef.current);
+        checkTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -148,7 +172,7 @@ export function PreflightModal({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {report.issues.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-paper-border bg-paper-bg/50 px-6 py-10 text-center">
               <CheckCircle2 className="h-8 w-8 text-emerald-600" strokeWidth={1.75} />
@@ -250,11 +274,34 @@ export function PreflightModal({
             )}
             <button
               type="button"
-              onClick={() => setRefreshTick((n) => n + 1)}
-              className="flex h-7 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover"
+              onClick={() => {
+                setRefreshTick((n) => n + 1);
+                if (checkTimerRef.current !== null) {
+                  window.clearTimeout(checkTimerRef.current);
+                }
+                setJustChecked(true);
+                checkTimerRef.current = window.setTimeout(() => {
+                  setJustChecked(false);
+                  checkTimerRef.current = null;
+                }, 2000);
+              }}
+              className={`flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] transition-colors ${
+                justChecked
+                  ? 'border-emerald-500/40 bg-emerald-500/10 font-medium text-emerald-600 dark:text-emerald-400'
+                  : 'border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover'
+              }`}
             >
-              <RefreshCw className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-              <span>Проверить снова</span>
+              {justChecked ? (
+                <>
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>Проверено</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
+                  <span>Проверить снова</span>
+                </>
+              )}
             </button>
           </div>
 
@@ -265,10 +312,16 @@ export function PreflightModal({
                 onClose();
                 onOpenPrintExport();
               }}
-              className="flex h-7 items-center gap-1.5 rounded-lg ui-cta px-3 text-[12px] font-medium  hover:opacity-90"
+              title={isTauri() ? undefined : 'Печатный PDF доступен в полной версии для ПК'}
+              className={`flex h-7 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium ${
+                isTauri()
+                  ? 'ui-cta hover:opacity-90'
+                  : 'border border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+              }`}
             >
               <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span>Печатный PDF…</span>
+              {!isTauri() && <Lock className="h-3 w-3 opacity-80" strokeWidth={1.8} />}
             </button>
             <button
               type="button"

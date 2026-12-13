@@ -1,6 +1,5 @@
-import * as fontkitModule from '@pdf-lib/fontkit';
 import type { Font } from '@pdf-lib/fontkit';
-import { IS_WEB_DEMO, isTauri } from '../platform/io';
+import { isTauri } from '../platform/io';
 import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
 
 export interface BuiltinFontDescriptor {
@@ -133,18 +132,28 @@ function notifyFontListeners(): void {
   }
 }
 
-export function createFontkitFont(bytes: Uint8Array): Font {
-  if (IS_WEB_DEMO) {
-    throw new Error('Функция недоступна в веб-демо');
+type FontkitCreateFn = (buf: Uint8Array) => Font;
+let fontkitCreatePromise: Promise<FontkitCreateFn> | null = null;
+
+async function getFontkitCreate(): Promise<FontkitCreateFn> {
+  if (!fontkitCreatePromise) {
+    fontkitCreatePromise = import('@pdf-lib/fontkit').then((mod) => {
+      const m = mod as unknown as {
+        create?: FontkitCreateFn;
+        default?: { create?: FontkitCreateFn };
+      };
+      const fn = m.create ?? m.default?.create;
+      if (!fn) {
+        throw new Error('fontkit.create недоступен');
+      }
+      return fn;
+    });
   }
-  const mod = fontkitModule as unknown as {
-    create?: (buf: Uint8Array) => Font;
-    default?: { create: (buf: Uint8Array) => Font };
-  };
-  const fn = mod.create ?? mod.default?.create;
-  if (!fn) {
-    throw new Error('fontkit.create недоступен');
-  }
+  return fontkitCreatePromise;
+}
+
+export async function createFontkitFont(bytes: Uint8Array): Promise<Font> {
+  const fn = await getFontkitCreate();
   return fn(bytes);
 }
 
@@ -250,21 +259,21 @@ async function syncBrowserFontFacesForFamily(familyKey: string): Promise<void> {
   }
 }
 
-export function prepareProjectFontEntry(params: {
+export async function prepareProjectFontEntry(params: {
   bytes: Uint8Array;
   fileName: string;
   family?: string;
   weight?: 400 | 700;
   style?: FontStyle;
   id?: string;
-}): ProjectFontEntry {
+}): Promise<ProjectFontEntry> {
   if (params.bytes.byteLength > PROJECT_FONT_MAX_BYTES) {
     throw new Error('Файл шрифта превышает ограничение 10 МБ');
   }
   const copy = new Uint8Array(params.bytes.byteLength);
   copy.set(params.bytes);
 
-  const font = createFontkitFont(copy);
+  const font = await createFontkitFont(copy);
   const family =
     params.family?.trim() ||
     font.familyName?.trim() ||
@@ -325,7 +334,7 @@ export async function registerProjectFontFromBytes(params: {
   style?: FontStyle;
   id?: string;
 }): Promise<ProjectFontEntry> {
-  const entry = prepareProjectFontEntry(params);
+  const entry = await prepareProjectFontEntry(params);
   const familyKey = entry.family.toLowerCase();
   const entryStyle = entry.style ?? 'normal';
   for (const [existingId, existing] of projectFonts.entries()) {

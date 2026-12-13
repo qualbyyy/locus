@@ -39,6 +39,7 @@ import { parseSvgToLayers } from '../export/importSvg';
 import {
   isTauri,
   pickOpenFile,
+  pickOpenFiles,
   readFileBytes,
   subscribeFileDrop,
   takeLaunchFile,
@@ -57,6 +58,48 @@ export function resetLaunchFileCacheForTest(): void {
 function stripFileExtension(fileName: string): string {
   const cleaned = fileName.replace(/\.[^.]+$/, '').trim();
   return cleaned || 'Изображение';
+}
+
+export interface GridImagePlacement {
+  x: number;
+  y: number;
+  scale: number;
+  width: number;
+  height: number;
+}
+
+export function computeImageGridPlacements(
+  items: Array<{ naturalWidth: number; naturalHeight: number }>,
+  artboard: { x: number; y: number; width: number; height: number },
+  options?: { padding?: number; gap?: number }
+): GridImagePlacement[] {
+  const count = items.length;
+  if (count === 0) return [];
+  const cols = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  const padding = Math.min(
+    options?.padding ?? 48,
+    Math.floor(Math.min(artboard.width, artboard.height) * 0.1)
+  );
+  const gap = Math.min(
+    options?.gap ?? 24,
+    Math.floor(Math.min(artboard.width, artboard.height) * 0.05)
+  );
+  const availW = Math.max(16, artboard.width - padding * 2 - gap * Math.max(0, cols - 1));
+  const availH = Math.max(16, artboard.height - padding * 2 - gap * Math.max(0, rows - 1));
+  const cellW = availW / cols;
+  const cellH = availH / rows;
+
+  return items.map((item, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const width = Math.max(1, Math.round(item.naturalWidth));
+    const height = Math.max(1, Math.round(item.naturalHeight));
+    const scale = Number(Math.min(cellW / width, cellH / height).toFixed(4));
+    const x = artboard.x + padding + col * (cellW + gap) + cellW / 2;
+    const y = artboard.y + padding + row * (cellH + gap) + cellH / 2;
+    return { x, y, scale, width, height };
+  });
 }
 
 export interface UseFileHandlersOptions {
@@ -263,19 +306,47 @@ export function useFileHandlers({
       const activeAb = getActiveArtboard(st.scene, st.activeArtboardId);
       const createdIds: string[] = [];
 
-      runCommandBatch(() => {
-        registered.forEach(({ name, asset }, idx) => {
-          const created = createImageLayer({
-            assetId: asset.id,
-            width: asset.naturalWidth,
-            height: asset.naturalHeight,
-            x: activeAb.x + activeAb.width / 2 + idx * 24,
-            y: activeAb.y + activeAb.height / 2 + idx * 24,
-            name,
-          });
-          createdIds.push(created.id);
+      if (registered.length === 1) {
+        const { name, asset } = registered[0];
+        const created = createImageLayer({
+          assetId: asset.id,
+          width: asset.naturalWidth,
+          height: asset.naturalHeight,
+          x: activeAb.x + activeAb.width / 2,
+          y: activeAb.y + activeAb.height / 2,
+          name,
         });
-      });
+        createdIds.push(created.id);
+      } else {
+        const placements = computeImageGridPlacements(
+          registered.map((r) => r.asset),
+          activeAb,
+          { padding: 48, gap: 24 }
+        );
+        const imageLayers: ImageLayer[] = registered.map(({ name, asset }, idx) => {
+          const place = placements[idx];
+          return {
+            id: createLayerId('img'),
+            name: name || `Изображение ${idx + 1}`,
+            type: 'image',
+            visible: true,
+            locked: false,
+            x: place.x,
+            y: place.y,
+            rotation: 0,
+            scaleX: place.scale,
+            scaleY: place.scale,
+            opacity: 1,
+            assetId: asset.id,
+            width: place.width,
+            height: place.height,
+          };
+        });
+        const added = addLayers(imageLayers, { select: true });
+        for (const layer of added) {
+          createdIds.push(layer.id);
+        }
+      }
 
       if (createdIds.length > 0) {
         setSelectedIds(createdIds);
@@ -347,27 +418,15 @@ export function useFileHandlers({
   const handlePlaceImage = useCallback(async () => {
     let selectedName = '';
     try {
-      const file = await pickOpenFile({
+      const files = await pickOpenFiles({
         title: 'Вставить изображение',
         filters: [
           { name: 'Изображения', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
         ],
       });
-      if (!file) return;
-      selectedName = file.name;
-      const asset = await registerAssetFromBytes({
-        bytes: file.bytes,
-        name: file.name,
-        mimeType: inferImageMimeType(file.name, file.bytes),
-      });
-      setIsStartModalOpen(false);
-      createImageLayer({
-        assetId: asset.id,
-        width: asset.naturalWidth,
-        height: asset.naturalHeight,
-        name: stripFileExtension(file.name),
-      });
-      setActiveTool('select');
+      if (files.length === 0) return;
+      selectedName = files[0].name;
+      await insertDroppedImages(files.map((f) => ({ name: f.name, bytes: f.bytes })));
     } catch (err) {
       showNotice(
         err instanceof Error
@@ -377,7 +436,7 @@ export function useFileHandlers({
             : 'Не удалось выбрать изображение'
       );
     }
-  }, [setActiveTool, setIsStartModalOpen, showNotice]);
+  }, [insertDroppedImages, showNotice]);
 
   const insertSvgFiles = useCallback(
     async (entries: Array<{ name: string; bytes: Uint8Array }>) => {
@@ -745,23 +804,7 @@ export function useFileHandlers({
       const files = Array.from(e.dataTransfer?.files ?? []);
       const locusFiles = files.filter((f) => /\.locus$/i.test(f.name));
       if (locusFiles.length > 1) {
-        guardUnsaved(() => {
-          void (async () => {
-            try {
-              const entries = await Promise.all(
-                locusFiles.map(async (file) => ({
-                  name: file.name,
-                  bytes: new Uint8Array(await file.arrayBuffer()),
-                }))
-              );
-              await handleOpenReviewBatch(entries);
-            } catch (err) {
-              showNotice(
-                err instanceof Error ? err.message : 'Не удалось открыть стопку работ'
-              );
-            }
-          })();
-        });
+        showNotice('Проверка стопки работ (.locus) доступна только в полной версии для ПК');
         return;
       }
       const workspaceFile = files.find((f) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(f.name));

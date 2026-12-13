@@ -1,6 +1,10 @@
-import { getActiveArtboard } from '../../core/artboards';
-import { findArtboardAtPoint } from '../../core/artboards';
-import { updateLayers } from '../../core/commands';
+import { findArtboardAtPoint, getActiveArtboard, getSceneArtboards } from '../../core/artboards';
+import {
+  commitImageCrop,
+  startImageCrop,
+  updateImageCropLive,
+  updateLayers,
+} from '../../core/commands';
 import {
   applyPathCornerRadius,
   canShowPathCornerHandles,
@@ -8,6 +12,7 @@ import {
 } from '../../core/cornerRadius';
 import {
   findLayerById,
+  getLayerWorldMatrix,
   getParentGroupId,
   getParentWorldMatrix,
   getScopeLayers,
@@ -16,19 +21,29 @@ import {
   applyMatrixToPoint,
   clamp,
   computeLayerBBoxWithMatrix,
+  getLayerMatrix,
   IDENTITY_MATRIX,
   invertMatrix,
+  multiplyMatrices,
+  type Matrix2D,
 } from '../../core/math';
 import { setSmartSelectionGap } from '../../core/smartSelection';
 import { pauseHistory, resumeHistory, useEditorStore } from '../../core/store';
-import type { BBox, CornerRadius, Layer, Scene } from '../../core/types';
+import type { BBox, CornerRadius, ImageCrop, Layer, Scene, SubPath } from '../../core/types';
 import { normalizeCornerRadii } from '../geometry';
 import { resolveLayerLocalBBox } from '../geometryBounds';
 import {
   findTopLayerAtPoint,
+  getLineEndpointHit,
   getSelectHandleHit,
   getTextPathHandleHit,
 } from '../hitTest';
+import {
+  FULL_IMAGE_CROP,
+  computeCropDragUpdate,
+  hitTestCropOverlay,
+  type CropHandleId,
+} from '../overlay/cropOverlay';
 import {
   applyDraftToPaper,
   endDragLod,
@@ -110,6 +125,31 @@ type SmartGapDragMode = {
   hasMoved: boolean;
 };
 
+type CropDragMode = {
+  kind: 'crop';
+  layerId: string;
+  handle: CropHandleId | 'inside';
+  startPointLocal: { x: number; y: number };
+  startCrop: ImageCrop;
+  invWorldM: Matrix2D;
+  layerWidth: number;
+  layerHeight: number;
+  hasMoved: boolean;
+};
+
+type LineEndpointDragMode = {
+  kind: 'line-endpoint';
+  layerId: string;
+  anchorIndex: number;
+  invWorldM: Matrix2D;
+  baseX: number;
+  baseY: number;
+  baseSubpaths: SubPath[];
+  lastSubpaths: SubPath[];
+  baseScene: Scene;
+  hasMoved: boolean;
+};
+
 type DragMode =
   | MoveDragMode
   | TransformDragMode
@@ -118,12 +158,15 @@ type DragMode =
   | MarqueeDragMode
   | MoveGuideDragMode
   | CornerRadiusDragMode
-  | SmartGapDragMode;
+  | SmartGapDragMode
+  | CropDragMode
+  | LineEndpointDragMode;
 
 export function createSelectTool(): CanvasToolController {
   let drag: DragMode | null = null;
   let draftOverrides = new Map<string, Partial<Layer>>();
   let lastHoveredMaskId: string | null = null;
+  let suppressCropEnterUntil = 0;
 
   const reset = (ctx?: ToolContext) => {
     drag = null;
@@ -146,6 +189,34 @@ export function createSelectTool(): CanvasToolController {
   return {
     onMouseDown(event: ToolPointerEvent, ctx: ToolContext) {
       const state = useEditorStore.getState();
+
+      if (state.croppingImageId) {
+        const cropLayer = findLayerById(state.scene.layers, state.croppingImageId);
+        if (cropLayer && cropLayer.type === 'image' && !cropLayer.locked && cropLayer.visible) {
+          const parentM = getParentWorldMatrix(state.scene.layers, cropLayer.id);
+          const worldM = multiplyMatrices(parentM, getLayerMatrix(cropLayer));
+          const hit = hitTestCropOverlay(event.point, cropLayer, worldM, ctx.scope.view.zoom);
+          if (hit) {
+            const invWorldM = invertMatrix(worldM);
+            drag = {
+              kind: 'crop',
+              layerId: cropLayer.id,
+              handle: hit,
+              startPointLocal: applyMatrixToPoint(invWorldM, event.point),
+              startCrop: cropLayer.crop ? { ...cropLayer.crop } : { ...FULL_IMAGE_CROP },
+              invWorldM,
+              layerWidth: cropLayer.width,
+              layerHeight: cropLayer.height,
+              hasMoved: false,
+            };
+            return;
+          }
+        }
+        commitImageCrop();
+        suppressCropEnterUntil = Date.now() + 450;
+        return;
+      }
+
       const selectedLayers = state.selectedIds
         .map((id) => findLayerById(state.scene.layers, id))
         .filter((l): l is Layer => l !== null);
@@ -260,6 +331,37 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
+      const linePtHit =
+        unlockedSelected.length === 1 ? getLineEndpointHit(ctx, event.point) : null;
+      if (linePtHit) {
+        const target = unlockedSelected.find((l) => l.id === linePtHit.layerId);
+        if (target && target.type === 'path' && target.subpaths[0]) {
+          const worldM = getLayerWorldMatrix(state.scene.layers, target.id);
+          const cloned = target.subpaths.map((sp) => ({
+            ...sp,
+            anchors: sp.anchors.map((a) => ({
+              ...a,
+              handleIn: { ...a.handleIn },
+              handleOut: { ...a.handleOut },
+            })),
+          }));
+          pauseHistory();
+          drag = {
+            kind: 'line-endpoint',
+            layerId: target.id,
+            anchorIndex: linePtHit.anchorIndex,
+            invWorldM: invertMatrix(worldM),
+            baseX: target.x,
+            baseY: target.y,
+            baseSubpaths: cloned,
+            lastSubpaths: cloned,
+            baseScene: state.scene,
+            hasMoved: false,
+          };
+          return;
+        }
+      }
+
       const hitHandle =
         unlockedSelected.length > 0 ? getSelectHandleHit(ctx, event.point) : null;
       if (hitHandle) {
@@ -370,6 +472,32 @@ export function createSelectTool(): CanvasToolController {
     onMouseDrag(event: ToolPointerEvent, ctx: ToolContext) {
       if (!drag) return;
 
+      if (drag.kind === 'crop') {
+        const curLocal = applyMatrixToPoint(drag.invWorldM, event.point);
+        const deltaLocal = {
+          x: curLocal.x - drag.startPointLocal.x,
+          y: curLocal.y - drag.startPointLocal.y,
+        };
+        const st = useEditorStore.getState();
+        const lockedRatio =
+          st.cropAspectRatio ??
+          (event.shiftKey
+            ? (drag.startCrop.width * drag.layerWidth) /
+              Math.max(1e-4, drag.startCrop.height * drag.layerHeight)
+            : null);
+        const nextCrop = computeCropDragUpdate(
+          drag.startCrop,
+          drag.handle,
+          deltaLocal,
+          drag.layerWidth,
+          drag.layerHeight,
+          lockedRatio
+        );
+        drag.hasMoved = true;
+        updateImageCropLive(drag.layerId, nextCrop);
+        return;
+      }
+
       if (drag.kind === 'text-path-handle') {
         const nextOverrides = updateTextPathHandleDrag(drag, event.point);
         if (!nextOverrides) return;
@@ -422,6 +550,48 @@ export function createSelectTool(): CanvasToolController {
         drag.hasMoved = true;
         drag.lastGap = Math.max(0, Math.round(drag.startGap + delta));
         setSmartSelectionGap(drag.orderedIds, drag.axis, drag.lastGap);
+        return;
+      }
+
+      if (drag.kind === 'line-endpoint') {
+        let localPt = applyMatrixToPoint(drag.invWorldM, event.point);
+        const anchors = drag.baseSubpaths[0]?.anchors ?? [];
+        if (event.shiftKey && anchors.length >= 2) {
+          const refIdx = drag.anchorIndex > 0 ? drag.anchorIndex - 1 : 1;
+          const refPt = anchors[refIdx];
+          if (refPt) {
+            const dx = localPt.x - refPt.x;
+            const dy = localPt.y - refPt.y;
+            const len = Math.hypot(dx, dy);
+            if (len > 1e-4) {
+              const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+              localPt = {
+                x: refPt.x + Math.cos(angle) * len,
+                y: refPt.y + Math.sin(angle) * len,
+              };
+            }
+          }
+        }
+        const activeAnchorIndex = drag.anchorIndex;
+        const nextSubpaths = drag.baseSubpaths.map((sp, spIdx) =>
+          spIdx === 0
+            ? {
+                ...sp,
+                anchors: sp.anchors.map((a, aIdx) =>
+                  aIdx === activeAnchorIndex ? { ...a, x: localPt.x, y: localPt.y } : a
+                ),
+              }
+            : sp
+        );
+        drag.lastSubpaths = nextSubpaths;
+        drag.hasMoved = true;
+        const baseX = drag.baseX;
+        const baseY = drag.baseY;
+        updateLayers([drag.layerId], (current) =>
+          current.type === 'path'
+            ? { ...current, x: baseX, y: baseY, subpaths: nextSubpaths }
+            : current
+        );
         return;
       }
 
@@ -510,6 +680,11 @@ export function createSelectTool(): CanvasToolController {
     onMouseUp(event: ToolPointerEvent, ctx: ToolContext) {
       if (!drag) return;
 
+      if (drag.kind === 'crop') {
+        reset(ctx);
+        return;
+      }
+
       if (drag.kind === 'corner-radius') {
         const activeDrag = drag;
         resumeHistory();
@@ -541,6 +716,19 @@ export function createSelectTool(): CanvasToolController {
           useEditorStore.setState({ scene: activeDrag.baseScene, livePreview: null });
           resumeHistory();
           setSmartSelectionGap(activeDrag.orderedIds, activeDrag.axis, activeDrag.lastGap);
+        }
+        return;
+      }
+
+      if (drag.kind === 'line-endpoint') {
+        const activeDrag = drag;
+        resumeHistory();
+        reset(ctx);
+        if (activeDrag.hasMoved) {
+          pauseHistory();
+          useEditorStore.setState({ scene: activeDrag.baseScene, livePreview: null });
+          resumeHistory();
+          updateLayers([activeDrag.layerId], { subpaths: activeDrag.lastSubpaths });
         }
         return;
       }
@@ -579,6 +767,10 @@ export function createSelectTool(): CanvasToolController {
 
     onDoubleClick(event: ToolPointerEvent, ctx: ToolContext) {
       const state = useEditorStore.getState();
+      if (state.croppingImageId) {
+        commitImageCrop();
+        return;
+      }
       const hitLayer = findTopLayerAtPoint(ctx, event.point);
 
       if (!hitLayer) {
@@ -589,6 +781,22 @@ export function createSelectTool(): CanvasToolController {
           );
           state.setEditingGroupId(parentGroupId);
           state.setSelectedIds([]);
+          return;
+        }
+        const zoom = Math.max(0.05, ctx.scope.view.zoom);
+        const labelStripH = 28 / zoom;
+        const hitAb =
+          findArtboardAtPoint(state.scene, event.point) ??
+          getSceneArtboards(state.scene).find(
+            (ab) =>
+              event.point.x >= ab.x &&
+              event.point.x <= ab.x + ab.width &&
+              event.point.y >= ab.y - labelStripH &&
+              event.point.y <= ab.y
+          );
+        if (hitAb) {
+          state.setActiveArtboardId(hitAb.id);
+          state.requestCameraFocus('focus-artboard', hitAb.id);
         }
         return;
       }
@@ -606,14 +814,33 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
+      if (hitLayer.type === 'image' && !hitLayer.locked) {
+        if (Date.now() < suppressCropEnterUntil) {
+          return;
+        }
+        startImageCrop(hitLayer.id);
+        return;
+      }
+
       if (hitLayer.type === 'path') {
         state.setSelectedIds([hitLayer.id]);
         state.setActiveTool('node');
       }
     },
 
+    finish() {
+      if (useEditorStore.getState().croppingImageId) {
+        return commitImageCrop();
+      }
+      return false;
+    },
+
     cancel(ctx: ToolContext) {
-      if (drag?.kind === 'corner-radius' || drag?.kind === 'smart-gap') {
+      if (
+        drag?.kind === 'corner-radius' ||
+        drag?.kind === 'smart-gap' ||
+        drag?.kind === 'line-endpoint'
+      ) {
         const baseScene = drag.baseScene;
         useEditorStore.setState({ scene: baseScene, livePreview: null });
         resumeHistory();

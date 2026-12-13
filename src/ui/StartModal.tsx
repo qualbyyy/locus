@@ -226,7 +226,7 @@ export function StartModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(isTauri() ? initialTab : 'digital');
+    setActiveTab(!isTauri() && initialTab === 'practicum' ? 'digital' : initialTab);
     setRenamingTaskId(null);
     setConfirmDeleteTaskId(null);
     setEditingDemoId(null);
@@ -236,7 +236,7 @@ export function StartModal({
   }, [isOpen, initialTab]);
 
   useEffect(() => {
-    if (!isOpen || !isTauri()) return;
+    if (!isOpen) return;
     let cancelled = false;
     void loadSceneDraft().then((found) => {
       if (!cancelled) setDraft(found);
@@ -376,14 +376,9 @@ export function StartModal({
           </button>
         </div>
 
-        <div
-          className={`ui-seg-track mx-4 mt-2.5 grid items-stretch gap-1 rounded-xl p-1 ${
-            isTauri() ? 'grid-cols-4' : 'grid-cols-3'
-          }`}
-        >
-          {(isTauri() ? START_TABS : START_TABS.filter((tab) => tab.id !== 'demo')).map(
-            ({ id, label, Icon }) => {
-              const locked = !isTauri() && (id === 'print' || id === 'practicum');
+        <div className="ui-seg-track mx-4 mt-2.5 grid grid-cols-4 items-stretch gap-1 rounded-xl p-1">
+          {START_TABS.map(({ id, label, Icon }) => {
+              const locked = !isTauri() && id === 'practicum';
               const active = !locked && activeTab === id;
               return (
                 <button
@@ -392,11 +387,7 @@ export function StartModal({
                   title={locked ? 'Недоступно в демо-версии' : undefined}
                   onClick={() => {
                     if (locked) {
-                      onLockedFeature?.(
-                        id === 'print'
-                          ? 'Полиграфия и предпечатная подготовка'
-                          : 'Практикум и задания'
-                      );
+                      onLockedFeature?.('Практикум и задания');
                       return;
                     }
                     setActiveTab(id);
@@ -652,7 +643,11 @@ export function StartModal({
                 <button
                   type="button"
                   onClick={onOpenProject}
-                  title="Открыть .locus, .svg, .ai, .fig или .locus-task"
+                  title={
+                    isTauri()
+                      ? 'Открыть .locus, .svg, .ai, .fig или .locus-task'
+                      : 'Открыть .locus или .svg'
+                  }
                   className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-ui-border-soft bg-ui-control px-3.5 text-[12px] font-medium text-paper-ink transition-colors hover:bg-paper-hover"
                 >
                   <FolderOpen className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
@@ -683,7 +678,7 @@ export function StartModal({
           </form>
         )}
 
-        {!IS_WEB_DEMO && activeTab === 'print' && (
+        {activeTab === 'print' && (
           <form
             key="print"
             onSubmit={handleSubmitPrint}
@@ -1208,7 +1203,7 @@ export function StartModal({
           </div>
         )}
 
-        {!IS_WEB_DEMO && activeTab === 'demo' && (
+        {activeTab === 'demo' && (
           <div key="demo" className="animate-fade-in flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

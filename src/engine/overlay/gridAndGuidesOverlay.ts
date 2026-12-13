@@ -134,6 +134,54 @@ export function renderLayoutGridOverlay(
   }
 }
 
+const COMPOSITION_OVERLAY_HEX = '#6366f1';
+
+export function renderCompositionOverlay(
+  scope: paper.PaperScope,
+  overlayLayer: paper.Layer,
+  scene: Scene,
+  zoom: number
+): void {
+  const strokeW = 1 / zoom;
+  const dash = [5 / zoom, 4 / zoom];
+
+  for (const ab of getSceneArtboards(scene)) {
+    const mode = ab.compositionOverlay;
+    if (!mode || mode === 'none' || ab.width <= 0 || ab.height <= 0) continue;
+
+    const addLine = (x1: number, y1: number, x2: number, y2: number, dashed = false) => {
+      const line = new scope.Path.Line(
+        new scope.Point(x1, y1),
+        new scope.Point(x2, y2)
+      );
+      line.applyMatrix = false;
+      const stroke = new scope.Color(COMPOSITION_OVERLAY_HEX);
+      stroke.alpha = dashed ? 0.32 : 0.45;
+      line.strokeColor = stroke;
+      line.strokeWidth = strokeW;
+      if (dashed) {
+        line.dashArray = dash;
+      }
+      overlayLayer.addChild(line);
+    };
+
+    if (mode === 'thirds' || mode === 'golden') {
+      const ratios = mode === 'thirds' ? [1 / 3, 2 / 3] : [0.382, 0.618];
+      for (const r of ratios) {
+        const vx = ab.x + ab.width * r;
+        const hy = ab.y + ab.height * r;
+        addLine(vx, ab.y, vx, ab.y + ab.height);
+        addLine(ab.x, hy, ab.x + ab.width, hy);
+      }
+    } else if (mode === 'diagonals') {
+      addLine(ab.x, ab.y, ab.x + ab.width, ab.y + ab.height);
+      addLine(ab.x + ab.width, ab.y, ab.x, ab.y + ab.height);
+      addLine(ab.x + ab.width / 2, ab.y, ab.x + ab.width / 2, ab.y + ab.height, true);
+      addLine(ab.x, ab.y + ab.height / 2, ab.x + ab.width, ab.y + ab.height / 2, true);
+    }
+  }
+}
+
 export function renderSmartGuidesOverlay(
   scope: paper.PaperScope,
   overlayLayer: paper.Layer,

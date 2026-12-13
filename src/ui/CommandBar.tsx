@@ -652,7 +652,7 @@ export function CommandBar({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`animate-modal-in flex w-full max-w-[700px] flex-col overflow-hidden rounded-2xl border bg-paper-panel text-paper-ink ui-surface-shadow ${
+        className={`animate-modal-in flex max-h-[82vh] w-full max-w-[700px] flex-col overflow-hidden rounded-2xl border bg-paper-panel text-paper-ink ui-surface-shadow ${
           isDragOver ? 'border-paper-accent ring-2 ring-paper-accent/40' : 'border-paper-border'
         }`}
       >

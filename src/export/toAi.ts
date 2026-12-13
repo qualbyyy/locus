@@ -7,7 +7,6 @@ import {
 import { getAsset } from '../core/assets';
 import { hexToCmyk, normalizeHexColor, type CmykColor } from '../core/colorCmyk';
 import { loadFontBytes, resolveEffectiveFontStyle } from '../core/fonts';
-import { flattenLayers } from '../core/layerTree';
 import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
@@ -16,7 +15,9 @@ import {
   computeSubPathsBBox,
   degToRad,
   getLayerMatrix,
+  isFullImageCrop,
   multiplyMatrices,
+  normalizeImageCrop,
   type Matrix2D,
 } from '../core/math';
 import { clonePaint, cloneStroke, getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, resolveLayerFills, resolveLayerStrokes, sanitizeDashArray } from '../core/paint';
@@ -93,7 +94,16 @@ import {
 } from './roundTrip';
 import { buildRoundedRectSubPath } from '../engine/geometry';
 
-export type PdfColorSpace = 'rgb' | 'cmyk';
+import {
+  inspectSceneForPrintExport,
+  type PdfColorSpace,
+  type PrintExportInspection,
+} from './printInspect';
+export {
+  inspectSceneForPrintExport,
+  type PdfColorSpace,
+  type PrintExportInspection,
+};
 
 export interface AiExportOptions {
   /** Вписать фон артборда первым прямоугольником (по умолчанию `true`). */
@@ -108,43 +118,7 @@ export interface AiExportOptions {
   embedLocusProject?: boolean;
 }
 
-export interface PrintExportInspection {
-  hasRasterImages: boolean;
-  hasGradients: boolean;
-  textLayerCount: number;
-  bleedMm: number;
-  colorMode: PdfColorSpace;
-}
 
-export function inspectSceneForPrintExport(scene: Scene): PrintExportInspection {
-  let hasRasterImages = false;
-  let hasGradients = false;
-  let textLayerCount = 0;
-
-  for (const layer of flattenLayers(scene.layers)) {
-    if (!layer.visible) continue;
-    if (layer.type === 'image') {
-      hasRasterImages = true;
-    } else if (layer.type === 'text') {
-      textLayerCount += 1;
-      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
-        hasGradients = true;
-      }
-    } else if (layer.type === 'path') {
-      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
-        hasGradients = true;
-      }
-    }
-  }
-
-  return {
-    hasRasterImages,
-    hasGradients,
-    textLayerCount,
-    bleedMm: Math.max(0, scene.print?.bleedMm ?? 0),
-    colorMode: scene.print?.colorMode ?? 'rgb',
-  };
-}
 
 function fmtNum(v: number): number {
   return Number.isFinite(v) ? v : 0;
@@ -1000,6 +974,8 @@ async function drawImageLayer(
   const cx = center.x * scale;
   const cy = (sceneHeight - center.y) * scale;
 
+  const drawW = layer.width * scale;
+  const drawH = layer.height * scale;
   page.pushOperators(pushGraphicsState());
   if (opacity) {
     page.pushOperators(setGraphicsState(opacity));
@@ -1010,11 +986,23 @@ async function drawImageLayer(
       num(b),
       num(c),
       num(d),
-      num(cx - (a * layer.width * scale) / 2 - (c * layer.height * scale) / 2),
-      num(cy - (b * layer.width * scale) / 2 - (d * layer.height * scale) / 2),
+      num(cx - (a * drawW) / 2 - (c * drawH) / 2),
+      num(cy - (b * drawW) / 2 - (d * drawH) / 2),
     ])
   );
-  page.drawImage(image, { x: 0, y: 0, width: layer.width * scale, height: layer.height * scale });
+  if (layer.crop && !isFullImageCrop(layer.crop)) {
+    const crop = normalizeImageCrop(layer.crop);
+    const cropX = crop.x * drawW;
+    const cropY = (1 - crop.y - crop.height) * drawH;
+    const cropW = crop.width * drawW;
+    const cropH = crop.height * drawH;
+    page.pushOperators(
+      rectangle(fmtNum(cropX), fmtNum(cropY), fmtNum(cropW), fmtNum(cropH)),
+      clip(),
+      endPath()
+    );
+  }
+  page.drawImage(image, { x: 0, y: 0, width: drawW, height: drawH });
   page.pushOperators(popGraphicsState());
 }
 

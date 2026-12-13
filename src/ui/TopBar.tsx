@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -39,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAiTaskStore } from '../ai/taskStore';
+import { useEditorStore } from '../core/store';
 import { APP_INFO } from '../core/appInfo';
 import type { AlignMode } from '../core/commands';
 import {
@@ -72,7 +73,7 @@ export interface ActiveTaskSummary {
 interface TopBarProps {
   documentName: string;
   isDirty: boolean;
-  zoomPercent: number;
+  zoomPercent?: number;
   canUndo: boolean;
   canRedo: boolean;
   menuState: MenuBarState;
@@ -160,8 +161,14 @@ function getToolStatusLabel(
       return 'Карандаш';
     case 'pen':
       return 'Перо';
+    case 'line':
+      return 'Линия';
     case 'node':
       return 'Узлы';
+    case 'hand':
+      return 'Рука';
+    case 'zoom':
+      return 'Лупа';
     case 'frame':
       return 'Фрейм';
     case 'shapeBuilder':
@@ -187,6 +194,28 @@ function SelectedTypeIcon({ type }: { type: Layer['type'] | null | undefined }) 
       return <Shapes className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
   }
 }
+
+const ZoomPercentButton = memo(function ZoomPercentButton({
+  overrideZoom,
+  onFitArtboard,
+}: {
+  overrideZoom?: number;
+  onFitArtboard: () => void;
+}) {
+  const storeZoom = useEditorStore((s) => s.zoomPercent);
+  const zoom = overrideZoom ?? storeZoom;
+  return (
+    <button
+      type="button"
+      data-tour="topbar.zoom"
+      onClick={onFitArtboard}
+      title="Вписать артборд (Ctrl+0)"
+      className="flex h-7 min-w-11 items-center justify-center rounded-lg px-2 font-display text-[12px] text-[var(--text-secondary)] tabular-nums transition-colors hover:bg-ui-control hover:text-paper-ink"
+    >
+      {zoom}%
+    </button>
+  );
+});
 
 export function TopBar({
   documentName,
@@ -250,6 +279,7 @@ export function TopBar({
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(documentName);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [uiScalePreview, setUiScalePreview] = useState<number | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
@@ -299,6 +329,10 @@ export function TopBar({
   useEffect(() => {
     setDraftName(documentName);
   }, [documentName]);
+
+  useEffect(() => {
+    setUiScalePreview(null);
+  }, [uiScale]);
 
   useEffect(() => {
     if (isEditingName) {
@@ -647,35 +681,18 @@ export function TopBar({
           </button>
         )}
 
-        {onRunPreflight &&
-          (desktopWindow ? (
-            <button
-              type="button"
-              data-tour="topbar.preflight"
-              onClick={onRunPreflight}
-              title="Проверка макета перед печатью (Preflight)"
-              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-tour="topbar.preflight"
-              onClick={() =>
-                onLockedFeature
-                  ? onLockedFeature('Проверка макета (Preflight)')
-                  : onRunPreflight()
-              }
-              title="Проверка макета (Preflight) — недоступно в демо-версии"
-              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
-              <Lock className="h-3 w-3 text-paper-muted/80" strokeWidth={1.8} />
-            </button>
-          ))}
+        {onRunPreflight && (
+          <button
+            type="button"
+            data-tour="topbar.preflight"
+            onClick={onRunPreflight}
+            title="Проверка макета перед печатью (Preflight)"
+            className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-ui-control hover:text-paper-ink"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span className="hidden whitespace-nowrap xl:inline">Проверка</span>
+          </button>
+        )}
 
         {!aiDisabled ? (
           <button
@@ -716,15 +733,7 @@ export function TopBar({
 
         <span className="h-4 w-px bg-[var(--border-subtle)]" />
 
-        <button
-          type="button"
-          data-tour="topbar.zoom"
-          onClick={onFitArtboard}
-          title="Вписать артборд (Ctrl+0)"
-          className="flex h-7 min-w-11 items-center justify-center rounded-lg px-2 font-display text-[12px] text-[var(--text-secondary)] tabular-nums transition-colors hover:bg-ui-control hover:text-paper-ink"
-        >
-          {zoomPercent}%
-        </button>
+        <ZoomPercentButton overrideZoom={zoomPercent} onFitArtboard={onFitArtboard} />
 
         {(onChangePanelArrangement || onChangeUiScale) && (
           <div ref={layoutMenuRef} className="relative">
@@ -803,7 +812,9 @@ export function TopBar({
                               Сброс
                             </button>
                           )}
-                          <span className="text-paper-ink tabular-nums">{uiScale}%</span>
+                          <span className="text-paper-ink tabular-nums">
+                            {uiScalePreview ?? uiScale}%
+                          </span>
                         </div>
                       </div>
                       <div className="rounded-lg bg-ui-control px-2.5 py-2">
@@ -814,7 +825,12 @@ export function TopBar({
                           size="md"
                           value={uiScale}
                           ariaLabel="Размер интерфейса"
-                          onChange={(val) => onChangeUiScale(val)}
+                          formatValue={(v) => `${v}%`}
+                          onPreviewChange={setUiScalePreview}
+                          onChange={(val) => {
+                            setUiScalePreview(null);
+                            onChangeUiScale(val);
+                          }}
                         />
                         <div className="mt-1 flex justify-between text-[9.5px] text-paper-muted tabular-nums">
                           <span>{UI_SCALE_MIN}%</span>

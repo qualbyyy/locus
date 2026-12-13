@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, X } from 'lucide-react';
+import { Archive, Check, Lock, X } from 'lucide-react';
 import { getSceneArtboards } from '../core/artboards';
 import { exportBatchZipDialog } from '../core/documentFile';
 import { useEditorStore } from '../core/store';
@@ -14,6 +14,7 @@ interface BatchExportModalProps {
   open: boolean;
   onClose: () => void;
   onNotice?: (message: string) => void;
+  onLockedFeature?: (featureName: string) => void;
 }
 
 const FORMAT_OPTIONS: Array<{ id: BatchExportFormat; label: string; hint: string }> = [
@@ -25,7 +26,22 @@ const FORMAT_OPTIONS: Array<{ id: BatchExportFormat; label: string; hint: string
   { id: 'ai', label: 'AI / PDF', hint: 'Полиграфия и слои' },
 ];
 
-export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalProps) {
+const QUICK_FORMAT_PRESETS: Array<{
+  id: string;
+  label: string;
+  formats: BatchExportFormat[];
+}> = [
+  { id: 'social_png1x', label: 'PNG 1× (соцсети)', formats: ['png1x'] },
+  { id: 'design_pack', label: 'PNG 2× + SVG', formats: ['png2x', 'svg'] },
+  { id: 'web_webp', label: 'WebP', formats: ['webp'] },
+];
+
+export function BatchExportModal({
+  open,
+  onClose,
+  onNotice,
+  onLockedFeature,
+}: BatchExportModalProps) {
   const scene = useEditorStore((s) => s.scene);
   const artboards = getSceneArtboards(scene);
 
@@ -116,7 +132,7 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
         role="dialog"
         aria-modal="true"
         aria-label="Пакетный экспорт"
-        className="animate-modal-in flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
+        className="animate-modal-in flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
           <div className="flex items-center gap-2">
@@ -136,7 +152,7 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
           </button>
         </div>
 
-        <div className="flex flex-col gap-4 p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-paper-muted">
@@ -176,6 +192,27 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
 
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-paper-muted">Форматы</span>
+            <div className="flex flex-wrap gap-1">
+              {QUICK_FORMAT_PRESETS.map((preset) => {
+                const isActive =
+                  selectedFormats.length === preset.formats.length &&
+                  preset.formats.every((f) => selectedFormats.includes(f));
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSelectedFormats([...preset.formats])}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      isActive
+                        ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
+                        : 'border-paper-border bg-paper-bg/60 text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               {FORMAT_OPTIONS.map((fmt) => {
                 const lockedFormat = fmt.id === 'ai' && !isTauri();
@@ -184,12 +221,20 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
                   <button
                     key={fmt.id}
                     type="button"
-                    disabled={lockedFormat}
-                    onClick={() => toggleFormat(fmt.id)}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    title={lockedFormat ? 'Недоступно в демо-версии' : undefined}
+                    onClick={() => {
+                      if (lockedFormat) {
+                        onLockedFeature?.('Экспорт в Adobe Illustrator (.ai)');
+                        return;
+                      }
+                      toggleFormat(fmt.id);
+                    }}
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
                       active
                         ? 'border-paper-accent bg-paper-accent/10 text-paper-ink'
-                        : 'border-paper-border bg-paper-bg/50 text-paper-muted hover:text-paper-ink'
+                        : lockedFormat
+                          ? 'border-paper-border bg-paper-bg/40 text-paper-muted/75 hover:bg-paper-hover/60'
+                          : 'border-paper-border bg-paper-bg/50 text-paper-muted hover:text-paper-ink'
                     }`}
                   >
                     <div>
@@ -198,20 +243,25 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
                         {lockedFormat ? 'Только в Desktop' : fmt.hint}
                       </div>
                     </div>
-                    {active && <Check className="h-3.5 w-3.5 text-paper-accent" />}
+                    {lockedFormat ? (
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-paper-muted/80" strokeWidth={1.75} />
+                    ) : (
+                      active && <Check className="h-3.5 w-3.5 text-paper-accent" />
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {hasAlphaFormat && (
+          <div className={hasAlphaFormat ? '' : 'opacity-50'}>
             <Checkbox
               checked={transparentPng}
+              disabled={!hasAlphaFormat}
               onChange={setTransparentPng}
               label="Прозрачный фон (PNG / WebP)"
             />
-          )}
+          </div>
 
           {progress && (
             <div className="flex flex-col gap-1">
@@ -233,7 +283,7 @@ export function BatchExportModal({ open, onClose, onNotice }: BatchExportModalPr
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-paper-border bg-paper-bg/60 px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-between border-t border-paper-border bg-paper-bg/60 px-4 py-2.5">
           <span className="text-[11px] text-paper-muted">
             Файлов в архиве: <strong className="text-paper-ink">{totalFiles}</strong>
           </span>

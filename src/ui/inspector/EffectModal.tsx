@@ -199,7 +199,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="animate-modal-in flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
+        className="animate-modal-in flex max-h-[88vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
       >
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -222,7 +222,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 px-4 py-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
           <div className="text-[11px] text-paper-muted">{targetLabel}</div>
 
           {needsTextOutlineNotice && (
@@ -323,7 +323,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-paper-border bg-paper-bg/60 px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border bg-paper-bg/60 px-4 py-2.5">
           <button
             type="button"
             onClick={handleCancel}

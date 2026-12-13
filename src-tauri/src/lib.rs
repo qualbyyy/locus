@@ -335,11 +335,70 @@ async fn read_system_font_bytes(
         .map_err(|e| format!("Ошибка чтения системного шрифта: {e}"))?
 }
 
+#[derive(serde::Serialize, Clone)]
+struct TouchpadPinchPayload {
+    phase: &'static str,
+    scale: f64,
+    x: f64,
+    y: f64,
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_file = find_initial_launch_file();
     let (runtime_policy, portable_dir, submissions_dir) = resolve_runtime_policy();
     tauri::Builder::default()
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::{WidgetExt, WidgetExtManual};
+                use tauri::{Emitter, Manager};
+                use webkit2gtk::WebViewExt;
+
+                if let Some(window) = _app.get_webview_window("main") {
+                    let app_handle = _app.handle().clone();
+                    let _ = window.with_webview(move |wv| {
+                        let inner = wv.inner();
+                        inner.set_zoom_level(1.0);
+                        inner.connect_zoom_level_notify(|view| {
+                            if (view.zoom_level() - 1.0).abs() > 0.001 {
+                                view.set_zoom_level(1.0);
+                            }
+                        });
+                        inner.add_events(gdk::EventMask::TOUCHPAD_GESTURE_MASK);
+                        inner.connect_event(move |_widget, event| {
+                            if event.event_type() == gdk::EventType::TouchpadPinch {
+                                if let Some(pinch) = event.downcast_ref::<gdk::EventTouchpadPinch>()
+                                {
+                                    // GdkTouchpadGesturePhase: 0=BEGIN, 1=UPDATE, 2=END, 3=CANCEL
+                                    let phase = match pinch.as_ref().phase {
+                                        0 => "begin",
+                                        1 => "update",
+                                        2 => "end",
+                                        3 => "cancel",
+                                        _ => "update",
+                                    };
+                                    let (x, y) = pinch.position();
+                                    let scale = pinch.scale();
+                                    let _ = app_handle.emit(
+                                        "locus://touchpad-pinch",
+                                        TouchpadPinchPayload {
+                                            phase,
+                                            scale,
+                                            x,
+                                            y,
+                                        },
+                                    );
+                                }
+                                return gtk::glib::Propagation::Stop;
+                            }
+                            gtk::glib::Propagation::Proceed
+                        });
+                    });
+                }
+            }
+            Ok(())
+        })
         .manage(LaunchFileState(Mutex::new(initial_file)))
         .manage(RuntimePolicyState(runtime_policy))
         .manage(PortableDataDirState(portable_dir))

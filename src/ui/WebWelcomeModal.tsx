@@ -34,11 +34,10 @@ const DEMO_AVAILABLE_ITEMS = [
 
 const DESKTOP_ONLY_ITEMS = [
   'ИИ-ассистент',
-  'Полиграфия и печатный PDF',
-  'Экспорт PSD / AI',
-  'Переназначение горячих клавиш',
-  'Системные шрифты и автосейв',
-  'Практикумы и проверка макета',
+  'Печатный PDF (для типографии)',
+  'Импорт и экспорт PSD / AI / FIG',
+  'Системные шрифты',
+  'Практикумы и проверка работ',
 ];
 
 interface WebWelcomeModalProps {
@@ -85,7 +84,7 @@ export function WebWelcomeModal({
         backgroundSize: '20px 20px',
       }}
     >
-      <div className="animate-modal-in grid w-full max-w-2xl grid-cols-1 overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow md:grid-cols-[1.15fr_0.85fr]">
+      <div className="animate-modal-in grid max-h-[88vh] w-full max-w-2xl grid-cols-1 overflow-y-auto rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow md:grid-cols-[1.15fr_0.85fr]">
         {/* Left column: main actions and quick presets */}
         <div className="flex flex-col justify-between p-6">
           <div>

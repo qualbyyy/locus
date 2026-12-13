@@ -5,13 +5,16 @@ import {
   ChevronDown,
   Copy,
   ImagePlus,
+  LayoutGrid as LayoutGridIcon,
   Plus,
   Trash2,
 } from 'lucide-react';
+import { arrangeArtboards } from '../../core/commands';
 import type { ExportKind } from '../../core/documentFile';
 import {
   DOCUMENT_PRESETS,
   type Artboard,
+  type CompositionOverlay,
   type DocumentUnit,
   type FoldLine,
   type LayoutGrid,
@@ -220,7 +223,15 @@ export interface InspectorArtboardProps {
     patch: Partial<
       Pick<
         Artboard,
-        'name' | 'x' | 'y' | 'width' | 'height' | 'background' | 'layoutGrid' | 'foldLines'
+        | 'name'
+        | 'x'
+        | 'y'
+        | 'width'
+        | 'height'
+        | 'background'
+        | 'layoutGrid'
+        | 'foldLines'
+        | 'compositionOverlay'
       >
     > & {
       dpi?: number;
@@ -261,6 +272,8 @@ export function InspectorArtboard({
     currentPrint.bleedMm > 0 ||
     currentPrint.safeMarginMm > 0;
   const [printOpen, setPrintOpen] = useState(hasActivePrint);
+  const [arrangeCols, setArrangeCols] = useState(3);
+  const [arrangeGap, setArrangeGap] = useState(80);
 
   useEffect(() => {
     if (hasActivePrint) setPrintOpen(true);
@@ -359,6 +372,53 @@ export function InspectorArtboard({
                 </div>
               );
             })}
+          </div>
+        )}
+        {artboards.length > 1 && (
+          <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 p-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-paper-muted">
+              <LayoutGridIcon className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+              <span>Разложить сеткой</span>
+            </div>
+            <div className="ui-seg-track grid grid-cols-3 items-stretch gap-1 rounded-lg p-0.5">
+              {[2, 3, 4].map((cols) => (
+                <button
+                  key={cols}
+                  type="button"
+                  onClick={() => setArrangeCols(cols)}
+                  className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md text-[11px] font-medium transition-colors ${
+                    arrangeCols === cols
+                      ? 'ui-seg-active'
+                      : 'text-paper-muted hover:text-paper-ink'
+                  }`}
+                >
+                  {cols} кол.
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-[1fr_auto] items-end gap-1.5">
+              <NumberField
+                label="Отступ (px)"
+                value={arrangeGap}
+                min={0}
+                max={2000}
+                step={10}
+                onCommit={(val) => setArrangeGap(Math.max(0, Math.round(val)))}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  arrangeArtboards({
+                    columns: arrangeCols,
+                    gapX: arrangeGap,
+                    gapY: arrangeGap,
+                  })
+                }
+                className="flex h-7 items-center justify-center rounded-lg border border-paper-accent/40 bg-paper-accent/10 px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-accent/20"
+              >
+                Применить
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -733,6 +793,37 @@ export function InspectorArtboard({
             </div>
           </div>
         )}
+
+        <div className="mt-1 flex flex-col gap-1.5 pt-1">
+          <span className="text-[11px] text-paper-muted">Композиция</span>
+          <div className="ui-seg-track grid grid-cols-4 items-stretch gap-0.5 rounded-lg p-0.5">
+            {(
+              [
+                { id: 'none', label: 'Нет' },
+                { id: 'thirds', label: 'Трети' },
+                { id: 'golden', label: 'Золотое' },
+                { id: 'diagonals', label: 'Диаг.' },
+              ] as Array<{ id: CompositionOverlay; label: string }>
+            ).map((opt) => {
+              const currentMode: CompositionOverlay =
+                activeArtboard.compositionOverlay ?? 'none';
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateArtboard({ compositionOverlay: opt.id })}
+                  className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md px-1 text-[10.5px] font-medium transition-colors ${
+                    currentMode === opt.id
+                      ? 'ui-seg-active'
+                      : 'text-paper-muted hover:text-paper-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Секция «Линии сгиба (биговка)» */}

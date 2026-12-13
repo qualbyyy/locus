@@ -3,15 +3,26 @@ import { applyConstraintsOnFrameResize } from '../constraints';
 import {
   applyGroupTransformToChild,
   findLayerById,
+  findLayerPath,
   flattenLayers,
+  getLayerWorldMatrix,
   getParentGroupId,
+  getParentWorldMatrix,
   getScopeLayers,
   isContainerLayer,
   mapLayerTree,
   reconcileLayerRefs,
   updateGroupChildren,
 } from '../layerTree';
-import { IDENTITY_MATRIX, computeLayerBBoxWithMatrix } from '../math';
+import {
+  IDENTITY_MATRIX,
+  clamp,
+  computeLayerBBoxWithMatrix,
+  decomposeMatrix,
+  getLayerMatrix,
+  invertMatrix,
+  multiplyMatrices,
+} from '../math';
 import { useEditorStore } from '../store';
 import type { CornerRadius, FrameLayer, GroupLayer, Layer, Paint, PathLayer, Scene, StrokeStyle } from '../types';
 import {
@@ -535,4 +546,112 @@ export function toggleAutoLayout(layerIds: string[]): FrameLayer | null {
   }));
 
   return findLayerById(useEditorStore.getState().scene.layers, wrapped.id) as FrameLayer | null;
+}
+
+/**
+ * Перемещает слой в указанный контейнер (`targetParentId` или `null` для корня) на позицию `targetIndex`
+ * (0 = нижний слой в контейнере, `children.length` = верхний слой).
+ * Защищает от циклов и компенсирует локальную матрицу родителя, чтобы слой остался на прежнем месте на холсте.
+ */
+export function moveLayerTo(
+  layerId: string,
+  targetParentId: string | null,
+  targetIndex: number
+): boolean {
+  let moved = false;
+
+  commitScene((scene) => {
+    const sourceLayer = findLayerById(scene.layers, layerId);
+    if (!sourceLayer || sourceLayer.locked) return scene;
+
+    if (targetParentId !== null) {
+      if (targetParentId === layerId) return scene;
+      const targetParent = findLayerById(scene.layers, targetParentId);
+      if (
+        !targetParent ||
+        targetParent.locked ||
+        (targetParent.type !== 'group' && targetParent.type !== 'frame')
+      ) {
+        return scene;
+      }
+      // Защита от циклов: нельзя вложить контейнер внутрь своего потомка
+      const targetPath = findLayerPath(scene.layers, targetParentId);
+      if (targetPath?.some((node) => node.id === layerId)) {
+        return scene;
+      }
+    }
+
+    const sourceParentId = getParentGroupId(scene.layers, layerId);
+    const sourceSiblings = getScopeLayers(scene.layers, sourceParentId);
+    const sourceIndex = sourceSiblings.findIndex((l) => l.id === layerId);
+    if (sourceIndex === -1) return scene;
+
+    const targetSiblings = getScopeLayers(scene.layers, targetParentId);
+    const maxFinalIndex =
+      sourceParentId === targetParentId
+        ? Math.max(0, targetSiblings.length - 1)
+        : targetSiblings.length;
+    const clampedIndex = clamp(
+      Math.round(Number.isFinite(targetIndex) ? targetIndex : maxFinalIndex),
+      0,
+      maxFinalIndex
+    );
+
+    if (sourceParentId === targetParentId && clampedIndex === sourceIndex) {
+      return scene;
+    }
+
+    let preparedLayer: Layer = sourceLayer;
+    if (sourceParentId !== targetParentId) {
+      const sourceParentWorldM = getParentWorldMatrix(scene.layers, layerId);
+      const sourceWorldM = multiplyMatrices(
+        sourceParentWorldM,
+        getLayerMatrix(sourceLayer)
+      );
+      const targetParentWorldM =
+        targetParentId !== null
+          ? getLayerWorldMatrix(scene.layers, targetParentId)
+          : IDENTITY_MATRIX;
+      const nextLocalM = multiplyMatrices(
+        invertMatrix(targetParentWorldM),
+        sourceWorldM
+      );
+      const nextTransform = decomposeMatrix(nextLocalM);
+      preparedLayer = {
+        ...sourceLayer,
+        x: nextTransform.x,
+        y: nextTransform.y,
+        rotation: nextTransform.rotation,
+        scaleX: nextTransform.scaleX,
+        scaleY: nextTransform.scaleY,
+      };
+      if (preparedLayer.clipMaskId) {
+        const copy = { ...preparedLayer };
+        delete copy.clipMaskId;
+        preparedLayer = copy;
+      }
+    }
+
+    const withoutSource = updateGroupChildren(
+      scene.layers,
+      sourceParentId,
+      (list) => list.filter((l) => l.id !== layerId)
+    );
+    const inserted = updateGroupChildren(
+      withoutSource,
+      targetParentId,
+      (list) => {
+        const idx = clamp(clampedIndex, 0, list.length);
+        return [...list.slice(0, idx), preparedLayer, ...list.slice(idx)];
+      }
+    );
+
+    moved = true;
+    return {
+      ...scene,
+      layers: reconcileLayerRefs(inserted, true),
+    };
+  });
+
+  return moved;
 }

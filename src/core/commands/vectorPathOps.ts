@@ -453,7 +453,8 @@ export function traceImageLayer(
   if (!found || found.type !== 'image' || found.locked) return null;
   const imgLayer: ImageLayer = found;
 
-  const pixels = precomputedRgba ?? rasterizeImageAssetToRgba(imgLayer.assetId);
+  const maxDim = options?.quality === 'high' ? 1024 : 512;
+  const pixels = precomputedRgba ?? rasterizeImageAssetToRgba(imgLayer.assetId, maxDim);
   if (!pixels) return null;
 
   const traced = traceRgbaToVectorPaths(

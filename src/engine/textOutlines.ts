@@ -58,7 +58,7 @@ async function getLoadedFont(
     return cached;
   }
   const bytes = await loadFontBytes(family, weight, effectiveStyle);
-  const font = createFontkitFont(bytes);
+  const font = await createFontkitFont(bytes);
   fontObjectCache.set(key, font);
   return font;
 }
