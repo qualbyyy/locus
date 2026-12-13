@@ -52,7 +52,7 @@ fn find_initial_launch_file() -> Option<PathBuf> {
                 let lower = ext.to_ascii_lowercase();
                 if matches!(
                     lower.as_str(),
-                    "locus" | "locus-task" | "svg" | "png" | "jpg" | "jpeg" | "webp"
+                    "locus" | "locus-task" | "ai" | "fig" | "svg" | "png" | "jpg" | "jpeg" | "webp"
                 ) {
                     return Some(candidate);
                 }

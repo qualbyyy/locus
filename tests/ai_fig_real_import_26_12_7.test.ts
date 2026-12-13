@@ -198,7 +198,7 @@ endcmap end end`;
     expect(grad.kind).toBe('linear');
     expect(grad.stops[0].color).toBe('#000000');
     expect(grad.stops[0].opacity).toBeCloseTo(0.8, 2);
-    expect(grad.stops[grad.stops.length - 1].color).toBe('#00ffff');
+    expect(grad.stops[grad.stops.length - 1].color).toBe('#00aeef');
     expect(grad.stops[grad.stops.length - 1].opacity).toBe(0);
 
     const txt = res.scene.layers.find((l): l is TextLayer => l.type === 'text');
@@ -207,8 +207,8 @@ endcmap end end`;
     expect(txt!.fontSize).toBe(36); // NOT 144 (4x bug fixed!)
     expect(txt!.fontFamily).toBe('Dela Gothic One');
     expect(txt!.fontWeight).toBe(700);
-    // CMYK (0.07, 0.05, 0.10, 0) -> light cream (#edf2e6), NOT dark RGB (#120d1a)!
-    expect(txt!.fill).toBe('#edf2e6');
+    // CMYK (0.07, 0.05, 0.10, 0) -> light warm cream via SWOP v2 (#ecece0), NOT dark RGB (#120d1a)!
+    expect(txt!.fill).toBe('#ecece0');
 
     clearAssets();
   });

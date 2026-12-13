@@ -70,7 +70,7 @@ export function TechTab({
     <div className="flex flex-col gap-4">
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             Производительность
           </span>
           <div className="flex items-center gap-1.5">
@@ -92,7 +92,7 @@ export function TechTab({
             )}
           </div>
         </div>
-        <div className="flex flex-col gap-1.5 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-3">
           <Slider
             size="md"
             min={0}
@@ -137,10 +137,10 @@ export function TechTab({
       </div>
 
       <div>
-        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Быстрые действия
         </div>
-        <div className="grid grid-cols-2 gap-3 rounded-lg border border-paper-border bg-paper-bg/60 p-3">
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 p-3.5">
           <NumberField
             label="Лимит истории Undo"
             value={settings.undoLimit}
@@ -179,7 +179,7 @@ export function TechTab({
       </div>
 
       <div>
-        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Поведение
         </div>
         <div className="flex flex-col gap-2">
@@ -214,11 +214,11 @@ export function TechTab({
               />
 
               {!forcedNoAi && (
-            <div
+              <div
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.stopPropagation();
               }}
-              className="rounded-lg border border-paper-border bg-paper-bg/50 px-3 py-2"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-2.5"
             >
               {isAiLocked ? (
                 <form
@@ -379,7 +379,7 @@ export function TechTab({
 
       {settings.autosaveEnabled && (
         <div>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             Интервал сохранения
           </div>
           <SettingNumberRow
@@ -396,10 +396,10 @@ export function TechTab({
       )}
 
       <div>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             Черновик и восстановление
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-bg/60 px-3 py-2 transition-colors hover:border-paper-border/60 hover:bg-paper-bg/80">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-2.5 transition-colors hover:border-[var(--border-hover)]">
             <div className="text-[11px] text-paper-muted">
               {draftState
                 ? `Черновик: ${draftState.scene.name} (${new Date(
@@ -425,7 +425,7 @@ export function TechTab({
           </div>
         </div>
 
-      <div className="flex items-center justify-between border-t border-paper-border pt-4">
+      <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
         <span className="text-[11px] text-paper-muted">
           Вернуть все параметры к исходным значениям
         </span>

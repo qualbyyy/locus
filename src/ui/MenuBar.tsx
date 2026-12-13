@@ -41,6 +41,7 @@ export interface MenuBarState {
 }
 
 export interface MenuBarActions {
+  onOpenHome?: () => void;
   onNewDocument: () => void;
   onOpenDocument: () => void;
   onSaveDocument: () => void;
@@ -291,6 +292,9 @@ export function MenuBar({
         id: 'file',
         label: 'Файл',
         items: [
+          ...(actions.onOpenHome
+            ? [{ label: 'Домашний экран', onClick: actions.onOpenHome }]
+            : []),
           { label: 'Новый…', shortcut: isTauri() ? 'Ctrl+N' : undefined, onClick: actions.onNewDocument },
           {
             label: isTauri()

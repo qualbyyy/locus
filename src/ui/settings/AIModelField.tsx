@@ -64,7 +64,7 @@ export function AIModelField({
             spellCheck={false}
             placeholder={placeholder}
             onChange={(e) => onChange(e.target.value)}
-            className="h-8 w-full rounded-lg border border-paper-border bg-paper-bg pl-2.5 pr-8 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+            className="ui-field h-8 w-full rounded-lg pl-2.5 pr-8 font-display text-[12px] text-paper-ink outline-none"
           />
           {fetchedModels.length > 0 && (
             <button
@@ -89,7 +89,7 @@ export function AIModelField({
             setDropdownOpen(true);
           }}
           title="Загрузить список моделей от провайдера"
-          className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          className="ui-press ui-focus-ring flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-ui-control px-2.5 text-[11px] font-medium text-paper-ink shadow-[var(--shadow-btn)] hover:border-[var(--border-hover)] hover:bg-paper-hover disabled:opacity-50"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 text-paper-muted ${isFetching ? 'animate-spin' : ''}`}
@@ -139,10 +139,10 @@ export function AIModelField({
                 key={modelId}
                 type="button"
                 onClick={() => onChange(modelId)}
-                className={`rounded-lg border px-2 py-0.5 font-display text-[10px] transition-colors ${
+                className={`ui-focus-ring rounded-lg border px-2 py-0.5 font-display text-[10px] transition-colors ${
                   active
-                    ? 'border-paper-accent bg-paper-accent/15 text-paper-ink'
-                    : 'border-paper-border bg-paper-bg/60 text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                    ? 'ui-seg-active border-[var(--border-active)] font-medium text-paper-ink'
+                    : 'border-[var(--border-subtle)] bg-ui-control text-paper-muted hover:border-[var(--border-hover)] hover:bg-paper-hover hover:text-paper-ink'
                 }`}
               >
                 {modelId}

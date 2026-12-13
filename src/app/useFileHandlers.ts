@@ -30,10 +30,18 @@ import {
 } from '../core/documentFile';
 import { activateLoadedTask } from '../education/taskStore';
 import { loadReviewBatchFromFiles } from '../education/reviewBatch';
+import {
+  inferRecentFormatFromFileName,
+  recordRecentProject,
+  removeRecentProject,
+  renderSceneThumbnailDataUrl,
+  updateRecentProjectThumbnail,
+  type RecentProjectItem,
+} from '../core/recentProjects';
 import { registerProjectFontFromBytes, resolveEffectiveFontStyle } from '../core/fonts';
 import { findLayerById, flattenLayers } from '../core/layerTree';
 import { useEditorStore } from '../core/store';
-import type { ImageLayer, ToolType } from '../core/types';
+import type { ImageLayer, Scene, ToolType } from '../core/types';
 import type { PaperCanvasHandle } from '../engine/PaperCanvas';
 import { parseSvgToLayers } from '../export/importSvg';
 import {
@@ -58,6 +66,27 @@ export function resetLaunchFileCacheForTest(): void {
 function stripFileExtension(fileName: string): string {
   const cleaned = fileName.replace(/\.[^.]+$/, '').trim();
   return cleaned || 'Изображение';
+}
+
+function isMissingFileError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  return /enoent|no such file|cannot find the (?:file|path)|not found|os error (?:2|3)|не уда[ёе]тся найти/i.test(
+    msg
+  );
+}
+
+function scheduleThumbnailCapture(recId: string | undefined, scene: Scene): void {
+  if (!recId) return;
+  const run = () => {
+    void renderSceneThumbnailDataUrl(scene).then((thumb) => {
+      if (thumb) updateRecentProjectThumbnail(recId, thumb);
+    });
+  };
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 1500 });
+  } else {
+    setTimeout(run, 250);
+  }
 }
 
 export interface GridImagePlacement {
@@ -107,6 +136,7 @@ export interface UseFileHandlersOptions {
   guardUnsaved: (action: () => void) => void;
   showNotice: (message: string) => void;
   setIsStartModalOpen: (open: boolean) => void;
+  setIsHomeOpen?: (open: boolean) => void;
   setActiveTool: (tool: ToolType) => void;
   setSelectedIds: (ids: string[]) => void;
   setActiveArtboardId: (id: string) => void;
@@ -118,6 +148,7 @@ export function useFileHandlers({
   guardUnsaved,
   showNotice,
   setIsStartModalOpen,
+  setIsHomeOpen,
   setActiveTool,
   setSelectedIds,
   setActiveArtboardId,
@@ -126,11 +157,22 @@ export function useFileHandlers({
   const [isFileDragHover, setIsFileDragHover] = useState(false);
 
   const applyOpenedWorkspaceBytes = useCallback(
-    async (fileName: string, bytes: Uint8Array) => {
+    async (fileName: string, bytes: Uint8Array, filePath?: string) => {
       const opened = await openWorkspaceBytes(fileName, bytes);
       if (opened.kind === 'task') {
         activateLoadedTask(opened.task);
         setIsStartModalOpen(false);
+        setIsHomeOpen?.(false);
+        recordRecentProject({
+          name: opened.task.title,
+          format: 'task',
+          path: filePath,
+          width: opened.task.starterScene?.width ?? 1080,
+          height: opened.task.starterScene?.height ?? 1080,
+          unit: opened.task.starterScene?.unit,
+          colorMode: opened.task.starterScene?.print?.colorMode,
+          background: opened.task.starterScene?.background ?? '#ffffff',
+        });
         requestAnimationFrame(() => {
           canvasRef.current?.fitArtboard();
         });
@@ -138,6 +180,19 @@ export function useFileHandlers({
         return;
       }
       setIsStartModalOpen(false);
+      setIsHomeOpen?.(false);
+      const recorded = recordRecentProject({
+        name: opened.scene.name,
+        format: inferRecentFormatFromFileName(fileName),
+        path: filePath,
+        width: opened.scene.width,
+        height: opened.scene.height,
+        unit: opened.scene.unit,
+        colorMode: opened.scene.print?.colorMode,
+        background: opened.scene.background,
+      });
+      const recId = recorded[0]?.id;
+      scheduleThumbnailCapture(recId, opened.scene);
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
@@ -147,7 +202,7 @@ export function useFileHandlers({
           : '';
       showNotice(`Открыт файл «${opened.scene.name}»${warnSuffix}`);
     },
-    [canvasRef, setIsStartModalOpen, showNotice]
+    [canvasRef, setIsHomeOpen, setIsStartModalOpen, showNotice]
   );
 
   const handleOpenProject = useCallback(async () => {
@@ -157,6 +212,17 @@ export function useFileHandlers({
       if (opened.kind === 'task') {
         activateLoadedTask(opened.task);
         setIsStartModalOpen(false);
+        setIsHomeOpen?.(false);
+        recordRecentProject({
+          name: opened.task.title,
+          format: 'task',
+          path: opened.filePath,
+          width: opened.task.starterScene?.width ?? 1080,
+          height: opened.task.starterScene?.height ?? 1080,
+          unit: opened.task.starterScene?.unit,
+          colorMode: opened.task.starterScene?.print?.colorMode,
+          background: opened.task.starterScene?.background ?? '#ffffff',
+        });
         requestAnimationFrame(() => {
           canvasRef.current?.fitArtboard();
         });
@@ -164,6 +230,19 @@ export function useFileHandlers({
         return;
       }
       setIsStartModalOpen(false);
+      setIsHomeOpen?.(false);
+      const recorded = recordRecentProject({
+        name: opened.scene.name,
+        format: inferRecentFormatFromFileName(opened.fileName ?? ''),
+        path: opened.filePath,
+        width: opened.scene.width,
+        height: opened.scene.height,
+        unit: opened.scene.unit,
+        colorMode: opened.scene.print?.colorMode,
+        background: opened.scene.background,
+      });
+      const recId = recorded[0]?.id;
+      scheduleThumbnailCapture(recId, opened.scene);
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
@@ -177,7 +256,7 @@ export function useFileHandlers({
         err instanceof Error ? err.message : 'Не удалось открыть файл'
       );
     }
-  }, [canvasRef, setIsStartModalOpen, showNotice]);
+  }, [canvasRef, setIsHomeOpen, setIsStartModalOpen, showNotice]);
 
   const requestOpenProject = useCallback(() => {
     guardUnsaved(() => {
@@ -197,6 +276,7 @@ export function useFileHandlers({
         return;
       }
       setIsStartModalOpen(false);
+      setIsHomeOpen?.(false);
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
@@ -204,21 +284,49 @@ export function useFileHandlers({
         skippedCount > 0 ? ` (пропущено без сдачи: ${skippedCount})` : '';
       showNotice(`Открыта стопка работ: ${openedCount}${skippedNote}`);
     },
-    [canvasRef, setIsStartModalOpen, showNotice]
+    [canvasRef, setIsHomeOpen, setIsStartModalOpen, showNotice]
   );
 
   const handleOpenLocusPath = useCallback(
-    async (path: string, name: string) => {
+    async (path: string, name: string, recentId?: string) => {
       try {
         const bytes = await readFileBytes(path);
-        await applyOpenedWorkspaceBytes(name, bytes);
+        await applyOpenedWorkspaceBytes(name, bytes, path);
       } catch (err) {
-        showNotice(
-          err instanceof Error ? err.message : `Не удалось открыть «${name}»`
-        );
+        if (recentId && isMissingFileError(err)) {
+          removeRecentProject(recentId);
+          showNotice(`Файл «${name}» не найден (перемещён или удалён) — убран из недавних`);
+          return;
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : typeof err === 'string' && err.trim()
+              ? err
+              : `Не удалось открыть «${name}»`;
+        showNotice(msg);
       }
     },
     [applyOpenedWorkspaceBytes, showNotice]
+  );
+
+  const handleOpenRecentProject = useCallback(
+    (item: RecentProjectItem) => {
+      guardUnsaved(() => {
+        if (item.path && isTauri()) {
+          const fallbackExt = item.format === 'task' ? 'locus-task' : item.format;
+          const fileName =
+            item.path.split(/[\\/]/).pop() || `${item.name}.${fallbackExt}`;
+          void handleOpenLocusPath(item.path, fileName, item.id);
+          return;
+        }
+        if (!isTauri()) {
+          showNotice(`Выберите «${item.name}» с диска (браузер не хранит путь к файлу)`);
+        }
+        void handleOpenProject();
+      });
+    },
+    [guardUnsaved, handleOpenLocusPath, handleOpenProject, showNotice]
   );
 
   const handleSaveProject = useCallback(async () => {
@@ -302,6 +410,7 @@ export function useFileHandlers({
       );
 
       setIsStartModalOpen(false);
+      setIsHomeOpen?.(false);
       const st = useEditorStore.getState();
       const activeAb = getActiveArtboard(st.scene, st.activeArtboardId);
       const createdIds: string[] = [];
@@ -353,7 +462,7 @@ export function useFileHandlers({
         setActiveTool('select');
       }
     },
-    [setActiveTool, setIsStartModalOpen, setSelectedIds]
+    [setActiveTool, setIsHomeOpen, setIsStartModalOpen, setSelectedIds]
   );
 
   const handleImportBackgroundImage = useCallback(async () => {
@@ -480,6 +589,7 @@ export function useFileHandlers({
       }
 
       setIsStartModalOpen(false);
+      setIsHomeOpen?.(false);
       addLayers(collected);
       useEditorStore.getState().markExternalVectorImported();
       setActiveTool('select');
@@ -492,7 +602,7 @@ export function useFileHandlers({
           : `Импортировано слоёв из SVG: ${collected.length}${suffix}`
       );
     },
-    [setActiveTool, setIsStartModalOpen, showNotice]
+    [setActiveTool, setIsHomeOpen, setIsStartModalOpen, showNotice]
   );
 
   const handleImportSvg = useCallback(async () => {
@@ -562,10 +672,11 @@ export function useFileHandlers({
           if (disposed || launchFileHandled || !file) return;
           launchFileHandled = true;
           if (/\.(?:locus(?:-task)?|ai|fig)$/i.test(file.name)) {
-            await applyOpenedWorkspaceBytes(file.name, file.bytes);
+            await applyOpenedWorkspaceBytes(file.name, file.bytes, file.path);
           } else if (/\.svg$/i.test(file.name)) {
-            await applyOpenedWorkspaceBytes(file.name, file.bytes);
+            await applyOpenedWorkspaceBytes(file.name, file.bytes, file.path);
           } else if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+            setIsHomeOpen?.(false);
             await insertDroppedImages([{ name: file.name, bytes: file.bytes }]);
           }
         } catch (err) {
@@ -670,8 +781,10 @@ export function useFileHandlers({
     canvasRef,
     guardUnsaved,
     handleOpenLocusPath,
+    handleOpenReviewBatch,
     insertDroppedImages,
     insertSvgFiles,
+    setIsHomeOpen,
     setIsStartModalOpen,
     showNotice,
   ]);
@@ -861,6 +974,7 @@ export function useFileHandlers({
       })();
     },
     [
+      applyOpenedWorkspaceBytes,
       canvasRef,
       guardUnsaved,
       insertDroppedImages,
@@ -873,6 +987,7 @@ export function useFileHandlers({
   return {
     isFileDragHover,
     handleOpenProject,
+    handleOpenRecentProject,
     requestOpenProject,
     requestNewProject,
     handleOpenLocusPath,

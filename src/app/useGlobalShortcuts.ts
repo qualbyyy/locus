@@ -65,7 +65,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 export interface UseGlobalShortcutsOptions {
   canvasRef: RefObject<PaperCanvasHandle | null>;
   isStartModalOpen: boolean;
-  isSettingsModalOpen: boolean;
+  isSettingsModalOpen?: boolean;
   isAcademyOpen: boolean;
   isCommandBarOpen: boolean;
   rasterExportOpen: boolean;
@@ -117,7 +117,7 @@ export interface UseGlobalShortcutsOptions {
 export function useGlobalShortcuts({
   canvasRef,
   isStartModalOpen,
-  isSettingsModalOpen,
+  isSettingsModalOpen = false,
   isAcademyOpen,
   isCommandBarOpen,
   rasterExportOpen,
@@ -191,7 +191,21 @@ export function useGlobalShortcuts({
         return;
       }
 
-      if (action === 'app.openSettings' && !isStartModalOpen && !editable) {
+      if (
+        action === 'app.openSettings' &&
+        !editable &&
+        !isCommandBarOpen &&
+        !rasterExportOpen &&
+        !vectorExportOpen &&
+        !printExportOpen &&
+        !preflightOpen &&
+        !qrModalOpen &&
+        !recolorOpen &&
+        !snapshotsOpen &&
+        !batchExportOpen &&
+        !taskBuilderOpen &&
+        !submitWorkOpen
+      ) {
         event.preventDefault();
         useTutorialStore.getState().closeAcademy();
         toggleSettingsModal();

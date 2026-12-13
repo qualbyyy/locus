@@ -20,10 +20,10 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
 
       {settings.showGrid && (
         <div>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             Параметры сетки
           </div>
-          <div className="flex flex-col gap-2 rounded-lg border border-paper-border bg-paper-bg/60 p-3">
+          <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 p-3.5">
             <div className="flex items-end justify-between gap-3">
               <div className="w-32">
                 <NumberField
@@ -34,16 +34,16 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
                   onCommit={(gridSize) => updateSettings({ gridSize })}
                 />
               </div>
-              <div className="flex gap-1">
+              <div className="ui-seg-track inline-flex gap-0.5 rounded-lg p-0.5">
                 {[8, 16, 32, 64].map((size) => (
                   <button
                     key={size}
                     type="button"
                     onClick={() => updateSettings({ gridSize: size })}
-                    className={`h-7 rounded-lg border px-2 font-display text-[11px] transition-colors ${
+                    className={`ui-focus-ring h-7 rounded-md px-2.5 font-display text-[11px] transition-colors ${
                       settings.gridSize === size
-                        ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                        : 'border-paper-border bg-paper-panel text-paper-ink hover:bg-paper-hover hover:border-paper-border/60'
+                        ? 'ui-seg-active font-medium text-paper-ink'
+                        : 'text-paper-muted hover:text-paper-ink'
                     }`}
                   >
                     {size}
@@ -74,7 +74,7 @@ export function CanvasTab({ settings, updateSettings }: CanvasTabProps) {
       )}
 
       <div>
-        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-paper-muted/70">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Привязка и направляющие
         </div>
         <div className="flex flex-col gap-2">

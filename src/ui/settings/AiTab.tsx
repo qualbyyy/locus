@@ -92,14 +92,16 @@ export function AiTab({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-paper-border bg-paper-bg/70 px-3 py-2 text-[11px] text-paper-muted">
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-2.5 text-[11.5px] text-paper-muted">
         Параметры сохраняются в <span className="font-display text-paper-ink">settings.json</span> и не попадают в файл проекта. Панель команд открывается по{' '}
         <span className="font-display text-paper-ink">Ctrl+K</span>.
       </div>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-paper-muted">Провайдер</span>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+          Провайдер
+        </span>
+        <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-4">
           <SegmentedButton
             active={ai.provider === 'openai'}
             label="OpenAI / API"
@@ -156,12 +158,14 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ geminiApiKey: e.target.value });
                 }}
-                className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="ui-field h-8 flex-1 rounded-lg px-2.5 font-display text-[12px] text-paper-ink outline-none"
               />
               <button
                 type="button"
+                aria-label={showGeminiKey ? 'Скрыть ключ' : 'Показать ключ'}
+                title={showGeminiKey ? 'Скрыть ключ' : 'Показать ключ'}
                 onClick={() => setShowGeminiKey((v) => !v)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                className="ui-press ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-ui-control text-paper-muted shadow-[var(--shadow-btn)] hover:border-[var(--border-hover)] hover:text-paper-ink"
               >
                 {showGeminiKey ? (
                   <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -202,12 +206,14 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ anthropicApiKey: e.target.value });
                 }}
-                className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="ui-field h-8 flex-1 rounded-lg px-2.5 font-display text-[12px] text-paper-ink outline-none"
               />
               <button
                 type="button"
+                aria-label={showAnthropicKey ? 'Скрыть ключ' : 'Показать ключ'}
+                title={showAnthropicKey ? 'Скрыть ключ' : 'Показать ключ'}
                 onClick={() => setShowAnthropicKey((v) => !v)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                className="ui-press ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-ui-control text-paper-muted shadow-[var(--shadow-btn)] hover:border-[var(--border-hover)] hover:text-paper-ink"
               >
                 {showAnthropicKey ? (
                   <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -246,7 +252,7 @@ export function AiTab({
                 setModelsFetchError(null);
                 updateAi({ ollamaBaseUrl: e.target.value });
               }}
-              className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+              className="ui-field h-8 rounded-lg px-2.5 font-display text-[12px] text-paper-ink outline-none"
             />
           </label>
 
@@ -297,10 +303,10 @@ export function AiTab({
                           openaiModel: preset.defaultModel,
                         });
                       }}
-                      className={`h-7 rounded-lg border px-2.5 text-[11px] transition-colors ${
+                      className={`ui-press ui-focus-ring h-7 rounded-lg border px-2.5 text-[11px] transition-colors ${
                         active
-                          ? 'border-paper-accent bg-paper-accent/15 font-medium text-paper-ink'
-                          : 'border-paper-border bg-paper-bg text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
+                          ? 'ui-seg-active border-[var(--border-active)] font-medium text-paper-ink'
+                          : 'border-[var(--border-subtle)] bg-ui-control text-paper-muted hover:border-[var(--border-hover)] hover:bg-paper-hover hover:text-paper-ink'
                       }`}
                     >
                       {preset.label}
@@ -321,7 +327,7 @@ export function AiTab({
                   setModelsFetchError(null);
                   updateAi({ openaiBaseUrl: e.target.value });
                 }}
-                className="h-8 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                className="ui-field h-8 rounded-lg px-2.5 font-display text-[12px] text-paper-ink outline-none"
               />
             </label>
 
@@ -338,12 +344,14 @@ export function AiTab({
                     setModelsFetchError(null);
                     updateAi({ openaiApiKey: e.target.value });
                   }}
-                  className="h-8 flex-1 rounded-lg border border-paper-border bg-paper-bg px-2.5 font-display text-[12px] text-paper-ink outline-none focus:border-paper-accent"
+                  className="ui-field h-8 flex-1 rounded-lg px-2.5 font-display text-[12px] text-paper-ink outline-none"
                 />
                 <button
                   type="button"
+                  aria-label={showOpenaiKey ? 'Скрыть ключ' : 'Показать ключ'}
+                  title={showOpenaiKey ? 'Скрыть ключ' : 'Показать ключ'}
                   onClick={() => setShowOpenaiKey((v) => !v)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-muted hover:text-paper-ink"
+                  className="ui-press ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-ui-control text-paper-muted shadow-[var(--shadow-btn)] hover:border-[var(--border-hover)] hover:text-paper-ink"
                 >
                   {showOpenaiKey ? (
                     <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />

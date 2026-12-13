@@ -20,13 +20,18 @@
         color: #f4f4f6;
       }
       .locus-splash {
+        position: relative;
         height: 100dvh;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 14px;
-        background: #0e0e10;
+        background-color: #0e0e10;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+        background-size: 28px 28px;
         color: #f4f4f6;
         font-family: system-ui, -apple-system, sans-serif;
       }
@@ -35,10 +40,11 @@
         align-items: center;
         gap: 10px;
       }
-      .locus-splash-title {
-        font-size: 17px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
+      .locus-splash-wordmark {
+        display: block;
+        height: 15px;
+        width: auto;
+        color: #f4f4f6;
       }
       .locus-splash-demo {
         display: none;
@@ -61,6 +67,16 @@
         border-top-color: #f4f4f6;
         animation: locus-splash-spin 0.75s linear infinite;
       }
+      .locus-splash-version {
+        position: absolute;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: rgba(244, 244, 246, 0.36);
+        letter-spacing: 0.04em;
+      }
       @keyframes locus-splash-spin {
         to {
           transform: rotate(360deg);
@@ -81,10 +97,13 @@
               <rect x="394.56" y="125.76" width="48.32" height="48.64" rx="14.40" ry="14.40" stroke="none"/>
             </g>
           </svg>
-          <span class="locus-splash-title">Locus</span>
+          <svg class="locus-splash-wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="7 -75 372.6 76.6" role="img" aria-label="Locus">
+            <path fill="currentColor" d="M27.7 -75L27.7 -9.2L18.4 -18.4L74.5 -18.4L74.5 0L7 0L7 -75Z M114.3 1.6Q103.3 1.6 95.1 -2.15Q86.9 -5.9 82.3 -12.75Q77.7 -19.6 77.7 -28.5Q77.7 -37.6 82.3 -44.4Q86.9 -51.2 95.1 -55Q103.3 -58.8 114.3 -58.8Q125.2 -58.8 133.45 -55Q141.7 -51.2 146.3 -44.4Q150.9 -37.6 150.9 -28.5Q150.9 -19.6 146.3 -12.75Q141.7 -5.9 133.45 -2.15Q125.2 1.6 114.3 1.6ZM114.3 -13.5Q119.3 -13.5 122.85 -15.3Q126.4 -17.1 128.3 -20.5Q130.2 -23.9 130.2 -28.5Q130.2 -33.3 128.3 -36.65Q126.4 -40 122.85 -41.8Q119.3 -43.6 114.3 -43.6Q109.3 -43.6 105.7 -41.8Q102.1 -40 100.2 -36.65Q98.3 -33.3 98.3 -28.6Q98.3 -23.9 100.2 -20.5Q102.1 -17.1 105.7 -15.3Q109.3 -13.5 114.3 -13.5Z M227.6 -24.1Q226.8 -16.4 222 -10.6Q217.2 -4.8 209.55 -1.6Q201.9 1.6 192.4 1.6Q181.9 1.6 173.9 -2.2Q165.9 -6 161.4 -12.8Q156.9 -19.6 156.9 -28.5Q156.9 -37.5 161.4 -44.3Q165.9 -51.1 173.9 -54.95Q181.9 -58.8 192.4 -58.8Q201.9 -58.8 209.55 -55.55Q217.2 -52.3 222 -46.55Q226.8 -40.8 227.6 -33L207.3 -33Q206.2 -38.1 202.2 -40.85Q198.2 -43.6 192.4 -43.6Q187.9 -43.6 184.55 -41.85Q181.2 -40.1 179.35 -36.75Q177.5 -33.4 177.5 -28.5Q177.5 -23.7 179.35 -20.35Q181.2 -17 184.55 -15.25Q187.9 -13.5 192.4 -13.5Q198.2 -13.5 202.25 -16.4Q206.3 -19.3 207.3 -24.1Z M260.3 1.6Q252.3 1.6 246.65 -1.7Q241 -5 238 -11.05Q235 -17.1 235 -25.2L235 -57.1L255.4 -57.1L255.4 -28.1Q255.4 -21.8 258.5 -18.4Q261.6 -15 267.4 -15Q271.7 -15 274.6 -16.75Q277.5 -18.5 279.1 -21.8Q280.7 -25.1 280.7 -29.7L287 -26.4Q285.9 -17.3 282.05 -11.05Q278.2 -4.8 272.6 -1.6Q267 1.6 260.3 1.6ZM284.4 0L280.7 -22.9L280.7 -57.1L301.1 -57.1L301.1 -19.7L304.8 0Z M379.6 -18.6Q379.6 -12 375.6 -7.5Q371.6 -3 364.2 -0.7Q356.8 1.6 346.4 1.6Q335.7 1.6 327.65 -1Q319.6 -3.6 315.1 -8.3Q310.6 -13 310.3 -19.2L331 -19.2Q331.7 -16.9 333.75 -15.25Q335.8 -13.6 339.2 -12.75Q342.6 -11.9 347.3 -11.9Q353.4 -11.9 356.55 -13.1Q359.7 -14.3 359.7 -16.7Q359.7 -18.6 357.3 -19.55Q354.9 -20.5 349.1 -21L339 -21.8Q328.9 -22.5 322.95 -24.85Q317 -27.2 314.4 -30.95Q311.8 -34.7 311.8 -39.5Q311.8 -46 315.85 -50.25Q319.9 -54.5 327.15 -56.65Q334.4 -58.8 344.1 -58.8Q353.7 -58.8 361.2 -56.3Q368.7 -53.8 373.2 -49.35Q377.7 -44.9 378.4 -38.9L357.7 -38.9Q357.2 -40.8 355.5 -42.35Q353.8 -43.9 350.8 -44.9Q347.8 -45.9 343.1 -45.9Q337.6 -45.9 334.75 -44.7Q331.9 -43.5 331.9 -41.3Q331.9 -39.6 333.65 -38.6Q335.4 -37.6 340.2 -37.2L353.5 -36.2Q363.4 -35.6 369.1 -33.35Q374.8 -31.1 377.2 -27.4Q379.6 -23.7 379.6 -18.6Z"/>
+          </svg>
           <span id="locus-splash-demo" class="locus-splash-demo">DEMO</span>
         </div>
         <div aria-label="Загрузка" class="locus-splash-spinner"></div>
+        <div class="locus-splash-version">26.12.9</div>
       </div>
     </div>
     <script>if(!('__TAURI_INTERNALS__' in window)){var d=document.getElementById('locus-splash-demo');if(d)d.classList.add('is-visible');document.title='Locus — веб-демо';}</script>

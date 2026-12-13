@@ -116,7 +116,7 @@ export function ShortcutsTab({
             onSetRecordingAction(null);
             onSetShortcutConflict(null);
           }}
-          className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] hover:bg-paper-hover ${
+          className={`ui-press ui-focus-ring flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-ui-control px-2.5 text-[11px] shadow-[var(--shadow-btn)] hover:border-[var(--border-hover)] hover:bg-paper-hover ${
             readOnly ? 'text-paper-muted' : 'text-paper-ink'
           }`}
         >
@@ -139,7 +139,7 @@ export function ShortcutsTab({
           <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             {SHORTCUT_CATEGORY_LABELS[category]}
           </span>
-          <div className="divide-y divide-paper-border rounded-lg border border-paper-border bg-paper-bg/50">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60">
             {SHORTCUT_DEFINITIONS.filter(
               (d) => d.category === category
             ).map((def) => {
@@ -197,14 +197,14 @@ export function ShortcutsTab({
                           prev === def.id ? null : def.id
                         );
                       }}
-                      className={`inline-flex min-w-20 items-center justify-center gap-1 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
+                      className={`ui-focus-ring inline-flex min-w-20 items-center justify-center gap-1 rounded-lg border px-2 py-0.5 font-display text-[11px] transition-colors ${
                         isRecording && !readOnly
                           ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
                           : readOnly
-                            ? 'border-paper-border bg-paper-panel text-paper-muted hover:bg-paper-hover'
+                            ? 'border-[var(--border-subtle)] bg-paper-panel text-paper-muted hover:bg-paper-hover'
                             : def.editable === false
-                              ? 'border-paper-border bg-paper-panel text-paper-muted opacity-65'
-                              : 'border-paper-border bg-paper-panel text-paper-ink hover:border-paper-accent'
+                              ? 'border-[var(--border-subtle)] bg-paper-panel text-paper-muted opacity-65'
+                              : 'border-[var(--border-subtle)] bg-paper-panel text-paper-ink hover:border-[var(--border-active)]'
                       }`}
                     >
                       <span>

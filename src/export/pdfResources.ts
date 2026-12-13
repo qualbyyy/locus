@@ -9,7 +9,7 @@ import {
   PDFStream,
   decodePDFRawStream,
 } from 'pdf-lib';
-import { cmykToHex } from '../core/colorCmyk';
+import { cmykProfileToHex } from '../core/colorCmyk';
 import { clamp } from '../core/math';
 import { rgbToHex } from '../core/themes';
 import type { BlendMode, GradientStop } from '../core/types';
@@ -59,12 +59,12 @@ export function rgbFloatsToHex(r: number, g: number, b: number): string {
 }
 
 export function cmykFloatsToHex(c: number, m: number, y: number, k: number): string {
-  return cmykToHex({
-    c: Math.round(clamp(c, 0, 1) * 100),
-    m: Math.round(clamp(m, 0, 1) * 100),
-    y: Math.round(clamp(y, 0, 1) * 100),
-    k: Math.round(clamp(k, 0, 1) * 100),
-  });
+  return cmykProfileToHex(
+    clamp(c, 0, 1),
+    clamp(m, 0, 1),
+    clamp(y, 0, 1),
+    clamp(k, 0, 1)
+  );
 }
 
 /* ── PDF ColorSpace Descriptor ─────────────────────────────────────────────── */
@@ -163,7 +163,10 @@ export function evalColorToHex(cs: PdfColorSpaceInfo, components: number[]): str
       else if (name === 'yellow') y = Math.max(y, v);
       else if (name === 'black') k = Math.max(k, v);
       else if (name === 'all') {
-        c = m = y = k = Math.max(k, v);
+        c = Math.max(c, v);
+        m = Math.max(m, v);
+        y = Math.max(y, v);
+        k = Math.max(k, v);
       }
     }
     return cmykFloatsToHex(c, m, y, k);

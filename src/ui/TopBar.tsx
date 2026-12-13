@@ -95,6 +95,8 @@ interface TopBarProps {
   onFitArtboard: () => void;
   onExportDocument?: () => void;
   onOpenSettings: () => void;
+  isHomeOpen?: boolean;
+  isSettingsOpen?: boolean;
   panelArrangement?: PanelArrangement;
   onChangePanelArrangement?: (arrangement: PanelArrangement) => void;
   uiScale?: UiScale;
@@ -242,6 +244,8 @@ export function TopBar({
   onFitArtboard,
   onExportDocument,
   onOpenSettings,
+  isHomeOpen = false,
+  isSettingsOpen = false,
   panelArrangement = 'standard',
   onChangePanelArrangement,
   uiScale = 100,
@@ -349,6 +353,86 @@ export function TopBar({
     }
     setIsEditingName(false);
   };
+
+  if (isHomeOpen) {
+    return (
+      <header className="grid h-[44px] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
+        <div className="flex min-w-0 items-center justify-start self-stretch">
+          <div className={`${CAPSULE_CLS} min-w-0 max-w-full`}>
+            <MenuBar state={menuState} actions={menuActions} compact />
+          </div>
+          <div
+            data-tauri-drag-region={desktopWindow ? true : undefined}
+            onDoubleClick={() => {
+              if (desktopWindow) void toggleMaximizeAppWindow();
+            }}
+            className="min-w-4 flex-1 self-stretch"
+          />
+        </div>
+
+        <div className="flex items-center justify-end gap-1.5">
+          <div className={CAPSULE_CLS}>
+            <button
+              type="button"
+              data-tour="topbar.settings"
+              aria-label="Настройки"
+              aria-pressed={isSettingsOpen}
+              onClick={onOpenSettings}
+              title="Настройки (Ctrl+,)"
+              className={`ui-press ui-focus-ring flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                isSettingsOpen
+                  ? 'ui-seg-active text-paper-ink'
+                  : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+              }`}
+            >
+              <Settings className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+
+            {desktopWindow && (
+              <>
+                <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label="Свернуть окно"
+                    title="Свернуть"
+                    onClick={() => void minimizeAppWindow()}
+                    className={ICON_BTN_CLS}
+                  >
+                    <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isMaximized ? 'Восстановить окно' : 'Развернуть окно'}
+                    title={isMaximized ? 'Восстановить' : 'Развернуть'}
+                    onClick={() => {
+                      void toggleMaximizeAppWindow().then(setIsMaximized);
+                    }}
+                    className={ICON_BTN_CLS}
+                  >
+                    {isMaximized ? (
+                      <Copy className="h-3 w-3" strokeWidth={1.75} />
+                    ) : (
+                      <Square className="h-3 w-3" strokeWidth={1.75} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Закрыть окно"
+                    title="Закрыть"
+                    onClick={() => void closeAppWindow()}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-paper-danger/20 hover:text-paper-danger"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="grid h-[44px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">

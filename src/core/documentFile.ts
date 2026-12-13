@@ -45,8 +45,8 @@ export function exportFileName(sceneName: string, kind: ExportKind): string {
 }
 
 export type OpenedWorkspaceFile =
-  | { kind: 'scene'; scene: Scene; warnings?: string[] }
-  | { kind: 'task'; task: LocusTask };
+  | { kind: 'scene'; scene: Scene; warnings?: string[]; fileName?: string; filePath?: string }
+  | { kind: 'task'; task: LocusTask; fileName?: string; filePath?: string };
 
 function commitImportedScene(scene: Scene): Scene {
   useReviewStore.getState().closeReview();
@@ -159,7 +159,8 @@ export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | n
         ],
   });
   if (!file) return null;
-  return openWorkspaceBytes(file.name, file.bytes);
+  const opened = await openWorkspaceBytes(file.name, file.bytes);
+  return { ...opened, fileName: file.name, filePath: file.path };
 }
 
 /** Диалог «Открыть» → `.locus`. Возвращает `Scene | null`. */

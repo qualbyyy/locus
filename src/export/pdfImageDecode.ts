@@ -11,6 +11,7 @@ import {
   PDFHexString,
   decodePDFRawStream,
 } from 'pdf-lib';
+import { cmykProfileToRgb } from '../core/colorCmyk';
 import { clamp } from '../core/math';
 
 /* ── Minimal Pure-JS PNG Encoder (works identically in Browser & Node) ─────── */
@@ -329,7 +330,8 @@ function unpackSamplesTo8Bit(
   width: number,
   height: number,
   components: number,
-  bpc: number
+  bpc: number,
+  scaleTo8Bit = true
 ): Uint8Array {
   const totalSamples = width * height * components;
   if (bpc === 8) {
@@ -357,7 +359,7 @@ function unpackSamplesTo8Bit(
       const byteIdx = rowStart + (bitPos >>> 3);
       const shift = 8 - bpc - (bitPos & 7);
       const v = byteIdx < raw.length ? (raw[byteIdx] >>> shift) & maxVal : 0;
-      out[dst++] = Math.round((v / maxVal) * 255);
+      out[dst++] = scaleTo8Bit ? Math.round((v / maxVal) * 255) : v;
       bitPos += bpc;
     }
   }
@@ -451,7 +453,14 @@ export async function decodePdfImageXObject(
     return null;
   }
 
-  const samples = unpackSamplesTo8Bit(raw, width, height, cs.components, bpc);
+  const samples = unpackSamplesTo8Bit(
+    raw,
+    width,
+    height,
+    cs.components,
+    bpc,
+    cs.kind !== 'indexed'
+  );
   const decodeArr = readDecodeArray(ctx, stream.dict);
   const pixelCount = width * height;
   const rgba = new Uint8Array(pixelCount * 4);
@@ -486,9 +495,10 @@ export async function decodePdfImageXObject(
       const m = decodeArr ? mapChannel(samples[s + 1], 1) : samples[s + 1] / 255;
       const y = decodeArr ? mapChannel(samples[s + 2], 2) : samples[s + 2] / 255;
       const k = decodeArr ? mapChannel(samples[s + 3], 3) : samples[s + 3] / 255;
-      rgba[d] = Math.round(255 * (1 - c) * (1 - k));
-      rgba[d + 1] = Math.round(255 * (1 - m) * (1 - k));
-      rgba[d + 2] = Math.round(255 * (1 - y) * (1 - k));
+      const [r, g, b] = cmykProfileToRgb(c, m, y, k);
+      rgba[d] = r;
+      rgba[d + 1] = g;
+      rgba[d + 2] = b;
       rgba[d + 3] = 255;
     }
   } else if (cs.kind === 'gray') {
@@ -505,29 +515,44 @@ export async function decodePdfImageXObject(
     const base = cs.base ?? 'rgb';
     const bComp = base === 'cmyk' ? 4 : base === 'gray' ? 1 : 3;
     const maxIdx = Math.min(cs.hival ?? 255, Math.floor(pal.length / bComp) - 1);
-    for (let i = 0; i < pixelCount; i += 1) {
-      const idx = Math.min(maxIdx, samples[i]);
-      const p = idx * bComp;
-      const d = i * 4;
-      if (base === 'cmyk') {
-        const c = (pal[p] ?? 0) / 255;
-        const m = (pal[p + 1] ?? 0) / 255;
-        const y = (pal[p + 2] ?? 0) / 255;
-        const k = (pal[p + 3] ?? 0) / 255;
-        rgba[d] = Math.round(255 * (1 - c) * (1 - k));
-        rgba[d + 1] = Math.round(255 * (1 - m) * (1 - k));
-        rgba[d + 2] = Math.round(255 * (1 - y) * (1 - k));
-      } else if (base === 'gray') {
-        const g = pal[p] ?? 0;
-        rgba[d] = g;
-        rgba[d + 1] = g;
-        rgba[d + 2] = g;
-      } else {
-        rgba[d] = pal[p] ?? 0;
-        rgba[d + 1] = pal[p + 1] ?? 0;
-        rgba[d + 2] = pal[p + 2] ?? 0;
+    if (maxIdx < 0) {
+      for (let i = 0; i < pixelCount; i += 1) {
+        rgba[i * 4 + 3] = 255;
       }
-      rgba[d + 3] = 255;
+    } else {
+      const maxCode = Math.max(1, (1 << Math.min(8, Math.max(1, bpc))) - 1);
+      const hasIndexedDecode = Boolean(decodeArr && decodeArr.length >= 2);
+      const dMin = hasIndexedDecode ? decodeArr![0] : 0;
+      const dMax = hasIndexedDecode ? decodeArr![1] : maxCode;
+      for (let i = 0; i < pixelCount; i += 1) {
+        const rawCode = samples[i] ?? 0;
+        const rawIdx = hasIndexedDecode
+          ? Math.round(dMin + (rawCode / maxCode) * (dMax - dMin))
+          : rawCode;
+        const idx = Math.max(0, Math.min(maxIdx, rawIdx));
+        const p = idx * bComp;
+        const d = i * 4;
+        if (base === 'cmyk') {
+          const c = (pal[p] ?? 0) / 255;
+          const m = (pal[p + 1] ?? 0) / 255;
+          const y = (pal[p + 2] ?? 0) / 255;
+          const k = (pal[p + 3] ?? 0) / 255;
+          const [r, g, b] = cmykProfileToRgb(c, m, y, k);
+          rgba[d] = r;
+          rgba[d + 1] = g;
+          rgba[d + 2] = b;
+        } else if (base === 'gray') {
+          const g = pal[p] ?? 0;
+          rgba[d] = g;
+          rgba[d + 1] = g;
+          rgba[d + 2] = g;
+        } else {
+          rgba[d] = pal[p] ?? 0;
+          rgba[d + 1] = pal[p + 1] ?? 0;
+          rgba[d + 2] = pal[p + 2] ?? 0;
+        }
+        rgba[d + 3] = 255;
+      }
     }
   }
 

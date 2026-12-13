@@ -289,6 +289,80 @@ export function applyThemeToDom(opts: {
       ? 'inset 0 1px 0 rgba(255, 255, 255, 0.08)'
       : 'inset 0 1px 0 rgba(255, 255, 255, 0.85)'
   );
+  root.style.setProperty(
+    '--surface-shadow',
+    preset.isDark
+      ? '0 10px 28px rgba(0, 0, 0, 0.32)'
+      : '0 8px 24px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.06)'
+  );
+  root.style.setProperty(
+    '--shadow-btn',
+    preset.isDark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.30)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 2px rgba(0, 0, 0, 0.07)'
+  );
+  root.style.setProperty(
+    '--shadow-card',
+    preset.isDark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 10px rgba(0, 0, 0, 0.24)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 4px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.04)'
+  );
+  root.style.setProperty(
+    '--shadow-artboard',
+    preset.isDark
+      ? '0 6px 16px rgba(0, 0, 0, 0.36)'
+      : '0 3px 10px rgba(0, 0, 0, 0.11), 0 1px 2px rgba(0, 0, 0, 0.06)'
+  );
+  root.style.setProperty(
+    '--spotlight-ring-glow',
+    preset.isDark
+      ? '0 0 0 3px rgba(56, 189, 248, 0.24), 0 0 24px rgba(56, 189, 248, 0.28)'
+      : '0 0 0 3px rgba(2, 132, 199, 0.20), 0 0 18px rgba(2, 132, 199, 0.22)'
+  );
+  root.style.setProperty(
+    '--toggle-track-off',
+    preset.isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.16)'
+  );
+  root.style.setProperty(
+    '--toggle-knob-off',
+    preset.isDark ? '#d4d4d8' : '#ffffff'
+  );
+  root.style.setProperty('--badge-ai-fg', preset.isDark ? '#fbbf24' : '#b45309');
+  root.style.setProperty(
+    '--badge-ai-border',
+    preset.isDark ? 'rgba(251, 191, 36, 0.30)' : 'rgba(180, 83, 9, 0.28)'
+  );
+  root.style.setProperty('--badge-fig-fg', preset.isDark ? '#c084fc' : '#7e22ce');
+  root.style.setProperty(
+    '--badge-fig-border',
+    preset.isDark ? 'rgba(192, 132, 252, 0.30)' : 'rgba(126, 34, 206, 0.26)'
+  );
+  root.style.setProperty('--badge-svg-fg', preset.isDark ? '#34d399' : '#047857');
+  root.style.setProperty(
+    '--badge-svg-border',
+    preset.isDark ? 'rgba(52, 211, 153, 0.30)' : 'rgba(4, 120, 87, 0.26)'
+  );
+  root.style.setProperty('--badge-task-fg', preset.isDark ? '#38bdf8' : '#0369a1');
+  root.style.setProperty(
+    '--badge-task-border',
+    preset.isDark ? 'rgba(56, 189, 248, 0.30)' : 'rgba(3, 105, 161, 0.26)'
+  );
+  root.style.setProperty('--badge-print-fg', preset.isDark ? '#fb7185' : '#be123c');
+  root.style.setProperty(
+    '--badge-print-border',
+    preset.isDark ? 'rgba(251, 113, 133, 0.32)' : 'rgba(190, 18, 60, 0.28)'
+  );
+  root.style.setProperty(
+    '--draft-bg',
+    preset.isDark
+      ? 'linear-gradient(180deg, rgba(245, 158, 11, 0.11) 0%, rgba(245, 158, 11, 0.04) 100%)'
+      : 'linear-gradient(180deg, rgba(245, 158, 11, 0.13) 0%, rgba(245, 158, 11, 0.05) 100%)'
+  );
+  root.style.setProperty(
+    '--draft-border',
+    preset.isDark ? 'rgba(251, 191, 36, 0.26)' : 'rgba(180, 83, 9, 0.28)'
+  );
+  root.style.setProperty('--draft-icon', preset.isDark ? '#fbbf24' : '#b45309');
   root.style.setProperty('--text-primary', tokens.ink);
   root.style.setProperty('--text-secondary', preset.isDark ? '#a1a1aa' : '#52525b');
   root.style.setProperty('--text-muted', tokens.muted);

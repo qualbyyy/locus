@@ -101,10 +101,10 @@ import { AiTaskIndicator } from './ui/AiTaskIndicator';
 import { CanvasHintBar } from './ui/CanvasHintBar';
 import { ContextMenu } from './ui/ContextMenu';
 import { isVectorEffectKind, type EffectTarget } from './ui/inspector/EffectControls';
+import { HomeScreen, type HomeSectionId } from './ui/HomeScreen';
 import { Inspector } from './ui/Inspector';
 import { LayersPanel } from './ui/LayersPanel';
 import type { SettingsTabId } from './ui/SettingsModal';
-import { StartModal } from './ui/StartModal';
 import { Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
 import { UnsavedChangesModal } from './ui/UnsavedChangesModal';
@@ -119,6 +119,7 @@ import { activateLoadedTask, useTaskStore } from './education/taskStore';
 import type { LocusTask } from './education/taskTypes';
 import { dismissTutorialWelcome } from './tutorial/progress';
 import { useTutorialStore } from './tutorial/store';
+import type { TutorialTargetId } from './tutorial/targets';
 
 const CommandBar = lazy(() =>
   import('./ui/CommandBar').then((m) => ({ default: m.CommandBar }))
@@ -153,9 +154,6 @@ const QrCodeModal = lazy(() =>
 const FindReplacePanel = lazy(() =>
   import('./ui/FindReplacePanel').then((m) => ({ default: m.FindReplacePanel }))
 );
-const SettingsModal = lazy(() =>
-  import('./ui/SettingsModal').then((m) => ({ default: m.SettingsModal }))
-);
 const SubmitWorkModal = lazy(() =>
   import('./ui/education/SubmitWorkModal').then((m) => ({ default: m.SubmitWorkModal }))
 );
@@ -169,9 +167,6 @@ const TeacherReviewPanel = lazy(() =>
   import('./ui/education/TeacherReviewPanel').then((m) => ({
     default: m.TeacherReviewPanel,
   }))
-);
-const TutorialModal = lazy(() =>
-  import('./ui/tutorial/TutorialModal').then((m) => ({ default: m.TutorialModal }))
 );
 const TutorialSpotlight = lazy(() =>
   import('./ui/tutorial/TutorialSpotlight').then((m) => ({
@@ -253,15 +248,32 @@ export function App() {
     };
   }, [activeTask, isTaskPanelOpen, manualCheckedIds, scene]);
 
-  const [isStartModalOpen, setIsStartModalOpen] = useState(() => isTauri());
-  const [startModalInitialTab, setStartModalInitialTab] =
-    useState<'digital' | 'print' | 'practicum' | 'demo'>('digital');
+  const [isHomeOpen, setIsHomeOpen] = useState(() => isTauri());
+  const [homeSection, setHomeSection] = useState<HomeSectionId>('home');
+  const openHomeSection = useCallback((section: HomeSectionId) => {
+    if (section === 'tutorial') {
+      useTutorialStore.getState().openAcademy();
+    } else {
+      useTutorialStore.getState().closeAcademy();
+    }
+    setHomeSection(section);
+    setIsHomeOpen(true);
+  }, []);
+  const setIsStartModalOpen = useCallback((open: boolean) => {
+    if (open) {
+      useTutorialStore.getState().closeAcademy();
+      setHomeSection('create');
+      setIsHomeOpen(true);
+    } else {
+      useTutorialStore.getState().closeAcademy();
+      setIsHomeOpen(false);
+    }
+  }, []);
   const [isWebWelcomeOpen, setIsWebWelcomeOpen] = useState(() => !isTauri());
   const [lockedFeatureName, setLockedFeatureName] = useState<string | null>(null);
   const [editingTaskForBuilder, setEditingTaskForBuilder] = useState<LocusTask | null>(null);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] =
-    useState<SettingsTabId | null>(null);
+  const [activeSettingsTab, setActiveSettingsTab] =
+    useState<SettingsTabId>('appearance');
   const [isCommandBarOpen, setIsCommandBarOpen] = useState(false);
   const [preflightTrigger, setPreflightTrigger] = useState(0);
   const [rasterExportOpen, setRasterExportOpen] = useState(false);
@@ -362,14 +374,23 @@ export function App() {
   }, []);
 
   const openSettingsTab = useCallback((tab: SettingsTabId | null = null) => {
-    setSettingsInitialTab(tab);
-    setIsSettingsModalOpen(true);
+    useTutorialStore.getState().closeAcademy();
+    if (tab) {
+      setActiveSettingsTab(tab);
+    }
+    setHomeSection('settings');
+    setIsHomeOpen(true);
   }, []);
 
   const toggleSettingsModal = useCallback(() => {
-    setSettingsInitialTab(null);
-    setIsSettingsModalOpen((open) => !open);
-  }, []);
+    if (isHomeOpen && homeSection === 'settings') {
+      setIsHomeOpen(false);
+      return;
+    }
+    useTutorialStore.getState().closeAcademy();
+    setHomeSection('settings');
+    setIsHomeOpen(true);
+  }, [homeSection, isHomeOpen]);
 
   const togglePanelsCollapse = useCallback(() => {
     setPanelsCollapsed((prev) => !prev);
@@ -405,9 +426,6 @@ export function App() {
   }, [activeTask, isTaskPanelOpen, leftPanelTab, panelsCollapsed, setTaskPanelOpen, showLayers]);
 
   const openTutorial = useCallback(() => {
-    setIsStartModalOpen(false);
-    setIsSettingsModalOpen(false);
-    setSettingsInitialTab(null);
     const st = useSettingsStore.getState();
     if (!st.settings.tutorial.welcomeDismissed) {
       st.updateSettings({
@@ -415,7 +433,34 @@ export function App() {
       });
     }
     useTutorialStore.getState().openAcademy();
+    setHomeSection('tutorial');
+    setIsHomeOpen(true);
   }, []);
+
+  const toggleTutorial = useCallback(() => {
+    if (isHomeOpen && homeSection === 'tutorial') {
+      useTutorialStore.getState().closeAcademy();
+      setIsHomeOpen(false);
+      return;
+    }
+    openTutorial();
+  }, [homeSection, isHomeOpen, openTutorial]);
+
+  const handleStartLiveTutorialStep = useCallback(
+    (targetId: TutorialTargetId | null, stepId: string) => {
+      setPresentationMode(false);
+      setIsHomeOpen(false);
+      useTutorialStore.getState().highlightTarget(targetId, stepId);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (hasTutorialHighlight) {
+      setPresentationMode(false);
+      setIsHomeOpen(false);
+    }
+  }, [hasTutorialHighlight]);
 
   useEffect(() => {
     void useSettingsStore.getState().loadSettings();
@@ -558,6 +603,7 @@ export function App() {
 
   const {
     isFileDragHover,
+    handleOpenRecentProject,
     requestOpenProject,
     requestNewProject,
     handleSaveProject,
@@ -580,6 +626,7 @@ export function App() {
     guardUnsaved,
     showNotice,
     setIsStartModalOpen,
+    setIsHomeOpen,
     setActiveTool,
     setSelectedIds,
     setActiveArtboardId,
@@ -753,8 +800,8 @@ export function App() {
     (draftScene: Scene) => {
       loadScene(draftScene);
       useEditorStore.getState().setDirty(true);
-      setIsStartModalOpen(false);
-      setIsSettingsModalOpen(false);
+      useTutorialStore.getState().closeAcademy();
+      setIsHomeOpen(false);
       requestAnimationFrame(() => {
         canvasRef.current?.fitArtboard();
       });
@@ -789,8 +836,9 @@ export function App() {
   }) => {
     useTaskStore.getState().closeTask();
     useReviewStore.getState().closeReview();
+    useTutorialStore.getState().closeAcademy();
     resetDocument(opts);
-    setIsStartModalOpen(false);
+    setIsHomeOpen(false);
     requestAnimationFrame(() => {
       canvasRef.current?.fitArtboard();
     });
@@ -1033,8 +1081,7 @@ export function App() {
 
   const { isSpacePanning } = useGlobalShortcuts({
     canvasRef,
-    isStartModalOpen,
-    isSettingsModalOpen,
+    isStartModalOpen: isHomeOpen,
     isAcademyOpen,
     isCommandBarOpen,
     rasterExportOpen,
@@ -1061,7 +1108,7 @@ export function App() {
     setEditingGroupId,
     setOutlineMode,
     setNotice,
-    openTutorial,
+    openTutorial: toggleTutorial,
     toggleSettingsModal,
     openCommandBar,
     openRasterExport,
@@ -1097,6 +1144,7 @@ export function App() {
             showNotice('Среди выбранных .locus файлов нет работ со сдачей студента');
             return;
           }
+          setIsHomeOpen(false);
           setIsStartModalOpen(false);
           requestAnimationFrame(() => {
             canvasRef.current?.fitArtboard();
@@ -1208,8 +1256,7 @@ export function App() {
       setTaskBuilderOpen(true);
     },
     openLibraryManager: () => {
-      setStartModalInitialTab('practicum');
-      setIsStartModalOpen(true);
+      openHomeSection('practicum');
     },
     toggleTaskPanel: () => setTaskPanelOpen(!isTaskPanelOpen),
     openSubmitWork: () => setSubmitWorkOpen(true),
@@ -2164,7 +2211,11 @@ export function App() {
           canUndo={canUndo}
           canRedo={canRedo}
           menuState={menuState}
-          menuActions={{ ...menuActions, onLockedFeature: setLockedFeatureName }}
+          menuActions={{
+            ...menuActions,
+            onOpenHome: () => openHomeSection('home'),
+            onLockedFeature: setLockedFeatureName,
+          }}
           onRenameDocument={(name) => updateArtboard({ name })}
           onUndo={undoCommand}
           onRedo={redoCommand}
@@ -2182,6 +2233,8 @@ export function App() {
           onFitArtboard={handleFitArtboard}
           onExportDocument={() => openRasterExport('png', 'artboard')}
           onOpenSettings={() => openSettingsTab(null)}
+          isHomeOpen={isHomeOpen}
+          isSettingsOpen={isHomeOpen && homeSection === 'settings'}
           panelArrangement={settings.panelArrangement}
           onChangePanelArrangement={(panelArrangement) => updateSettings({ panelArrangement })}
           uiScale={settings.uiScale}
@@ -2228,7 +2281,63 @@ export function App() {
         />
       )}
 
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      {isHomeOpen && (
+        <HomeScreen
+          isOpen={isHomeOpen}
+          section={homeSection}
+          onSectionChange={(nextSection) => {
+            if (nextSection === 'tutorial') {
+              openTutorial();
+              return;
+            }
+            useTutorialStore.getState().closeAcademy();
+            setHomeSection(nextSection);
+          }}
+          activeSettingsTab={activeSettingsTab}
+          onSettingsTabChange={setActiveSettingsTab}
+          canReturnToCanvas
+          activeDocumentName={scene.name}
+          onReturnToCanvas={() => {
+            useTutorialStore.getState().closeAcademy();
+            setIsHomeOpen(false);
+          }}
+          onCreateDocument={handleCreateDocument}
+          onOpenProject={requestOpenProject}
+          onOpenRecentProject={handleOpenRecentProject}
+          onRestoreDraft={handleRestoreDraft}
+          onOpenTutorial={openTutorial}
+          onStartLiveTutorialStep={handleStartLiveTutorialStep}
+          onLockedFeature={setLockedFeatureName}
+          onOpenTask={(task: LocusTask) => {
+            useTutorialStore.getState().closeAcademy();
+            activateLoadedTask(task);
+            setIsHomeOpen(false);
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitArtboard();
+            });
+            showNotice(`Задание «${task.title}» открыто`);
+          }}
+          onOpenDemoScene={(demoScene: Scene) => {
+            useTutorialStore.getState().closeAcademy();
+            useTaskStore.getState().closeTask();
+            useReviewStore.getState().closeReview();
+            loadScene(structuredClone(demoScene));
+            setIsHomeOpen(false);
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitArtboard();
+            });
+            showNotice(`Открыта демо-сцена «${demoScene.name}»`);
+          }}
+        />
+      )}
+
+      <div
+        className={
+          isHomeOpen
+            ? 'hidden'
+            : 'relative flex min-h-0 flex-1 overflow-hidden'
+        }
+      >
         {/* Persistent Canvas Viewport (never unmounts when switching Dock/Island/Free or panels) */}
         <div
           style={
@@ -2455,7 +2564,7 @@ export function App() {
       </div>
 
       {/* Slim Bottom Status Bar */}
-      {!presentationMode && (
+      {!presentationMode && !isHomeOpen && (
       <footer className="pointer-events-none flex h-6 shrink-0 items-center justify-between bg-[var(--bg-shell)] px-3 font-display text-[11px] tabular-nums text-paper-muted/85">
         <div className="flex min-w-0 items-center gap-1.5">
           {statusArtboards.length > 1 && (
@@ -2595,57 +2704,11 @@ export function App() {
 
       {!IS_WEB_DEMO && !aiDisabled && <AiTaskIndicator onOpen={openCommandBar} />}
 
-      <StartModal
-        isOpen={isStartModalOpen}
-        initialTab={startModalInitialTab}
-        currentScene={scene}
-        onClose={() => {
-          setIsStartModalOpen(false);
-          setStartModalInitialTab('digital');
-        }}
-        onCreateDocument={handleCreateDocument}
-        onOpenProject={requestOpenProject}
-        onRestoreDraft={handleRestoreDraft}
-        onOpenTutorial={openTutorial}
-        onOpenTask={(task: LocusTask) => {
-          activateLoadedTask(task);
-          setIsStartModalOpen(false);
-          requestAnimationFrame(() => {
-            canvasRef.current?.fitArtboard();
-          });
-          showNotice(`Задание «${task.title}» открыто`);
-        }}
-        onOpenDemoScene={(demoScene: Scene) => {
-          useTaskStore.getState().closeTask();
-          useReviewStore.getState().closeReview();
-          loadScene(structuredClone(demoScene));
-          setIsStartModalOpen(false);
-          requestAnimationFrame(() => {
-            canvasRef.current?.fitArtboard();
-          });
-          showNotice(`Демо «${demoScene.name}» открыто`);
-        }}
-        onCreateTaskInBuilder={() => {
-          setIsStartModalOpen(false);
-          setEditingTaskForBuilder(null);
-          setTaskBuilderOpen(true);
-        }}
-        onEditTaskInBuilder={(task: LocusTask) => {
-          setIsStartModalOpen(false);
-          setEditingTaskForBuilder(task);
-          setTaskBuilderOpen(true);
-        }}
-        onOpenReviewBatch={handleOpenReviewBatch}
-        onNotice={showNotice}
-        onLockedFeature={setLockedFeatureName}
-      />
-
       <WebWelcomeModal
         isOpen={isWebWelcomeOpen}
         onStartNewDocument={() => {
           setIsWebWelcomeOpen(false);
-          setStartModalInitialTab('digital');
-          setIsStartModalOpen(true);
+          openHomeSection('create');
         }}
         onOpenProject={() => {
           setIsWebWelcomeOpen(false);
@@ -2666,36 +2729,17 @@ export function App() {
         onDismiss={() => setIsWebWelcomeOpen(false)}
       />
 
-      {isSettingsModalOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal
-            isOpen={isSettingsModalOpen}
-            initialTab={settingsInitialTab}
-            onClose={() => {
-              setIsSettingsModalOpen(false);
-              setSettingsInitialTab(null);
-            }}
-            onRestoreDraft={handleRestoreDraft}
-            onOpenTutorial={openTutorial}
-            onLockedFeature={setLockedFeatureName}
-          />
-        </Suspense>
-      )}
-
-      {isAcademyOpen && (
-        <Suspense fallback={null}>
-          <TutorialModal onLockedFeature={setLockedFeatureName} />
-        </Suspense>
-      )}
-
       {hasTutorialHighlight && (
         <Suspense fallback={null}>
           <TutorialSpotlight
             onEnsurePanel={(panel) => {
+              if (panel) setPanelsCollapsed(false);
               if (panel === 'toolbar') setShowToolbar(true);
               else if (panel === 'layers') setShowLayers(true);
               else if (panel === 'inspector') setShowInspector(true);
             }}
+            onReturnToLesson={openTutorial}
+            onLessonCompleted={(title) => showNotice(`Урок «${title}» пройден!`)}
           />
         </Suspense>
       )}

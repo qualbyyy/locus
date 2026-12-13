@@ -83,10 +83,10 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
                 key={preset.id}
                 type="button"
                 onClick={() => updateSettings({ themeId: preset.id })}
-                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                className={`ui-focus-ring flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all ui-press ${
                   active
                     ? 'ui-card-active'
-                    : 'border-paper-border bg-paper-panel hover:border-[var(--border-hover)] hover:bg-paper-hover'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 hover:border-[var(--border-hover)] hover:bg-paper-hover'
                 }`}
               >
                 <span className="text-[12px] font-medium text-paper-ink">
@@ -94,15 +94,15 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
                 </span>
                 <div className="flex items-center gap-1">
                   <span
-                    className="h-3.5 w-3.5 rounded-sm border border-paper-border"
+                    className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)] ring-1 ring-black/15"
                     style={{ backgroundColor: preset.tokens.bg }}
                   />
                   <span
-                    className="h-3.5 w-3.5 rounded-sm border border-paper-border"
+                    className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)] ring-1 ring-black/15"
                     style={{ backgroundColor: preset.tokens.panel }}
                   />
                   <span
-                    className="h-3.5 w-3.5 rounded-sm border border-paper-border"
+                    className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)] ring-1 ring-black/15"
                     style={{ backgroundColor: preset.tokens.ink }}
                   />
                 </div>
@@ -112,7 +112,7 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-paper-border pt-3">
+      <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3.5">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Расположение панелей
         </span>
@@ -137,7 +137,7 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 border-t border-paper-border pt-3">
+      <div className="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-3.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
             Размер интерфейса
@@ -189,11 +189,11 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-paper-border pt-3">
+      <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span
-              className="h-3.5 w-3.5 rounded-sm border border-paper-border"
+              className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)] ring-1 ring-black/15"
               style={{
                 backgroundColor:
                   settings.customCanvasBg ?? activeThemePreset.tokens.canvas,
@@ -236,7 +236,7 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
             type="button"
             disabled={isCanvasImageLoading}
             onClick={() => void handlePickCanvasImage()}
-            className="rounded-lg border border-paper-border bg-paper-panel px-2 py-1 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+            className="ui-press ui-focus-ring rounded-lg border border-[var(--border-subtle)] bg-ui-control px-2.5 py-1 text-[11.5px] font-medium text-paper-ink shadow-[var(--shadow-btn)] transition-all hover:border-[var(--border-hover)] hover:bg-paper-hover disabled:opacity-50"
           >
             {isCanvasImageLoading ? 'Загрузка…' : 'Своё фото…'}
           </button>

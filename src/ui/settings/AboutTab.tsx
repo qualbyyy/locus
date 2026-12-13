@@ -329,7 +329,7 @@ export function AboutTab() {
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           О приложении
         </span>
-        <div className="flex items-center gap-3 rounded-xl border border-ui-border-soft bg-paper-bg/50 p-3">
+        <div className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60 p-3.5">
           <LocusMark variant="squircle" size={64} />
           <div className="min-w-0">
             <div className="font-brand text-[15px] font-bold tracking-tight text-paper-ink">
@@ -340,7 +340,7 @@ export function AboutTab() {
             </p>
           </div>
         </div>
-        <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5 text-[12px]">
+        <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60 px-3.5 py-3 text-[12px]">
           <AboutRow
             label="Версия"
             value={`${APP_INFO.version} ${isTauri() ? APP_INFO.codename : 'Baikal Demo'}`}
@@ -372,7 +372,7 @@ export function AboutTab() {
                   setDocCopyStatus(null);
                   setActiveDoc(doc);
                 }}
-                className="flex items-center gap-2 rounded-lg border border-ui-border-soft bg-paper-bg/50 px-2.5 py-1.5 text-left transition-colors hover:border-paper-border hover:bg-paper-hover"
+                className="ui-press ui-focus-ring flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60 px-3 py-2 text-left transition-colors hover:border-[var(--border-hover)] hover:bg-paper-hover"
               >
                 <Icon className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
                 <span className="min-w-0">
@@ -400,7 +400,7 @@ export function AboutTab() {
           <button
             type="button"
             onClick={() => void handleCopyDiagnostics()}
-            className="h-7 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[12px] text-paper-ink hover:bg-paper-hover"
+            className="ui-press ui-focus-ring h-8 rounded-lg border border-[var(--border-subtle)] bg-ui-control px-3 text-[12px] font-medium text-paper-ink shadow-[var(--shadow-btn)] transition-all hover:border-[var(--border-hover)] hover:bg-paper-hover"
           >
             Скопировать сведения о системе
           </button>

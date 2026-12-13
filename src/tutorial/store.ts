@@ -13,7 +13,7 @@ interface OpenAcademyOptions {
 }
 
 export interface TutorialHighlight {
-  targetId: TutorialTargetId;
+  targetId: TutorialTargetId | null;
   stepId?: string;
 }
 
@@ -29,7 +29,7 @@ export interface TutorialStoreState {
   openLesson: (lessonId: string) => void;
   backToChapter: () => void;
   setSearch: (search: string) => void;
-  highlightTarget: (targetId: TutorialTargetId, stepId?: string) => void;
+  highlightTarget: (targetId: TutorialTargetId | null, stepId?: string) => void;
   clearHighlight: () => void;
 }
 
