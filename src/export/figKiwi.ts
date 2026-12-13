@@ -457,10 +457,10 @@ export async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'undefined') {
     const runStream = async (format: 'deflate-raw' | 'deflate'): Promise<Uint8Array> => {
       const ds = new DecompressionStream(format);
+      const readPromise = new Response(ds.readable).arrayBuffer();
       const writer = ds.writable.getWriter();
-      await writer.write(new Uint8Array(chunk));
-      await writer.close();
-      const buf = await new Response(ds.readable).arrayBuffer();
+      const writePromise = writer.write(new Uint8Array(chunk)).then(() => writer.close());
+      const [buf] = await Promise.all([readPromise, writePromise]);
       return new Uint8Array(buf);
     };
     try {
@@ -485,10 +485,10 @@ export async function deflateRawChunk(data: Uint8Array): Promise<Uint8Array> {
   if (typeof CompressionStream !== 'undefined') {
     try {
       const cs = new CompressionStream('deflate-raw');
+      const readPromise = new Response(cs.readable).arrayBuffer();
       const writer = cs.writable.getWriter();
-      await writer.write(new Uint8Array(data));
-      await writer.close();
-      const buf = await new Response(cs.readable).arrayBuffer();
+      const writePromise = writer.write(new Uint8Array(data)).then(() => writer.close());
+      const [buf] = await Promise.all([readPromise, writePromise]);
       return new Uint8Array(buf);
     } catch {
       // Fall through to stored deflate blocks

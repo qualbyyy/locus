@@ -1,20 +1,38 @@
 import {
   PDFArray,
+  PDFContext,
   PDFDict,
   PDFDocument,
   PDFHexString,
   PDFName,
   PDFRawStream,
-  PDFRef,
   PDFStream,
   PDFString,
   decodePDFRawStream,
 } from 'pdf-lib';
 import { ARTBOARD_DEFAULT_GAP, PRIMARY_ARTBOARD_ID } from '../core/artboards';
-import { cmykToHex } from '../core/colorCmyk';
+import { registerAssetFromBytes } from '../core/assets';
 import { createLayerId } from '../core/commands';
 import { clamp, computeSubPathsBBox } from '../core/math';
-import { rgbToHex } from '../core/themes';
+import { decodePdfImageXObject } from './pdfImageDecode';
+import {
+  buildGradientStopsFromShading,
+  cmykFloatsToHex,
+  decodePdfTextBytes,
+  decodeStreamBytes,
+  decodeStreamLatin1,
+  emptyResourceBundle,
+  evalColorToHex,
+  extractPdfResources,
+  mergeResourceBundles,
+  resolvePdf,
+  rgbFloatsToHex,
+  type Matrix6,
+  type PdfColorSpaceInfo,
+  type PdfFontInfo,
+  type PdfResourceBundle,
+  type PdfShadingInfo,
+} from './pdfResources';
 import {
   LOCUS_ROUNDTRIP_FILENAME,
   parseRoundTripBytes,
@@ -23,6 +41,11 @@ import {
 import type {
   AnchorPoint,
   Artboard,
+  AssetEntry,
+  BlendMode,
+  GradientPaint,
+  ImageCrop,
+  ImageLayer,
   Layer,
   PathLayer,
   Scene,
@@ -37,12 +60,24 @@ export interface ImportedSceneResult {
   isRoundTrip?: boolean;
 }
 
-type Matrix6 = [number, number, number, number, number, number];
+interface ClipBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface GraphicsState {
   ctm: Matrix6;
   fillColor: string | null;
   strokeColor: string | null;
+  fillColorSpace: PdfColorSpaceInfo;
+  strokeColorSpace: PdfColorSpaceInfo;
+  fillOpacity: number;
+  strokeOpacity: number;
+  blendMode?: BlendMode;
+  smaskShading: PdfShadingInfo | null;
+  clipRect: ClipBox | null;
   lineWidth: number;
   lineCap: StrokeStyle['lineCap'];
   lineJoin: StrokeStyle['lineJoin'];
@@ -91,21 +126,18 @@ function matrixScaleEstimate(m: Matrix6): number {
   return Math.max(0.01, (sx + sy) / 2);
 }
 
-function rgbFloatsToHex(r: number, g: number, b: number): string {
-  return rgbToHex(
-    Math.round(clamp(r, 0, 1) * 255),
-    Math.round(clamp(g, 0, 1) * 255),
-    Math.round(clamp(b, 0, 1) * 255)
-  );
-}
-
-function cmykFloatsToHex(c: number, m: number, y: number, k: number): string {
-  return cmykToHex({
-    c: Math.round(clamp(c, 0, 1) * 100),
-    m: Math.round(clamp(m, 0, 1) * 100),
-    y: Math.round(clamp(y, 0, 1) * 100),
-    k: Math.round(clamp(k, 0, 1) * 100),
-  });
+function intersectClipBox(a: ClipBox | null, b: ClipBox): ClipBox {
+  if (!a) return b;
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  return {
+    x: x0,
+    y: y0,
+    width: Math.max(0, x1 - x0),
+    height: Math.max(0, y1 - y0),
+  };
 }
 
 function cloneState(s: GraphicsState): GraphicsState {
@@ -113,6 +145,13 @@ function cloneState(s: GraphicsState): GraphicsState {
     ctm: [...s.ctm] as Matrix6,
     fillColor: s.fillColor,
     strokeColor: s.strokeColor,
+    fillColorSpace: s.fillColorSpace,
+    strokeColorSpace: s.strokeColorSpace,
+    fillOpacity: s.fillOpacity,
+    strokeOpacity: s.strokeOpacity,
+    ...(s.blendMode ? { blendMode: s.blendMode } : {}),
+    smaskShading: s.smaskShading,
+    clipRect: s.clipRect ? { ...s.clipRect } : null,
     lineWidth: s.lineWidth,
     lineCap: s.lineCap,
     lineJoin: s.lineJoin,
@@ -126,6 +165,12 @@ function defaultState(): GraphicsState {
     ctm: [1, 0, 0, 1, 0, 0],
     fillColor: '#000000',
     strokeColor: '#000000',
+    fillColorSpace: { kind: 'gray' },
+    strokeColorSpace: { kind: 'gray' },
+    fillOpacity: 1,
+    strokeOpacity: 1,
+    smaskShading: null,
+    clipRect: null,
     lineWidth: 1,
     lineCap: 'butt',
     lineJoin: 'miter',
@@ -135,66 +180,75 @@ function defaultState(): GraphicsState {
 type PdfToken =
   | { type: 'number'; value: number }
   | { type: 'name'; value: string }
-  | { type: 'string'; value: string }
+  | { type: 'bytes'; value: Uint8Array }
   | { type: 'array'; value: PdfToken[] }
   | { type: 'op'; value: string };
 
-function decodePdfLiteralString(src: string, start: number): { value: string; next: number } {
+function decodePdfLiteralBytes(src: string, start: number): { value: Uint8Array; next: number } {
   let i = start + 1;
   let depth = 1;
-  let out = '';
+  const out: number[] = [];
   while (i < src.length && depth > 0) {
     const ch = src[i];
     if (ch === '\\' && i + 1 < src.length) {
       const next = src[i + 1];
       if (next === 'n') {
-        out += '\n';
+        out.push(0x0a);
         i += 2;
       } else if (next === 'r') {
-        out += '\r';
+        out.push(0x0d);
         i += 2;
       } else if (next === 't') {
-        out += '\t';
+        out.push(0x09);
+        i += 2;
+      } else if (next === 'b') {
+        out.push(0x08);
+        i += 2;
+      } else if (next === 'f') {
+        out.push(0x0c);
         i += 2;
       } else if (next === '(' || next === ')' || next === '\\') {
-        out += next;
+        out.push(next.charCodeAt(0));
+        i += 2;
+      } else if (next === '\r') {
+        i += src[i + 2] === '\n' ? 3 : 2;
+      } else if (next === '\n') {
         i += 2;
       } else if (/[0-7]/.test(next)) {
         const oct = src.slice(i + 1, i + 4).match(/^[0-7]{1,3}/)?.[0] ?? '0';
-        out += String.fromCharCode(Number.parseInt(oct, 8));
+        out.push(Number.parseInt(oct, 8) & 0xff);
         i += 1 + oct.length;
       } else {
+        out.push(next.charCodeAt(0) & 0xff);
         i += 2;
       }
       continue;
     }
     if (ch === '(') {
       depth += 1;
-      out += ch;
+      out.push(0x28);
       i += 1;
     } else if (ch === ')') {
       depth -= 1;
-      if (depth > 0) out += ch;
+      if (depth > 0) out.push(0x29);
       i += 1;
     } else {
-      out += ch;
+      out.push(ch.charCodeAt(0) & 0xff);
       i += 1;
     }
   }
-  return { value: out, next: i };
+  return { value: new Uint8Array(out), next: i };
 }
 
-function decodePdfHexString(src: string, start: number): { value: string; next: number } {
+function decodePdfHexBytes(src: string, start: number): { value: Uint8Array; next: number } {
   const end = src.indexOf('>', start + 1);
-  if (end < 0) return { value: '', next: src.length };
+  if (end < 0) return { value: new Uint8Array(0), next: src.length };
   const hex = src.slice(start + 1, end).replace(/\s+/g, '');
   const padded = hex.length % 2 === 1 ? `${hex}0` : hex;
-  let out = '';
+  const out = new Uint8Array(padded.length / 2);
   for (let i = 0; i < padded.length; i += 2) {
     const code = Number.parseInt(padded.slice(i, i + 2), 16);
-    if (Number.isFinite(code) && code >= 32 && code < 127) {
-      out += String.fromCharCode(code);
-    }
+    out[i / 2] = Number.isFinite(code) ? code : 0;
   }
   return { value: out, next: end + 1 };
 }
@@ -216,22 +270,32 @@ function tokenizePdfStream(src: string): PdfToken[] {
     }
     if (ch === '%') {
       const nl = src.indexOf('\n', i);
-      i = nl < 0 ? src.length : nl + 1;
+      const cr = src.indexOf('\r', i);
+      if (nl < 0 && cr < 0) {
+        i = src.length;
+      } else if (nl < 0) {
+        i = cr + 1;
+      } else if (cr < 0) {
+        i = nl + 1;
+      } else {
+        i = Math.min(nl, cr) + 1;
+      }
       continue;
     }
     if (ch === '(') {
-      const parsed = decodePdfLiteralString(src, i);
-      push({ type: 'string', value: parsed.value });
+      const parsed = decodePdfLiteralBytes(src, i);
+      push({ type: 'bytes', value: parsed.value });
       i = parsed.next;
       continue;
     }
     if (ch === '<') {
       if (src[i + 1] === '<') {
-        // Inline dictionary — skip until matching >>
         let depth = 1;
         i += 2;
         while (i < src.length && depth > 0) {
-          if (src[i] === '<' && src[i + 1] === '<') {
+          if (src[i] === '(') {
+            i = decodePdfLiteralBytes(src, i).next;
+          } else if (src[i] === '<' && src[i + 1] === '<') {
             depth += 1;
             i += 2;
           } else if (src[i] === '>' && src[i + 1] === '>') {
@@ -243,8 +307,8 @@ function tokenizePdfStream(src: string): PdfToken[] {
         }
         continue;
       }
-      const parsed = decodePdfHexString(src, i);
-      push({ type: 'string', value: parsed.value });
+      const parsed = decodePdfHexBytes(src, i);
+      push({ type: 'bytes', value: parsed.value });
       i = parsed.next;
       continue;
     }
@@ -275,6 +339,14 @@ function tokenizePdfStream(src: string): PdfToken[] {
       i += 1;
       continue;
     }
+    // Skip inline image binary data (BI ... ID <binary> EI)
+    if (word === 'ID') {
+      const eiIdx = src.search(/\sEI(?:\s|$)/);
+      if (eiIdx >= i) {
+        i = eiIdx + 3;
+      }
+      continue;
+    }
     if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)) {
       push({ type: 'number', value: Number.parseFloat(word) });
     } else {
@@ -289,6 +361,7 @@ function buildPathLayerFromSubPaths(
   state: GraphicsState,
   doFill: boolean,
   doStroke: boolean,
+  fillRule: 'nonzero' | 'evenodd',
   artboardOffsetX: number,
   artboardOffsetY: number,
   layerIndex: number
@@ -334,6 +407,16 @@ function buildPathLayerFromSubPaths(
         }
       : null;
 
+  const effOpacity = clamp(
+    doFill && !doStroke
+      ? state.fillOpacity
+      : doStroke && !doFill
+        ? state.strokeOpacity
+        : Math.max(state.fillOpacity, state.strokeOpacity),
+    0,
+    1
+  );
+
   return {
     id: createLayerId('ai_path'),
     name: `Контур ${layerIndex}`,
@@ -345,12 +428,99 @@ function buildPathLayerFromSubPaths(
     rotation: 0,
     scaleX: 1,
     scaleY: 1,
-    opacity: 1,
+    opacity: effOpacity,
+    ...(state.blendMode && state.blendMode !== 'normal' ? { blendMode: state.blendMode } : {}),
     subpaths: normalizedSubPaths,
     fill: doFill ? state.fillColor : null,
     stroke,
+    fillRule,
+  };
+}
+
+function buildShadingLayer(
+  shading: PdfShadingInfo,
+  state: GraphicsState,
+  toCanvas: (x: number, y: number) => RawPoint,
+  pageWidth: number,
+  pageHeight: number,
+  artboardOffsetX: number,
+  artboardOffsetY: number,
+  layerIndex: number
+): PathLayer | null {
+  const rect = state.clipRect ?? { x: 0, y: 0, width: pageWidth, height: pageHeight };
+  if (rect.width < 0.5 || rect.height < 0.5) return null;
+
+  const stops = buildGradientStopsFromShading(shading, state.smaskShading);
+  if (stops.length < 2) return null;
+
+  let p0: RawPoint;
+  let p1: RawPoint;
+  if (shading.kind === 'linear') {
+    p0 = toCanvas(shading.coords[0], shading.coords[1]);
+    p1 = toCanvas(shading.coords[2], shading.coords[3]);
+  } else {
+    // Radial: [x0, y0, r0, x1, y1, r1]
+    p0 = toCanvas(shading.coords[3], shading.coords[4]);
+    const r1 = Math.max(0.01, shading.coords[5]);
+    p1 = toCanvas(shading.coords[3] + r1, shading.coords[4]);
+  }
+
+  const grad: GradientPaint = {
+    kind: shading.kind,
+    start: {
+      x: Number(((p0.x - rect.x) / rect.width).toFixed(4)),
+      y: Number(((p0.y - rect.y) / rect.height).toFixed(4)),
+    },
+    end: {
+      x: Number(((p1.x - rect.x) / rect.width).toFixed(4)),
+      y: Number(((p1.y - rect.y) / rect.height).toFixed(4)),
+    },
+    stops,
+  };
+
+  const hw = rect.width / 2;
+  const hh = rect.height / 2;
+  const cx = rect.x + hw;
+  const cy = rect.y + hh;
+
+  const rectSubPath: SubPath = {
+    closed: true,
+    anchors: [
+      { x: -hw, y: -hh, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+      { x: hw, y: -hh, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+      { x: hw, y: hh, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+      { x: -hw, y: hh, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+    ],
+  };
+
+  return {
+    id: createLayerId('ai_grad'),
+    name: `Градиент ${layerIndex}`,
+    type: 'path',
+    visible: true,
+    locked: false,
+    x: Number((artboardOffsetX + cx).toFixed(2)),
+    y: Number((artboardOffsetY + cy).toFixed(2)),
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: clamp(state.fillOpacity, 0, 1),
+    ...(state.blendMode && state.blendMode !== 'normal' ? { blendMode: state.blendMode } : {}),
+    subpaths: [rectSubPath],
+    fill: grad,
+    stroke: null,
     fillRule: 'nonzero',
   };
+}
+
+function resolveColorSpaceByName(
+  name: string,
+  resources: PdfResourceBundle
+): PdfColorSpaceInfo {
+  if (name === 'DeviceGray' || name === 'G') return { kind: 'gray' };
+  if (name === 'DeviceRGB' || name === 'RGB') return { kind: 'rgb' };
+  if (name === 'DeviceCMYK' || name === 'CMYK') return { kind: 'cmyk' };
+  return resources.colorSpaces.get(name) ?? { kind: 'rgb' };
 }
 
 interface InterpretStreamOptions {
@@ -361,14 +531,17 @@ interface InterpretStreamOptions {
   originY: number;
   artboardOffsetX: number;
   artboardOffsetY: number;
-  formStreams?: Map<string, string>;
+  resources: PdfResourceBundle;
+  pdfCtx?: PDFContext;
+  imageAssetCache?: WeakMap<PDFStream, AssetEntry | null>;
+  initialState?: GraphicsState;
   depth?: number;
 }
 
-function interpretPdfContentStream(opts: InterpretStreamOptions): {
+async function interpretPdfContentStream(opts: InterpretStreamOptions): Promise<{
   layers: Layer[];
   detectedBackground: string | null;
-} {
+}> {
   const {
     streamText,
     pageWidth,
@@ -377,28 +550,36 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
     originY,
     artboardOffsetX,
     artboardOffsetY,
-    formStreams,
+    resources,
+    pdfCtx,
+    imageAssetCache = new WeakMap<PDFStream, AssetEntry | null>(),
+    initialState,
     depth = 0,
   } = opts;
-  if (depth > 6) return { layers: [], detectedBackground: null };
+  if (depth > 8) return { layers: [], detectedBackground: null };
 
   const tokens = tokenizePdfStream(streamText);
   const operands: PdfToken[] = [];
   const stateStack: GraphicsState[] = [];
-  let state = defaultState();
+  let state = initialState ? cloneState(initialState) : defaultState();
 
   const layers: Layer[] = [];
   let detectedBackground: string | null = null;
   let currentSubPaths: RawSubPath[] = [];
   let activeSubPath: RawSubPath | null = null;
+  let pendingClip = false;
   let pathCounter = 1;
   let textCounter = 1;
+  let imageCounter = 1;
 
-  // Basic text state
+  // Text state
   let inText = false;
   let textMatrix: Matrix6 = [1, 0, 0, 1, 0, 0];
   let textLineMatrix: Matrix6 = [1, 0, 0, 1, 0, 0];
-  let fontSize = 16;
+  let fontSize = 12;
+  let textLeading = 0;
+  let horizScaling = 100;
+  let activeFont: PdfFontInfo | null = null;
 
   const toCanvas = (x: number, y: number): RawPoint => {
     const p = applyMatrix6(state.ctm, x, y);
@@ -413,18 +594,54 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
     return tok && tok.type === 'number' ? tok.value : fallback;
   };
 
-  const finishPath = (doFill: boolean, doStroke: boolean, closeFirst: boolean) => {
+  const numericArgs = (): number[] =>
+    operands
+      .filter((t): t is { type: 'number'; value: number } => t.type === 'number')
+      .map((t) => t.value);
+
+  const resolveScnColor = (cs: PdfColorSpaceInfo): string | null => {
+    const nums = numericArgs();
+    if (nums.length === 0) return null;
+    if (cs.kind === 'rgb' && nums.length === 4) {
+      return cmykFloatsToHex(nums[0], nums[1], nums[2], nums[3]);
+    }
+    if (cs.kind === 'rgb' && nums.length === 1) {
+      return rgbFloatsToHex(nums[0], nums[0], nums[0]);
+    }
+    return evalColorToHex(cs, nums);
+  };
+
+  const finishPath = (
+    doFill: boolean,
+    doStroke: boolean,
+    closeFirst: boolean,
+    fillRule: 'nonzero' | 'evenodd' = 'nonzero'
+  ) => {
     if (closeFirst && activeSubPath && activeSubPath.anchors.length >= 2) {
       activeSubPath.closed = true;
     }
+
+    if (pendingClip && currentSubPaths.length > 0) {
+      const validClip = currentSubPaths.filter((sp) => sp.anchors.length >= 2);
+      if (validClip.length > 0) {
+        const cb = computeSubPathsBBox(validClip);
+        if (cb.width >= 0.5 && cb.height >= 0.5) {
+          state.clipRect = intersectClipBox(state.clipRect, cb);
+        }
+      }
+      pendingClip = false;
+    }
+
     if ((doFill || doStroke) && currentSubPaths.length > 0) {
       // Detect full-artboard background rectangle (first filled rect covering >=98% of page)
       if (
+        depth === 0 &&
         layers.length === 0 &&
         detectedBackground === null &&
         doFill &&
         !doStroke &&
         state.fillColor &&
+        state.fillOpacity >= 0.99 &&
         currentSubPaths.length === 1 &&
         currentSubPaths[0].anchors.length === 4
       ) {
@@ -447,6 +664,7 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
         state,
         doFill,
         doStroke,
+        fillRule,
         artboardOffsetX,
         artboardOffsetY,
         pathCounter
@@ -458,6 +676,48 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
     }
     currentSubPaths = [];
     activeSubPath = null;
+  };
+
+  const emitText = (rawContent: string) => {
+    const trimmed = rawContent.trim();
+    if (!trimmed) return;
+    const combined = multiplyMatrix6(state.ctm, textMatrix);
+    const pt = {
+      x: combined[4] - originX,
+      y: pageHeight - (combined[5] - originY),
+    };
+    const sy = Math.hypot(combined[2], combined[3]);
+    const sx = Math.hypot(combined[0], combined[1]) * (horizScaling / 100);
+    const effSize = clamp(Number((fontSize * sy).toFixed(2)), 4, 1000);
+    const ratioX = sy > 0.001 ? sx / sy : 1;
+    const scaleX = Math.abs(ratioX - 1) > 0.04 ? clamp(Number(ratioX.toFixed(3)), 0.2, 5) : 1;
+    const rotDeg = Math.round((Math.atan2(-combined[1], combined[0]) * 180) / Math.PI);
+    const rotation = Math.abs(rotDeg) <= 1 ? 0 : rotDeg;
+
+    const textLayer: TextLayer = {
+      id: createLayerId('ai_text'),
+      name: trimmed.slice(0, 32) || `Текст ${textCounter}`,
+      type: 'text',
+      visible: true,
+      locked: false,
+      x: Number((artboardOffsetX + pt.x).toFixed(2)),
+      y: Number((artboardOffsetY + pt.y - effSize * 0.85).toFixed(2)),
+      rotation,
+      scaleX,
+      scaleY: 1,
+      opacity: clamp(state.fillOpacity, 0, 1),
+      ...(state.blendMode && state.blendMode !== 'normal' ? { blendMode: state.blendMode } : {}),
+      content: trimmed,
+      fontSize: effSize,
+      fontFamily: activeFont?.family || 'Lytkin',
+      fontWeight: activeFont?.weight ?? 400,
+      ...(activeFont?.italic ? { fontStyle: 'italic' as const } : {}),
+      lineHeight: 1.2,
+      fill: state.fillColor ?? '#000000',
+      align: 'left',
+    };
+    layers.push(textLayer);
+    textCounter += 1;
   };
 
   for (const tok of tokens) {
@@ -489,45 +749,79 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
           state.ctm = multiplyMatrix6(state.ctm, m);
         }
         break;
+      case 'gs':
+        if (operands[0]?.type === 'name') {
+          const gsInfo = resources.extGStates.get(operands[0].value);
+          if (gsInfo) {
+            if (gsInfo.fillOpacity !== undefined) state.fillOpacity = gsInfo.fillOpacity;
+            if (gsInfo.strokeOpacity !== undefined) state.strokeOpacity = gsInfo.strokeOpacity;
+            if (gsInfo.blendMode !== undefined) state.blendMode = gsInfo.blendMode;
+            if (gsInfo.lineWidth !== undefined) state.lineWidth = gsInfo.lineWidth;
+            if (gsInfo.smaskShading !== undefined) state.smaskShading = gsInfo.smaskShading;
+          }
+        }
+        break;
+      case 'cs':
+        if (operands[0]?.type === 'name') {
+          state.fillColorSpace = resolveColorSpaceByName(operands[0].value, resources);
+        }
+        break;
+      case 'CS':
+        if (operands[0]?.type === 'name') {
+          state.strokeColorSpace = resolveColorSpaceByName(operands[0].value, resources);
+        }
+        break;
       case 'rg':
-      case 'sc':
-      case 'scn':
+      case 'Xa':
         if (operands.length >= 3) {
+          state.fillColorSpace = { kind: 'rgb' };
           state.fillColor = rgbFloatsToHex(numArg(0), numArg(1), numArg(2));
-        } else if (operands.length === 1 && operands[0].type === 'number') {
-          const g = numArg(0);
-          state.fillColor = rgbFloatsToHex(g, g, g);
         }
         break;
       case 'RG':
-      case 'SC':
-      case 'SCN':
+      case 'XA':
         if (operands.length >= 3) {
+          state.strokeColorSpace = { kind: 'rgb' };
           state.strokeColor = rgbFloatsToHex(numArg(0), numArg(1), numArg(2));
-        } else if (operands.length === 1 && operands[0].type === 'number') {
-          const g = numArg(0);
-          state.strokeColor = rgbFloatsToHex(g, g, g);
         }
         break;
+      case 'sc':
+      case 'scn': {
+        const hex = resolveScnColor(state.fillColorSpace);
+        if (hex) state.fillColor = hex;
+        break;
+      }
+      case 'SC':
+      case 'SCN': {
+        const hex = resolveScnColor(state.strokeColorSpace);
+        if (hex) state.strokeColor = hex;
+        break;
+      }
       case 'g':
         if (operands.length >= 1) {
           const g = numArg(0);
+          state.fillColorSpace = { kind: 'gray' };
           state.fillColor = rgbFloatsToHex(g, g, g);
         }
         break;
       case 'G':
         if (operands.length >= 1) {
           const g = numArg(0);
+          state.strokeColorSpace = { kind: 'gray' };
           state.strokeColor = rgbFloatsToHex(g, g, g);
         }
         break;
       case 'k':
+      case 'x':
         if (operands.length >= 4) {
+          state.fillColorSpace = { kind: 'cmyk' };
           state.fillColor = cmykFloatsToHex(numArg(0), numArg(1), numArg(2), numArg(3));
         }
         break;
       case 'K':
+      case 'X':
         if (operands.length >= 4) {
+          state.strokeColorSpace = { kind: 'cmyk' };
           state.strokeColor = cmykFloatsToHex(numArg(0), numArg(1), numArg(2), numArg(3));
         }
         break;
@@ -667,6 +961,10 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
           activeSubPath.closed = true;
         }
         break;
+      case 'W':
+      case 'W*':
+        pendingClip = true;
+        break;
       case 'S':
         finishPath(false, true, false);
         break;
@@ -675,20 +973,47 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
         break;
       case 'f':
       case 'F':
+        finishPath(true, false, true, 'nonzero');
+        break;
       case 'f*':
-        finishPath(true, false, true);
+        finishPath(true, false, true, 'evenodd');
         break;
       case 'B':
+        finishPath(true, true, false, 'nonzero');
+        break;
       case 'B*':
-        finishPath(true, true, false);
+        finishPath(true, true, false, 'evenodd');
         break;
       case 'b':
+        finishPath(true, true, true, 'nonzero');
+        break;
       case 'b*':
-        finishPath(true, true, true);
+        finishPath(true, true, true, 'evenodd');
         break;
       case 'n':
       case 'N':
         finishPath(false, false, false);
+        break;
+      case 'sh':
+        if (operands[0]?.type === 'name') {
+          const sh = resources.shadings.get(operands[0].value);
+          if (sh) {
+            const gradLayer = buildShadingLayer(
+              sh,
+              state,
+              toCanvas,
+              pageWidth,
+              pageHeight,
+              artboardOffsetX,
+              artboardOffsetY,
+              pathCounter
+            );
+            if (gradLayer) {
+              layers.push(gradLayer);
+              pathCounter += 1;
+            }
+          }
+        }
         break;
       case 'BT':
         inText = true;
@@ -700,7 +1025,22 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
         break;
       case 'Tf':
         if (operands.length >= 2) {
-          fontSize = Math.max(4, Math.abs(numArg(1, 16)));
+          if (operands[0].type === 'name') {
+            activeFont = resources.fonts.get(operands[0].value) ?? null;
+          }
+          const rawSz = Math.abs(numArg(1, 12));
+          fontSize = rawSz > 0 ? rawSz : 12;
+        }
+        break;
+      case 'TL':
+        if (operands.length >= 1) {
+          textLeading = numArg(0, 0);
+        }
+        break;
+      case 'Tz':
+        if (operands.length >= 1) {
+          const sc = numArg(0, 100);
+          if (sc > 0) horizScaling = sc;
         }
         break;
       case 'Tm':
@@ -717,7 +1057,6 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
         }
         break;
       case 'Td':
-      case 'TD':
         if (operands.length >= 2) {
           const tx = numArg(0);
           const ty = numArg(1);
@@ -725,72 +1064,159 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
           textMatrix = [...textLineMatrix] as Matrix6;
         }
         break;
+      case 'TD':
+        if (operands.length >= 2) {
+          const tx = numArg(0);
+          const ty = numArg(1);
+          textLeading = -ty;
+          textLineMatrix = multiplyMatrix6(textLineMatrix, [1, 0, 0, 1, tx, ty]);
+          textMatrix = [...textLineMatrix] as Matrix6;
+        }
+        break;
+      case 'T*':
+        textLineMatrix = multiplyMatrix6(textLineMatrix, [1, 0, 0, 1, 0, -textLeading]);
+        textMatrix = [...textLineMatrix] as Matrix6;
+        break;
       case 'Tj':
       case 'TJ':
       case "'":
+      case '"':
         if (inText) {
+          if (op === "'" || op === '"') {
+            textLineMatrix = multiplyMatrix6(textLineMatrix, [1, 0, 0, 1, 0, -textLeading]);
+            textMatrix = [...textLineMatrix] as Matrix6;
+          }
           let content = '';
           if (op === 'TJ' && operands[0]?.type === 'array') {
-            content = operands[0].value
-              .filter((t): t is { type: 'string'; value: string } => t.type === 'string')
-              .map((t) => t.value)
-              .join('');
-          } else if (operands[0]?.type === 'string') {
-            content = operands[0].value;
+            for (const item of operands[0].value) {
+              if (item.type === 'bytes') {
+                content += decodePdfTextBytes(item.value, activeFont);
+              } else if (item.type === 'number' && item.value < -250) {
+                if (content.length > 0 && !content.endsWith(' ')) {
+                  content += ' ';
+                }
+              }
+            }
+          } else {
+            const bytesTok =
+              op === '"' ? operands[2] : operands[0];
+            if (bytesTok?.type === 'bytes') {
+              content = decodePdfTextBytes(bytesTok.value, activeFont);
+            }
           }
-          const trimmed = content.trim();
-          if (trimmed) {
-            const combined = multiplyMatrix6(state.ctm, textMatrix);
-            const pt = {
-              x: combined[4] - originX,
-              y: pageHeight - (combined[5] - originY),
-            };
-            const effSize = clamp(
-              Math.round(fontSize * Math.hypot(combined[2], combined[3])),
-              6,
-              600
-            );
-            const textLayer: TextLayer = {
-              id: createLayerId('ai_text'),
-              name: trimmed.slice(0, 28) || `Текст ${textCounter}`,
-              type: 'text',
-              visible: true,
-              locked: false,
-              x: Number((artboardOffsetX + pt.x).toFixed(2)),
-              y: Number((artboardOffsetY + pt.y - effSize * 0.4).toFixed(2)),
-              rotation: 0,
-              scaleX: 1,
-              scaleY: 1,
-              opacity: 1,
-              content: trimmed,
-              fontSize: effSize,
-              fontFamily: 'Lytkin',
-              fontWeight: 400,
-              lineHeight: 1.2,
-              fill: state.fillColor ?? '#000000',
-              align: 'left',
-            };
-            layers.push(textLayer);
-            textCounter += 1;
-          }
+          emitText(content);
         }
         break;
       case 'Do':
-        if (formStreams && operands[0]?.type === 'name') {
-          const subStream = formStreams.get(operands[0].value);
-          if (subStream) {
-            const sub = interpretPdfContentStream({
-              streamText: subStream,
+        if (operands[0]?.type === 'name') {
+          const xName = operands[0].value;
+          const form = resources.forms.get(xName);
+          if (form) {
+            const nextState = cloneState(state);
+            nextState.ctm = multiplyMatrix6(state.ctm, form.matrix);
+            const sub = await interpretPdfContentStream({
+              streamText: form.streamText,
               pageWidth,
               pageHeight,
               originX,
               originY,
               artboardOffsetX,
               artboardOffsetY,
-              formStreams,
+              resources: mergeResourceBundles(resources, form.resources),
+              pdfCtx,
+              imageAssetCache,
+              initialState: nextState,
               depth: depth + 1,
             });
             layers.push(...sub.layers);
+            break;
+          }
+
+          const imgStream = resources.images.get(xName);
+          if (imgStream && pdfCtx) {
+            let asset: AssetEntry | null | undefined = imageAssetCache.get(imgStream);
+            if (asset === undefined) {
+              const decoded = await decodePdfImageXObject(pdfCtx, imgStream);
+              if (decoded) {
+                const ext = decoded.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+                asset = await registerAssetFromBytes({
+                  bytes: decoded.bytes,
+                  name: `AI Image ${imageCounter}.${ext}`,
+                  mimeType: decoded.mimeType,
+                });
+              } else {
+                asset = null;
+              }
+              imageAssetCache.set(imgStream, asset);
+            }
+            if (asset) {
+              const tl = toCanvas(0, 1);
+              const tr = toCanvas(1, 1);
+              const bl = toCanvas(0, 0);
+              const center = toCanvas(0.5, 0.5);
+              const drawW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+              const drawH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+              if (drawW >= 0.5 && drawH >= 0.5) {
+                const rotDeg = Math.round(
+                  (Math.atan2(tr.y - tl.y, tr.x - tl.x) * 180) / Math.PI
+                );
+                const rotation = Math.abs(rotDeg) <= 1 ? 0 : rotDeg;
+                // Detect vertical flip (cross product of right-vector and down-vector)
+                const cross =
+                  (tr.x - tl.x) * (bl.y - tl.y) - (tr.y - tl.y) * (bl.x - tl.x);
+                const flipY = cross < 0 ? -1 : 1;
+
+                let crop: ImageCrop | undefined;
+                if (rotation === 0 && flipY === 1 && state.clipRect) {
+                  const imgLeft = center.x - drawW / 2;
+                  const imgTop = center.y - drawH / 2;
+                  const imgRight = center.x + drawW / 2;
+                  const imgBottom = center.y + drawH / 2;
+                  const cLeft = Math.max(imgLeft, state.clipRect.x);
+                  const cTop = Math.max(imgTop, state.clipRect.y);
+                  const cRight = Math.min(imgRight, state.clipRect.x + state.clipRect.width);
+                  const cBottom = Math.min(imgBottom, state.clipRect.y + state.clipRect.height);
+                  const isClipped =
+                    cLeft > imgLeft + 0.5 ||
+                    cTop > imgTop + 0.5 ||
+                    cRight < imgRight - 0.5 ||
+                    cBottom < imgBottom - 0.5;
+                  if (isClipped && cRight > cLeft + 0.5 && cBottom > cTop + 0.5) {
+                    crop = {
+                      x: clamp(Number(((cLeft - imgLeft) / drawW).toFixed(4)), 0, 0.99),
+                      y: clamp(Number(((cTop - imgTop) / drawH).toFixed(4)), 0, 0.99),
+                      width: clamp(Number(((cRight - cLeft) / drawW).toFixed(4)), 0.01, 1),
+                      height: clamp(Number(((cBottom - cTop) / drawH).toFixed(4)), 0.01, 1),
+                    };
+                  }
+                }
+
+                const imgLayer: ImageLayer = {
+                  id: createLayerId('ai_img'),
+                  name: `Изображение ${imageCounter}`,
+                  type: 'image',
+                  visible: true,
+                  locked: false,
+                  x: Number((artboardOffsetX + center.x).toFixed(2)),
+                  y: Number((artboardOffsetY + center.y).toFixed(2)),
+                  rotation,
+                  scaleX: Number((drawW / Math.max(1, asset.naturalWidth)).toFixed(6)),
+                  scaleY: Number(
+                    ((drawH / Math.max(1, asset.naturalHeight)) * flipY).toFixed(6)
+                  ),
+                  opacity: clamp(state.fillOpacity, 0, 1),
+                  ...(state.blendMode && state.blendMode !== 'normal'
+                    ? { blendMode: state.blendMode }
+                    : {}),
+                  assetId: asset.id,
+                  width: asset.naturalWidth,
+                  height: asset.naturalHeight,
+                  ...(crop ? { crop } : {}),
+                };
+                layers.push(imgLayer);
+                imageCounter += 1;
+              }
+            }
           }
         }
         break;
@@ -804,26 +1230,21 @@ function interpretPdfContentStream(opts: InterpretStreamOptions): {
   return { layers, detectedBackground };
 }
 
-function decodePdfStreamToLatin1(stream: PDFStream): string {
-  const bytes =
-    stream instanceof PDFRawStream
-      ? decodePDFRawStream(stream).decode()
-      : stream.getContents();
-  return new TextDecoder('latin1').decode(bytes);
-}
-
-function extractPageContentText(pdfDoc: PDFDocument, pageNode: PDFDict): {
+function extractPageContentAndResources(
+  pdfDoc: PDFDocument,
+  pageNode: PDFDict
+): {
   streamText: string;
-  formStreams: Map<string, string>;
+  resources: PdfResourceBundle;
 } {
   const ctx = pdfDoc.context;
   const parts: string[] = [];
 
   const contents = pageNode.get(PDFName.of('Contents'));
   const collectStream = (obj: unknown) => {
-    const resolved = obj instanceof PDFRef ? ctx.lookup(obj) : obj;
+    const resolved = resolvePdf(ctx, obj);
     if (resolved instanceof PDFStream) {
-      parts.push(decodePdfStreamToLatin1(resolved));
+      parts.push(decodeStreamLatin1(resolved));
     } else if (resolved instanceof PDFArray) {
       for (let i = 0; i < resolved.size(); i += 1) {
         collectStream(resolved.get(i));
@@ -832,45 +1253,92 @@ function extractPageContentText(pdfDoc: PDFDocument, pageNode: PDFDict): {
   };
   if (contents) collectStream(contents);
 
-  const formStreams = new Map<string, string>();
-  const resourcesObj = pageNode.get(PDFName.of('Resources'));
-  const resources =
-    resourcesObj instanceof PDFRef ? ctx.lookup(resourcesObj) : resourcesObj;
-  if (resources instanceof PDFDict) {
-    const xObjRef = resources.get(PDFName.of('XObject'));
-    const xObj = xObjRef instanceof PDFRef ? ctx.lookup(xObjRef) : xObjRef;
-    if (xObj instanceof PDFDict) {
-      for (const [key, val] of xObj.entries()) {
-        const resolved = val instanceof PDFRef ? ctx.lookup(val) : val;
-        if (resolved instanceof PDFStream) {
-          const subtype = resolved.dict.get(PDFName.of('Subtype'));
-          if (subtype instanceof PDFName && subtype.asString() === '/Form') {
-            const cleanName = key.asString().replace(/^\//, '');
-            try {
-              formStreams.set(cleanName, decodePdfStreamToLatin1(resolved));
-            } catch {
-              // Skip unreadable form streams
-            }
-          }
-        }
-      }
-    }
-  }
-
-  return { streamText: parts.join('\n'), formStreams };
+  const resources = extractPdfResources(ctx, pageNode.get(PDFName.of('Resources')));
+  return { streamText: parts.join('\n'), resources };
 }
 
-function importLegacyPostScriptAi(text: string, fileName?: string): ImportedSceneResult {
+function inflateZlibBytes(payload: Uint8Array): Uint8Array | null {
+  try {
+    const ctx = PDFContext.create();
+    const dict = PDFDict.withContext(ctx);
+    dict.set(PDFName.of('Filter'), PDFName.of('FlateDecode'));
+    const stream = PDFRawStream.of(dict, payload);
+    return decodePDFRawStream(stream).decode();
+  } catch {
+    return null;
+  }
+}
+
+function extractAiPrivatePostScript(pdfDoc: PDFDocument): string | null {
+  try {
+    const ctx = pdfDoc.context;
+    const page = pdfDoc.getPages()[0];
+    if (!page) return null;
+    const pieceInfo = resolvePdf(ctx, page.node.get(PDFName.of('PieceInfo')));
+    if (!(pieceInfo instanceof PDFDict)) return null;
+    const ill = resolvePdf(ctx, pieceInfo.get(PDFName.of('Illustrator')));
+    if (!(ill instanceof PDFDict)) return null;
+    const priv = resolvePdf(ctx, ill.get(PDFName.of('Private')));
+    if (!(priv instanceof PDFDict)) return null;
+
+    const blocks: Array<{ idx: number; bytes: Uint8Array }> = [];
+    for (const [k, v] of priv.entries()) {
+      const m = k.asString().match(/^\/AIPrivateData(\d+)$/);
+      if (!m) continue;
+      const st = resolvePdf(ctx, v);
+      if (st instanceof PDFStream) {
+        blocks.push({ idx: Number.parseInt(m[1], 10), bytes: decodeStreamBytes(st) });
+      }
+    }
+    if (blocks.length === 0) return null;
+    blocks.sort((a, b) => a.idx - b.idx);
+
+    const totalLen = blocks.reduce((s, b) => s + b.bytes.length, 0);
+    const merged = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const b of blocks) {
+      merged.set(b.bytes, offset);
+      offset += b.bytes.length;
+    }
+
+    const latin1 = new TextDecoder('latin1').decode(merged);
+    const marker = '%AI12_CompressedData';
+    const markerIdx = latin1.indexOf(marker);
+    if (markerIdx >= 0) {
+      let start = markerIdx + marker.length;
+      while (start < merged.length && (merged[start] === 0x0d || merged[start] === 0x0a)) {
+        start += 1;
+      }
+      const inflated = inflateZlibBytes(merged.subarray(start));
+      if (inflated && inflated.length > 0) {
+        return new TextDecoder('latin1').decode(inflated);
+      }
+    }
+
+    if (latin1.includes('%%BoundingBox') || latin1.includes('%!PS-Adobe')) {
+      return latin1;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function importLegacyPostScriptAi(
+  text: string,
+  fileName?: string
+): Promise<ImportedSceneResult> {
   const warnings: string[] = [];
-  const bbMatch = text.match(/%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/);
+  const bbMatch = text.match(
+    /%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/
+  );
   const x0 = bbMatch ? Number.parseFloat(bbMatch[1]) : 0;
   const y0 = bbMatch ? Number.parseFloat(bbMatch[2]) : 0;
   const x1 = bbMatch ? Number.parseFloat(bbMatch[3]) : 1080;
   const y1 = bbMatch ? Number.parseFloat(bbMatch[4]) : 1080;
-  const width = Math.max(64, Math.round(x1 - x0) || 1080);
-  const height = Math.max(64, Math.round(y1 - y0) || 1080);
+  const width = clamp(Math.round(x1 - x0) || 1080, 64, 16000);
+  const height = clamp(Math.round(y1 - y0) || 1080, 64, 16000);
 
-  // Strip comments/header before %%EndProlog or %%EndSetup if present
   const setupIdx = text.indexOf('%%EndSetup');
   const prologIdx = text.indexOf('%%EndProlog');
   const body =
@@ -880,7 +1348,7 @@ function importLegacyPostScriptAi(text: string, fileName?: string): ImportedScen
         ? text.slice(prologIdx + 11)
         : text;
 
-  const { layers, detectedBackground } = interpretPdfContentStream({
+  const { layers, detectedBackground } = await interpretPdfContentStream({
     streamText: body,
     pageWidth: width,
     pageHeight: height,
@@ -888,6 +1356,7 @@ function importLegacyPostScriptAi(text: string, fileName?: string): ImportedScen
     originY: y0,
     artboardOffsetX: 0,
     artboardOffsetY: 0,
+    resources: emptyResourceBundle(),
   });
 
   if (layers.length === 0) {
@@ -912,15 +1381,14 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
   try {
     const ctx = pdfDoc.context;
     const namesRef = pdfDoc.catalog.get(PDFName.of('Names'));
-    const namesDict = namesRef instanceof PDFRef ? ctx.lookup(namesRef) : namesRef;
+    const namesDict = resolvePdf(ctx, namesRef);
     if (!(namesDict instanceof PDFDict)) return null;
     const efRef = namesDict.get(PDFName.of('EmbeddedFiles'));
-    const efDict = efRef instanceof PDFRef ? ctx.lookup(efRef) : efRef;
+    const efDict = resolvePdf(ctx, efRef);
     if (!(efDict instanceof PDFDict)) return null;
 
     const searchNameTree = (node: PDFDict): Uint8Array | null => {
-      const namesArrRef = node.get(PDFName.of('Names'));
-      const namesArr = namesArrRef instanceof PDFRef ? ctx.lookup(namesArrRef) : namesArrRef;
+      const namesArr = resolvePdf(ctx, node.get(PDFName.of('Names')));
       if (namesArr instanceof PDFArray) {
         for (let i = 0; i + 1 < namesArr.size(); i += 2) {
           const nameObj = namesArr.get(i);
@@ -929,31 +1397,24 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
               ? nameObj.decodeText()
               : '';
           if (nameStr === LOCUS_ROUNDTRIP_FILENAME) {
-            const specRef = namesArr.get(i + 1);
-            const specDict = specRef instanceof PDFRef ? ctx.lookup(specRef) : specRef;
+            const specDict = resolvePdf(ctx, namesArr.get(i + 1));
             if (specDict instanceof PDFDict) {
-              const efSubRef = specDict.get(PDFName.of('EF'));
-              const efSub = efSubRef instanceof PDFRef ? ctx.lookup(efSubRef) : efSubRef;
+              const efSub = resolvePdf(ctx, specDict.get(PDFName.of('EF')));
               if (efSub instanceof PDFDict) {
                 const fileRef = efSub.get(PDFName.of('F')) ?? efSub.get(PDFName.of('UF'));
-                const fileStream = fileRef instanceof PDFRef ? ctx.lookup(fileRef) : fileRef;
-                if (fileStream instanceof PDFRawStream) {
-                  return decodePDFRawStream(fileStream).decode();
-                }
+                const fileStream = resolvePdf(ctx, fileRef);
                 if (fileStream instanceof PDFStream) {
-                  return fileStream.getContents();
+                  return decodeStreamBytes(fileStream);
                 }
               }
             }
           }
         }
       }
-      const kidsRef = node.get(PDFName.of('Kids'));
-      const kidsArr = kidsRef instanceof PDFRef ? ctx.lookup(kidsRef) : kidsRef;
+      const kidsArr = resolvePdf(ctx, node.get(PDFName.of('Kids')));
       if (kidsArr instanceof PDFArray) {
         for (let i = 0; i < kidsArr.size(); i += 1) {
-          const kidRef = kidsArr.get(i);
-          const kid = kidRef instanceof PDFRef ? ctx.lookup(kidRef) : kidRef;
+          const kid = resolvePdf(ctx, kidsArr.get(i));
           if (kid instanceof PDFDict) {
             const found = searchNameTree(kid);
             if (found) return found;
@@ -967,6 +1428,18 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
   } catch {
     return null;
   }
+}
+
+function isPlaceholderWithoutPdfContent(layers: Layer[]): boolean {
+  if (layers.length === 0) return false;
+  let hasWarningText = false;
+  for (const layer of layers) {
+    if (layer.type !== 'text') return false;
+    if (/saved without PDF Content|Create PDF Compatible File/i.test(layer.content)) {
+      hasWarningText = true;
+    }
+  }
+  return hasWarningText;
 }
 
 export async function importAiBytes(
@@ -1002,9 +1475,11 @@ export async function importAiBytes(
     const artboards: Artboard[] = [];
     const allLayers: Layer[] = [];
     const warnings: string[] = [];
+    const imageAssetCache = new WeakMap<PDFStream, AssetEntry | null>();
     let cursorX = 0;
 
-    pages.forEach((page, idx) => {
+    for (let idx = 0; idx < pages.length; idx += 1) {
+      const page = pages[idx];
       const box = page.getCropBox() ?? page.getMediaBox();
       const width = Math.max(64, Math.round(box.width));
       const height = Math.max(64, Math.round(box.height));
@@ -1014,8 +1489,8 @@ export async function importAiBytes(
 
       let background = '#ffffff';
       try {
-        const { streamText, formStreams } = extractPageContentText(pdfDoc, page.node);
-        const parsed = interpretPdfContentStream({
+        const { streamText, resources } = extractPageContentAndResources(pdfDoc, page.node);
+        const parsed = await interpretPdfContentStream({
           streamText,
           pageWidth: width,
           pageHeight: height,
@@ -1023,7 +1498,9 @@ export async function importAiBytes(
           originY: box.y,
           artboardOffsetX: abX,
           artboardOffsetY: abY,
-          formStreams,
+          resources,
+          pdfCtx: pdfDoc.context,
+          imageAssetCache,
         });
         if (parsed.detectedBackground) {
           background = parsed.detectedBackground;
@@ -1042,10 +1519,31 @@ export async function importAiBytes(
         height,
         background,
       });
-    });
+    }
+
+    // Fallback: Illustrator file saved WITHOUT "Create PDF Compatible File"
+    if (allLayers.length === 0 || isPlaceholderWithoutPdfContent(allLayers)) {
+      const privatePs = extractAiPrivatePostScript(pdfDoc);
+      if (privatePs) {
+        const psResult = await importLegacyPostScriptAi(privatePs, fileName);
+        if (psResult.scene.layers.length > 0) {
+          psResult.warnings.unshift(
+            'AI-файл был сохранён без PDF-совместимости — векторные контуры восстановлены из встроенного блока Illustrator.'
+          );
+          return psResult;
+        }
+      }
+      if (isPlaceholderWithoutPdfContent(allLayers)) {
+        warnings.push(
+          'Файл .ai сохранён без PDF-совместимости. Пересохраните его в Illustrator с опцией «Создать PDF-совместимый файл».'
+        );
+      }
+    }
 
     if (allLayers.length === 0) {
-      warnings.push('Файл открыт, но векторные контуры не найдены (возможно, AI сохранён без PDF-совместимости)');
+      warnings.push(
+        'Файл открыт, но векторные контуры не найдены (возможно, AI сохранён без PDF-совместимости)'
+      );
     }
 
     const first = artboards[0];
