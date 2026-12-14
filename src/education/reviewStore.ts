@@ -92,7 +92,7 @@ interface ReviewState {
   addReviewNote: (x: number, y: number, text?: string) => ReviewPinNote | null;
   updateReviewNote: (id: string, text: string) => void;
   deleteReviewNote: (id: string) => void;
-  markReviewSaved: (updatedBytes?: Uint8Array) => void;
+  markReviewSaved: (updatedBytes?: Uint8Array, savedPath?: string) => void;
 }
 
 export const useReviewStore = create<ReviewState>((set, get) => ({
@@ -291,7 +291,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       };
     }),
 
-  markReviewSaved: (updatedBytes) =>
+  markReviewSaved: (updatedBytes, savedPath) =>
     set((state) => ({
       isReviewDirty: false,
       batchItems:
@@ -303,6 +303,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
               idx === state.activeBatchIndex
                 ? {
                     ...item,
+                    ...(savedPath ? { filePath: savedPath } : {}),
                     bytes: updatedBytes,
                     submission: state.activeSubmission!,
                     hasUnsavedChanges: false,

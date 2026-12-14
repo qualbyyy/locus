@@ -299,7 +299,7 @@ export function InspectorAppearance({
                     }
                   />
                   <ScrubPill
-                    label="Непрозр."
+                    label="Непрозрачность"
                     value={Math.round(entry.opacity * 100)}
                     min={0}
                     max={100}
@@ -428,7 +428,7 @@ export function InspectorAppearance({
                   }
                 />
                 <ScrubPill
-                  label="Непрозр."
+                  label="Непрозрачность"
                   value={Math.round(entry.opacity * 100)}
                   min={0}
                   max={100}

@@ -62,6 +62,7 @@ export interface UseMenuModelOptions {
   openRecolor?: () => void;
   handlePlaceImage: () => Promise<void> | void;
   handleImportSvg: () => Promise<void> | void;
+  handlePaste?: () => Promise<void> | void;
   handleQuickExportPng: () => void;
   openRasterExport: (format: 'png' | 'jpg' | 'webp', scope?: 'artboard' | 'selection') => void;
   openPrintExport: () => void;
@@ -143,6 +144,7 @@ export function useMenuModel({
   openRecolor,
   handlePlaceImage,
   handleImportSvg,
+  handlePaste,
   handleQuickExportPng,
   openRasterExport,
   openPrintExport,
@@ -296,6 +298,10 @@ export function useMenuModel({
       },
       onCopySvg: () => handleCopySvg(),
       onPaste: () => {
+        if (handlePaste) {
+          void handlePaste();
+          return;
+        }
         const created = pasteLayers({ inPlace: false });
         if (created.length === 0) showNotice('Буфер обмена пуст');
       },
@@ -416,6 +422,7 @@ export function useMenuModel({
       handleOffsetLayers,
       handleOpenEffect,
       handleOutlineStroke,
+      handlePaste,
       handlePlaceImage,
       handleQuickExportPng,
       handleRunPreflight,

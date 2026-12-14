@@ -1,6 +1,17 @@
 import type { Font } from '@pdf-lib/fontkit';
 import { isTauri } from '../platform/io';
+import { updateLayers } from './commands/layerCrud';
+import { findLayerById } from './layerTree';
+import { useEditorStore } from './store';
 import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
+
+export const FONT_FILE_REGEX = /\.(ttf|otf|woff2)$/i;
+
+export interface ImportLocalFontsResult {
+  imported: ProjectFontEntry[];
+  errors: string[];
+  notice: string;
+}
 
 export interface BuiltinFontDescriptor {
   family: BuiltinFontFamily;
@@ -693,4 +704,78 @@ export async function preloadBuiltinFonts(): Promise<void> {
   ]);
 
   await Promise.allSettled(loads);
+}
+
+function formatImportedFontsNotice(entries: ProjectFontEntry[]): string {
+  if (entries.length === 0) return '';
+  const families = Array.from(new Set(entries.map((e) => e.family)));
+  if (families.length === 1) {
+    return entries.length > 1
+      ? `Шрифт «${families[0]}» загружен (начертаний: ${entries.length})`
+      : `Шрифт «${families[0]}» загружен`;
+  }
+  const preview = families.slice(0, 3).join(', ');
+  const suffix = families.length > 3 ? '…' : '';
+  return `Загружено шрифтов: ${families.length} (${preview}${suffix})`;
+}
+
+export function applyImportedFontsToSelection(entries: ProjectFontEntry[]): string {
+  if (entries.length === 0) return '';
+  const primary = entries[0];
+  const st = useEditorStore.getState();
+  const textIds = st.selectedIds.filter((id) => {
+    const layer = findLayerById(st.scene.layers, id);
+    return layer?.type === 'text' && !layer.locked;
+  });
+  if (textIds.length > 0) {
+    const hasNormal = entries.some(
+      (e) => e.family === primary.family && (e.style ?? 'normal') === 'normal'
+    );
+    updateLayers(textIds, (l) => {
+      if (l.type !== 'text') return l;
+      const nextStyle =
+        !hasNormal && primary.style === 'italic'
+          ? 'italic'
+          : resolveEffectiveFontStyle(primary.family, l.fontStyle);
+      return { ...l, fontFamily: primary.family, fontStyle: nextStyle };
+    });
+  }
+
+  return formatImportedFontsNotice(entries);
+}
+
+export async function importLocalFontEntries(
+  files: Array<{ name: string; bytes: Uint8Array }>,
+  options?: { applyToSelection?: boolean }
+): Promise<ImportLocalFontsResult> {
+  const fontFiles = files.filter((f) => FONT_FILE_REGEX.test(f.name));
+  if (fontFiles.length === 0) {
+    return { imported: [], errors: [], notice: '' };
+  }
+
+  const imported: ProjectFontEntry[] = [];
+  const errors: string[] = [];
+
+  for (const file of fontFiles) {
+    try {
+      const entry = await registerProjectFontFromBytes({
+        bytes: file.bytes,
+        fileName: file.name,
+      });
+      imported.push(entry);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'не удалось прочитать файл';
+      errors.push(`${file.name}: ${msg}`);
+    }
+  }
+
+  const notice =
+    imported.length > 0
+      ? options?.applyToSelection === false
+        ? formatImportedFontsNotice(imported)
+        : applyImportedFontsToSelection(imported)
+      : '';
+
+  return { imported, errors, notice };
 }

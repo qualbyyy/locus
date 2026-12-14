@@ -529,7 +529,7 @@ export function MenuBar({
             ],
           },
           { type: 'sep' },
-          { label: 'Загрузить шрифт (.ttf, .otf, .woff2)…', onClick: actions.onUploadFont },
+          { label: 'Загрузить шрифт…', onClick: actions.onUploadFont },
         ],
       },
       {

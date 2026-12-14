@@ -59,7 +59,12 @@ interface UseCanvasPointerRouterParams {
   redrawOverlayFromRefs: (rig: PaperRig, extras?: OverlayExtras) => void;
   showRulers: boolean;
   rulerViewToProject: (vx: number, vy: number) => Point2D | null;
-  zoomAtViewPoint: (clientX: number, clientY: number, deltaY: number) => void;
+  zoomAtViewPoint: (
+    clientX: number,
+    clientY: number,
+    deltaY: number,
+    source?: 'pinch' | 'mouse-wheel'
+  ) => void;
   zoomByFactorAtViewPoint?: (clientX: number, clientY: number, factor: number) => void;
   zoomToWorldBox?: (box: { x: number; y: number; width: number; height: number }) => void;
   panByViewDelta: (dx: number, dy: number) => void;
@@ -235,7 +240,7 @@ export function useCanvasPointerRouter({
       if (action.kind === 'pan') {
         panByViewDelta(action.dx, action.dy);
       } else {
-        zoomAtViewPoint(event.clientX, event.clientY, action.deltaY);
+        zoomAtViewPoint(event.clientX, event.clientY, action.deltaY, action.source);
       }
     };
 

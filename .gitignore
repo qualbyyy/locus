@@ -8,6 +8,8 @@ src-tauri/gen/
 .env*
 
 .worktrees/
+.superpowers/
+.zwork/
 *.locus
 test-results/
 playwright-report/

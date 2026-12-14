@@ -14,7 +14,7 @@ import {
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import type { AlignMode, AlignReference, TextCaseMode, TextSplitMode } from '../core/commands';
 import type { ExportKind } from '../core/documentFile';
-import { findLayerById, flattenLayers, getParentGroupId, getScopeLayers } from '../core/layerTree';
+import { findLayerById, flattenLayers, formatLayerCount, getParentGroupId, getScopeLayers } from '../core/layerTree';
 import type {
   Artboard,
   DocumentUnit,
@@ -288,7 +288,7 @@ export function Inspector({
         };
       case 'group':
         return {
-          title: `Группа · ${singleLayer.children.length} сл.`,
+          title: `Группа · ${formatLayerCount(singleLayer.children.length)}`,
           hint: 'Двойной клик — войти внутрь группы',
         };
       default:
@@ -372,7 +372,7 @@ export function Inspector({
           {singleLayer.type === 'group' && (
             <CollapsibleSection
               title="Группа"
-              badge={`${singleLayer.children.length} сл.`}
+              badge={formatLayerCount(singleLayer.children.length)}
               defaultOpen
             >
               <button

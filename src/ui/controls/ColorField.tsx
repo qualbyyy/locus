@@ -1,0 +1,687 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Pipette } from 'lucide-react';
+import { cmykToHex, hexToCmyk } from '../../core/colorCmyk';
+import { useEditorStore } from '../../core/store';
+import {
+  hexToHsv,
+  hexToRgb,
+  hsvToHex,
+  hsvToRgb,
+  rgbToHex,
+  type HsvColor,
+} from '../../core/themes';
+
+export const DEFAULT_COLOR_SWATCHES = [
+  '#1c1b1a',
+  '#6b665e',
+  '#ffffff',
+  '#f5f2eb',
+  '#dfd9ce',
+  '#da7756',
+  '#c86443',
+  '#b83b2e',
+  '#e9c46a',
+  '#2f5d62',
+  '#264653',
+  '#457b9d',
+  '#6a4c93',
+  '#8ac926',
+  '#f4a261',
+  '#ef476f',
+];
+
+const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const WHEEL_SIZE = 156;
+const WHEEL_RADIUS = WHEEL_SIZE / 2;
+const POPOVER_WIDTH = 248;
+const EMPTY_DOC_SWATCHES: NonNullable<ReturnType<typeof useEditorStore.getState>['scene']['swatches']> = [];
+
+type ColorFormatTab = 'hex' | 'rgb' | 'hsl' | 'cmyk';
+
+function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l: Math.round(l * 100) };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return {
+    h: Math.round(h * 60),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100),
+  };
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hn = (((h % 360) + 360) % 360) / 360;
+  const sn = Math.max(0, Math.min(100, s)) / 100;
+  const ln = Math.max(0, Math.min(100, l)) / 100;
+  if (sn === 0) {
+    const v = Math.round(ln * 255);
+    return rgbToHex(v, v, v);
+  }
+  const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
+  const p = 2 * ln - q;
+  const hue2rgb = (t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  return rgbToHex(
+    Math.round(hue2rgb(hn + 1 / 3) * 255),
+    Math.round(hue2rgb(hn) * 255),
+    Math.round(hue2rgb(hn - 1 / 3) * 255)
+  );
+}
+
+let cachedWheelRgba: Uint8ClampedArray | null = null;
+
+function getWheelBaseRgba(): Uint8ClampedArray {
+  if (cachedWheelRgba) return cachedWheelRgba;
+  const data = new Uint8ClampedArray(WHEEL_SIZE * WHEEL_SIZE * 4);
+  for (let py = 0; py < WHEEL_SIZE; py += 1) {
+    for (let px = 0; px < WHEEL_SIZE; px += 1) {
+      const dx = px + 0.5 - WHEEL_RADIUS;
+      const dy = py + 0.5 - WHEEL_RADIUS;
+      const dist = Math.hypot(dx, dy);
+      const idx = (py * WHEEL_SIZE + px) * 4;
+      if (dist > WHEEL_RADIUS) {
+        data[idx + 3] = 0;
+        continue;
+      }
+      const hue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+      const sat = Math.min(1, dist / WHEEL_RADIUS);
+      const { r, g, b } = hsvToRgb(hue, sat, 1);
+      const edgeAlpha = dist > WHEEL_RADIUS - 1 ? Math.max(0, WHEEL_RADIUS - dist) : 1;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = Math.round(edgeAlpha * 255);
+    }
+  }
+  cachedWheelRgba = data;
+  return data;
+}
+
+function drawWheelCanvas(canvas: HTMLCanvasElement, valueV: number): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') return;
+  const img = ctx.createImageData(WHEEL_SIZE, WHEEL_SIZE);
+  img.data.set(getWheelBaseRgba());
+  ctx.putImageData(img, 0, 0);
+  if (valueV < 0.999) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0, 0, 0, ${(1 - Math.max(0, Math.min(1, valueV))).toFixed(3)})`;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+export function ColorField({
+  value,
+  onChange,
+  className = '',
+  ariaLabel = 'Цвет',
+  swatches = DEFAULT_COLOR_SWATCHES,
+}: {
+  value: string;
+  onChange: (hex: string) => void;
+  className?: string;
+  ariaLabel?: string;
+  swatches?: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [activeTab, setActiveTab] = useState<'palette' | 'document'>('palette');
+  const [colorFormat, setColorFormat] = useState<ColorFormatTab>('hex');
+  const docSwatches = useEditorStore((s) => s.scene.swatches) ?? EMPTY_DOC_SWATCHES;
+  const safeValue = HEX_PATTERN.test(value) ? value.toLowerCase() : '#1c1b1a';
+  const [hsv, setHsv] = useState<HsvColor>(
+    () => hexToHsv(safeValue) ?? { h: 0, s: 0, v: 0.1 }
+  );
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [wheelDragging, setWheelDragging] = useState(false);
+  const [valDragging, setValDragging] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const wheelCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const valueTrackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) setDraft(value);
+  }, [value, open]);
+
+  useEffect(() => {
+    const currentHex = hsvToHex(hsv.h, hsv.s, hsv.v);
+    if (safeValue !== currentHex) {
+      const parsed = hexToHsv(safeValue);
+      if (parsed) {
+        setHsv((prev) => ({
+          h: parsed.s < 1e-4 ? prev.h : parsed.h,
+          s: parsed.s,
+          v: parsed.v,
+        }));
+      }
+    }
+  }, [safeValue]);
+
+  const updatePopoverPosition = useCallback(() => {
+    const trigger = buttonRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const popH = popoverRef.current?.offsetHeight ?? 320;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+
+    let top = rect.bottom + 4;
+    if (top + popH > vh - margin && rect.top - 4 - popH >= margin) {
+      top = rect.top - 4 - popH;
+    } else {
+      top = Math.max(margin, Math.min(top, vh - popH - margin));
+    }
+    const left = Math.max(margin, Math.min(rect.left, vw - POPOVER_WIDTH - margin));
+    setPos({ top, left });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePopoverPosition();
+  }, [open, updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        !rootRef.current?.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        setOpen(false);
+      }
+    };
+    const handleReposition = () => updatePopoverPosition();
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [open, updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!open || !wheelCanvasRef.current) return;
+    drawWheelCanvas(wheelCanvasRef.current, hsv.v);
+  }, [open, hsv.v]);
+
+  const commitHsv = useCallback(
+    (next: HsvColor) => {
+      setHsv(next);
+      const hex = hsvToHex(next.h, next.s, next.v);
+      setDraft(hex);
+      onChange(hex);
+    },
+    [onChange]
+  );
+
+  const updateWheelFromPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = wheelCanvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const radius = Math.min(rect.width, rect.height) / 2;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const s = Math.min(1, Math.hypot(dx, dy) / Math.max(1, radius));
+      const h =
+        s < 1e-4 ? hsv.h : ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+      commitHsv({ h, s, v: hsv.v });
+    },
+    [commitHsv, hsv.h, hsv.v]
+  );
+
+  const updateValueFromClientX = useCallback(
+    (clientX: number) => {
+      const track = valueTrackRef.current;
+      if (!track) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const v = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      commitHsv({ h: hsv.h, s: hsv.s, v });
+    },
+    [commitHsv, hsv.h, hsv.s]
+  );
+
+  const apply = (hex: string) => {
+    const normalized = hex.toLowerCase();
+    const parsed = hexToHsv(normalized);
+    if (parsed) {
+      setHsv((prev) => ({
+        h: parsed.s < 1e-4 ? prev.h : parsed.h,
+        s: parsed.s,
+        v: parsed.v,
+      }));
+    }
+    onChange(normalized);
+    setDraft(normalized);
+  };
+
+  const markerAngleRad = (hsv.h * Math.PI) / 180;
+  const markerRadius = hsv.s * WHEEL_RADIUS;
+  const markerX = WHEEL_RADIUS + Math.cos(markerAngleRad) * markerRadius;
+  const markerY = WHEEL_RADIUS + Math.sin(markerAngleRad) * markerRadius;
+  const fullBrightnessHex = hsvToHex(hsv.h, hsv.s, 1);
+  const rgb = hexToRgb(safeValue) ?? { r: 28, g: 27, b: 26 };
+  const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+  const cmyk = hexToCmyk(safeValue);
+
+  const handlePickEyedropper = async () => {
+    const win = window as unknown as {
+      EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
+    };
+    if (typeof win.EyeDropper === 'function') {
+      try {
+        const res = await new win.EyeDropper().open();
+        if (HEX_PATTERN.test(res.sRGBHex)) {
+          apply(res.sRGBHex);
+          return;
+        }
+      } catch {
+        // user cancelled native eyedropper
+      }
+    }
+    useEditorStore.getState().setActiveTool('eyedropper');
+    setOpen(false);
+  };
+
+  const popover = open ? (
+    <div
+      ref={popoverRef}
+      style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
+      className="fixed z-[120] rounded-xl border border-paper-border bg-paper-panel p-2.5 ui-surface-shadow"
+    >
+      <div className="ui-seg-track mb-2 flex items-stretch gap-1 rounded-lg p-0.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('palette')}
+          className={`flex min-h-6 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+            activeTab === 'palette'
+              ? 'ui-seg-active'
+              : 'text-paper-muted hover:text-paper-ink'
+          }`}
+        >
+          Палитра
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('document')}
+          className={`flex min-h-6 flex-1 items-center justify-center rounded-md px-1.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+            activeTab === 'document'
+              ? 'ui-seg-active'
+              : 'text-paper-muted hover:text-paper-ink'
+          }`}
+        >
+          Документ
+        </button>
+      </div>
+
+      {activeTab === 'palette' ? (
+        <>
+          <div className="flex flex-col items-center gap-2">
+            <div
+              className="relative select-none touch-none"
+              style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setWheelDragging(true);
+                updateWheelFromPoint(event.clientX, event.clientY);
+              }}
+              onPointerMove={(event) => {
+                if (!wheelDragging) return;
+                updateWheelFromPoint(event.clientX, event.clientY);
+              }}
+              onPointerUp={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+                setWheelDragging(false);
+              }}
+              onPointerCancel={() => setWheelDragging(false)}
+            >
+              <canvas
+                ref={wheelCanvasRef}
+                width={WHEEL_SIZE}
+                height={WHEEL_SIZE}
+                aria-label="Цветовой круг"
+                className="block h-full w-full cursor-crosshair rounded-full"
+              />
+              <span
+                className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.55)]"
+                style={{
+                  left: markerX,
+                  top: markerY,
+                  backgroundColor: safeValue,
+                }}
+              />
+            </div>
+
+            <div className="flex w-full flex-col gap-1">
+              <div className="flex items-center justify-between text-[10px] text-paper-muted">
+                <span>Яркость</span>
+                <span className="font-display text-paper-ink">
+                  {Math.round(hsv.v * 100)}%
+                </span>
+              </div>
+              <div
+                ref={valueTrackRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="Яркость цвета"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(hsv.v * 100)}
+                onKeyDown={(event) => {
+                  let delta = 0;
+                  if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') delta = -0.02;
+                  else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') delta = 0.02;
+                  if (delta === 0) return;
+                  event.preventDefault();
+                  commitHsv({
+                    h: hsv.h,
+                    s: hsv.s,
+                    v: Math.min(1, Math.max(0, hsv.v + delta)),
+                  });
+                }}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setValDragging(true);
+                  updateValueFromClientX(event.clientX);
+                }}
+                onPointerMove={(event) => {
+                  if (!valDragging) return;
+                  updateValueFromClientX(event.clientX);
+                }}
+                onPointerUp={(event) => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                  }
+                  setValDragging(false);
+                }}
+                onPointerCancel={() => setValDragging(false)}
+                className="relative h-3 w-full cursor-pointer select-none rounded-full border border-paper-border outline-none focus-visible:ring-1 focus-visible:ring-paper-accent"
+                style={{
+                  background: `linear-gradient(90deg, #000000 0%, ${fullBrightnessHex} 100%)`,
+                }}
+              >
+                <span
+                  className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.55)]"
+                  style={{
+                    left: `${hsv.v * 100}%`,
+                    backgroundColor: safeValue,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-8 gap-1">
+            {swatches.map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                aria-label={swatch}
+                title={swatch}
+                onClick={() => apply(swatch)}
+                className={`h-4 w-4 rounded-[4px] border ${
+                  swatch.toLowerCase() === value.toLowerCase()
+                    ? 'border-paper-accent ring-1 ring-paper-accent'
+                    : 'border-black/15'
+                }`}
+                style={{ backgroundColor: swatch }}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="flex max-h-52 flex-col gap-1 overflow-y-auto py-0.5">
+          {docSwatches.length === 0 ? (
+            <div className="rounded-lg bg-ui-control px-2.5 py-3 text-center text-[11px] text-paper-muted">
+              В документе пока нет глобальных свотчей
+            </div>
+          ) : (
+            docSwatches.map((sw) => (
+              <button
+                key={sw.id}
+                type="button"
+                onClick={() => apply(sw.color)}
+                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
+                  sw.color.toLowerCase() === safeValue
+                    ? 'bg-paper-accent/18 text-paper-ink'
+                    : 'bg-ui-control/70 text-paper-ink hover:bg-paper-hover'
+                }`}
+              >
+                <span
+                  className="h-4 w-4 shrink-0 rounded-[4px] border border-black/15"
+                  style={{ backgroundColor: sw.color }}
+                />
+                <span className="min-w-0 flex-1 truncate">{sw.name}</span>
+                <span className="font-display text-[10px] text-paper-muted">
+                  {sw.color.toUpperCase()}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      <div className="ui-seg-track mt-2 flex items-stretch gap-1 rounded-lg p-0.5 text-[10px]">
+        {(['hex', 'rgb', 'hsl', 'cmyk'] as const).map((fmt) => (
+          <button
+            key={fmt}
+            type="button"
+            onClick={() => setColorFormat(fmt)}
+            className={`flex min-h-5 flex-1 items-center justify-center rounded-md py-0.5 font-medium uppercase whitespace-nowrap transition-colors ${
+              colorFormat === fmt
+                ? 'ui-seg-active'
+                : 'text-paper-muted hover:text-paper-ink'
+            }`}
+          >
+            {fmt}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <span
+          className="h-6 w-6 shrink-0 rounded-md border border-paper-border"
+          style={{ backgroundColor: HEX_PATTERN.test(draft) ? draft : safeValue }}
+        />
+
+        {colorFormat === 'hex' && (
+          <input
+            type="text"
+            value={draft}
+            spellCheck={false}
+            onChange={(event) => {
+              const next = event.target.value;
+              setDraft(next);
+              if (HEX_PATTERN.test(next)) {
+                const normalized = next.toLowerCase();
+                const parsed = hexToHsv(normalized);
+                if (parsed) {
+                  setHsv((prev) => ({
+                    h: parsed.s < 1e-4 ? prev.h : parsed.h,
+                    s: parsed.s,
+                    v: parsed.v,
+                  }));
+                }
+                onChange(normalized);
+              }
+            }}
+            onBlur={() => {
+              if (!HEX_PATTERN.test(draft)) {
+                setDraft(value);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                if (HEX_PATTERN.test(draft)) {
+                  apply(draft);
+                  setOpen(false);
+                }
+              } else if (event.key === 'Escape') {
+                setDraft(value);
+                setOpen(false);
+              }
+            }}
+            className="h-6 min-w-0 flex-1 rounded-md border border-transparent bg-ui-control px-1.5 font-display text-[11px] text-paper-ink outline-none focus:border-paper-accent"
+          />
+        )}
+
+        {colorFormat === 'rgb' && (
+          <div className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+            {([
+              ['R', rgb.r, (v: number) => apply(rgbToHex(v, rgb.g, rgb.b))],
+              ['G', rgb.g, (v: number) => apply(rgbToHex(rgb.r, v, rgb.b))],
+              ['B', rgb.b, (v: number) => apply(rgbToHex(rgb.r, rgb.g, v))],
+            ] as const).map(([lbl, val, commitFn]) => (
+              <input
+                key={lbl}
+                type="number"
+                min={0}
+                max={255}
+                aria-label={lbl}
+                value={val}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n)) commitFn(Math.max(0, Math.min(255, Math.round(n))));
+                }}
+                className="h-6 w-full rounded-md bg-ui-control px-1 text-center font-display text-[10px] text-paper-ink outline-none focus:ring-1 focus:ring-paper-accent"
+              />
+            ))}
+          </div>
+        )}
+
+        {colorFormat === 'hsl' && (
+          <div className="grid min-w-0 flex-1 grid-cols-3 gap-1">
+            {([
+              ['H', hsl.h, 360, (v: number) => apply(hslToHex(v, hsl.s, hsl.l))],
+              ['S', hsl.s, 100, (v: number) => apply(hslToHex(hsl.h, v, hsl.l))],
+              ['L', hsl.l, 100, (v: number) => apply(hslToHex(hsl.h, hsl.s, v))],
+            ] as const).map(([lbl, val, maxVal, commitFn]) => (
+              <input
+                key={lbl}
+                type="number"
+                min={0}
+                max={maxVal}
+                aria-label={lbl}
+                value={val}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n)) commitFn(Math.max(0, Math.min(maxVal, Math.round(n))));
+                }}
+                className="h-6 w-full rounded-md bg-ui-control px-1 text-center font-display text-[10px] text-paper-ink outline-none focus:ring-1 focus:ring-paper-accent"
+              />
+            ))}
+          </div>
+        )}
+
+        {colorFormat === 'cmyk' && (
+          <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
+            {([
+              ['C', cmyk.c, (v: number) => apply(cmykToHex({ ...cmyk, c: v }))],
+              ['M', cmyk.m, (v: number) => apply(cmykToHex({ ...cmyk, m: v }))],
+              ['Y', cmyk.y, (v: number) => apply(cmykToHex({ ...cmyk, y: v }))],
+              ['K', cmyk.k, (v: number) => apply(cmykToHex({ ...cmyk, k: v }))],
+            ] as const).map(([lbl, val, commitFn]) => (
+              <input
+                key={lbl}
+                type="number"
+                min={0}
+                max={100}
+                aria-label={lbl}
+                value={val}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n)) commitFn(Math.max(0, Math.min(100, Math.round(n))));
+                }}
+                className="h-6 w-full rounded-md bg-ui-control px-0.5 text-center font-display text-[10px] text-paper-ink outline-none focus:ring-1 focus:ring-paper-accent"
+              />
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void handlePickEyedropper()}
+          title="Пипетка"
+          aria-label="Пипетка"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+        >
+          <Pipette className="h-3.5 w-3.5" strokeWidth={1.75} />
+        </button>
+      </div>
+
+      <div className="mt-1.5 flex items-center justify-between rounded-md bg-ui-control/60 px-2 py-1 text-[10px] text-paper-muted">
+        <span>CMYK</span>
+        <span className="font-display text-paper-ink tabular-nums">
+          {cmyk.c} / {cmyk.m} / {cmyk.y} / {cmyk.k}%
+        </span>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <div ref={rootRef} className={`relative shrink-0 ${className}`}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={ariaLabel}
+        title={value}
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex h-7 w-9 items-center justify-center rounded-lg border border-transparent bg-ui-control p-1 transition-colors hover:bg-paper-hover focus:outline-none focus:ring-1 focus:ring-paper-accent"
+      >
+        <span
+          className="block h-full w-full rounded-[4px] border border-black/15"
+          style={{ backgroundColor: safeValue }}
+        />
+      </button>
+
+      {popover &&
+        (typeof document !== 'undefined' ? createPortal(popover, document.body) : popover)}
+    </div>
+  );
+}

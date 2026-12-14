@@ -442,6 +442,73 @@ export async function removeAppConfigFile(relPath: string): Promise<void> {
   MEMORY_CONFIG_FALLBACK.delete(relPath);
 }
 
+export async function readSystemClipboardFiles(): Promise<string[]> {
+  if (!isTauri()) {
+    return [];
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const paths = await invoke<string[]>('read_system_clipboard_files');
+    return Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function readSystemClipboardText(): Promise<string | null> {
+  if (!isTauri()) {
+    return null;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const text = await invoke<string | null>('read_system_clipboard_text');
+    return typeof text === 'string' && text.length > 0 ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeSystemClipboardText(text: string): Promise<boolean> {
+  if (!isTauri()) {
+    return false;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return Boolean(await invoke<boolean>('write_system_clipboard_text', { text }));
+  } catch {
+    return false;
+  }
+}
+
+export interface SystemClipboardImage {
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export async function readSystemClipboardImage(): Promise<SystemClipboardImage | null> {
+  if (!isTauri()) {
+    return null;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<{
+      mime_type: string;
+      bytes: number[];
+    } | null>('read_system_clipboard_image');
+    if (!payload || !Array.isArray(payload.bytes) || payload.bytes.length === 0) {
+      return null;
+    }
+    return {
+      mimeType: payload.mime_type || 'image/png',
+      bytes: new Uint8Array(payload.bytes),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function takeLaunchFile(): Promise<OpenedFile | null> {
   if (!isTauri()) {
     return null;
@@ -464,9 +531,25 @@ export async function takeLaunchFile(): Promise<OpenedFile | null> {
   }
 }
 
+export interface FileDropPosition {
+  x: number;
+  y: number;
+}
+
+function toCssDropPosition(pos?: { x: number; y: number }): FileDropPosition | undefined {
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) {
+    return undefined;
+  }
+  const dpr =
+    typeof window !== 'undefined' && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 1;
+  return { x: pos.x / dpr, y: pos.y / dpr };
+}
+
 export async function subscribeFileDrop(
-  onDrop: (paths: string[]) => void,
-  onHoverChange?: (hovering: boolean) => void
+  onDrop: (paths: string[], position?: FileDropPosition) => void,
+  onHoverChange?: (hovering: boolean, position?: FileDropPosition) => void
 ): Promise<() => void> {
   if (!isTauri()) {
     return () => {};
@@ -477,13 +560,13 @@ export async function subscribeFileDrop(
     (event: { payload: DragDropEvent }) => {
       const payload = event.payload;
       if (payload.type === 'enter' || payload.type === 'over') {
-        onHoverChange?.(true);
+        onHoverChange?.(true, toCssDropPosition(payload.position));
       } else if (payload.type === 'leave') {
-        onHoverChange?.(false);
+        onHoverChange?.(false, undefined);
       } else if (payload.type === 'drop') {
-        onHoverChange?.(false);
+        onHoverChange?.(false, undefined);
         if (payload.paths.length > 0) {
-          onDrop(payload.paths);
+          onDrop(payload.paths, toCssDropPosition(payload.position));
         }
       }
     }

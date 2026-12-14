@@ -341,4 +341,16 @@ describe('SVG import to editable Locus layers', () => {
     );
     expect(empty.layers).toEqual([]);
   });
+
+  it('parses SVG files with trailing markdown fence or BOM cleanly', async () => {
+    const withTrailingFence =
+      '\uFEFF<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="#2563eb"/></svg>\n```';
+    const imported = await parseSvgToLayers(withTrailingFence);
+    expect(imported.layers).toHaveLength(1);
+
+    const fencedBlock =
+      '```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="20" fill="#16a34a"/></svg>\n```';
+    const importedFenced = await parseSvgToLayers(fencedBlock);
+    expect(importedFenced.layers).toHaveLength(1);
+  });
 });

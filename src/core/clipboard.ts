@@ -8,6 +8,7 @@ import {
 import { clonePaint, cloneStroke } from './paint';
 import { useEditorStore } from './store';
 import { sceneToSvg } from '../export/toSvg';
+import { writeSystemClipboardText } from '../platform/io';
 import type {
   BaseLayer,
   BlendMode,
@@ -81,22 +82,20 @@ export function copySelectedLayers(layerIds?: string[]): number {
   copiedLayers = targets.map(cloneLayer);
   pasteStreak = 0;
 
-  try {
-    const clipboard = globalThis.navigator?.clipboard;
-    if (clipboard && typeof clipboard.writeText === 'function') {
-      void clipboard
-        .writeText(
-          JSON.stringify({
-            kind: 'locus/layers',
-            version: 1,
-            layers: copiedLayers,
-          })
-        )
-        .catch(() => {});
-    }
-  } catch {
-    // Игнорируем ограничения системного буфера вне пользовательского жеста
-  }
+  const serialized = JSON.stringify({
+    kind: 'locus/layers',
+    version: 1,
+    layers: copiedLayers,
+  });
+  void writeSystemClipboardText(serialized)
+    .then((wroteNative) => {
+      if (wroteNative) return;
+      const clipboard = globalThis.navigator?.clipboard;
+      if (clipboard && typeof clipboard.writeText === 'function') {
+        return clipboard.writeText(serialized).catch(() => {});
+      }
+    })
+    .catch(() => {});
 
   return copiedLayers.length;
 }
@@ -272,8 +271,8 @@ export async function copySelectionAsSvg(
     includeBackground: false,
   });
 
-  let copied = false;
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+  let copied = await writeSystemClipboardText(svg);
+  if (!copied && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(svg);
       copied = true;
@@ -299,4 +298,48 @@ export async function copySelectionAsSvg(
   }
 
   return svg;
+}
+
+export function isLocusClipboardText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(trimmed) as { kind?: unknown; layers?: unknown };
+    return parsed?.kind === 'locus/layers' && Array.isArray(parsed.layers);
+  } catch {
+    return false;
+  }
+}
+
+export function extractSvgMarkupFromClipboard(text: string): string | null {
+  if (!text) return null;
+  let cleaned = text.replace(/^\uFEFF/, '').trim();
+  if (!cleaned || isLocusClipboardText(cleaned)) return null;
+
+  // Снимаем обёртку markdown code fence (например ```svg ... ``` или хвостовой ```)
+  cleaned = cleaned
+    .replace(/^```(?:svg|xml|html)?[ \t]*\r?\n/i, '')
+    .replace(/(?:\r?\n)?```[ \t]*$/, '')
+    .trim();
+
+  while (cleaned.length > 0) {
+    const prev = cleaned;
+    cleaned = cleaned
+      .replace(/^\s+/, '')
+      .replace(/^<\?xml[\s\S]*?\?>/i, '')
+      .replace(/^<!DOCTYPE(?:\s+[^[>]*(?:\[[\s\S]*?\])?)?\s*>/i, '')
+      .replace(/^<!--[\s\S]*?-->/, '');
+    if (cleaned === prev) break;
+  }
+
+  while (cleaned.length > 0) {
+    const prev = cleaned;
+    cleaned = cleaned.replace(/\s+$/, '').replace(/<!--[\s\S]*?-->$/, '');
+    if (cleaned === prev) break;
+  }
+
+  if (!/^<svg(?:\s|>)/i.test(cleaned) || !/<\/svg>$/i.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
 }

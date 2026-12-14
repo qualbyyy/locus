@@ -336,6 +336,342 @@ async fn read_system_font_bytes(
         .map_err(|e| format!("Ошибка чтения системного шрифта: {e}"))?
 }
 
+#[derive(serde::Serialize)]
+struct ClipboardImagePayload {
+    mime_type: String,
+    bytes: Vec<u8>,
+}
+
+#[cfg(target_os = "linux")]
+fn percent_decode_file_uri(uri: &str) -> Option<String> {
+    let trimmed = uri.trim();
+    let rest = trimmed
+        .strip_prefix("file://localhost")
+        .or_else(|| trimmed.strip_prefix("file://"))?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    if decoded.is_empty() || !Path::new(&decoded).is_file() {
+        return None;
+    }
+    Some(decoded)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_uri_list_paths(raw: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed == "copy" || trimmed == "cut" {
+            continue;
+        }
+        if let Some(decoded) = percent_decode_file_uri(trimmed) {
+            if !paths.contains(&decoded) {
+                paths.push(decoded);
+            }
+        }
+    }
+    paths
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_write_clipboard_text(text: &str) -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return false;
+    }
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = match Command::new("wl-copy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+
+    if let Some(mut stdin) = child.stdin.take() {
+        if stdin.write_all(text.as_bytes()).is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return false;
+        }
+    }
+
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_list_clipboard_types() -> Vec<String> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return Vec::new();
+    }
+    use std::process::Command;
+    let Ok(out) = Command::new("wl-paste").arg("--list-types").output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_read_clipboard_bytes(mime: Option<&str>) -> Option<Vec<u8>> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return None;
+    }
+    use std::process::Command;
+    let mut cmd = Command::new("wl-paste");
+    cmd.arg("--no-newline");
+    if let Some(m) = mime {
+        cmd.arg("--type").arg(m);
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return None;
+    }
+    Some(out.stdout)
+}
+
+#[tauri::command]
+async fn read_system_clipboard_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let wayland_paths = tauri::async_runtime::spawn_blocking(|| {
+            let types = wayland_list_clipboard_types();
+            for mime in ["text/uri-list", "x-special/gnome-copied-files"] {
+                if types.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
+                    if let Some(bytes) = wayland_read_clipboard_bytes(Some(mime)) {
+                        if let Ok(raw) = String::from_utf8(bytes) {
+                            let parsed = parse_uri_list_paths(&raw);
+                            if !parsed.is_empty() {
+                                return parsed;
+                            }
+                        }
+                    }
+                }
+            }
+            Vec::new()
+        })
+        .await
+        .unwrap_or_default();
+
+        if !wayland_paths.is_empty() {
+            return Ok(wayland_paths);
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+            let mut found = Vec::new();
+            for mime in ["text/uri-list", "x-special/gnome-copied-files"] {
+                let atom = gdk::Atom::intern(mime);
+                if let Some(sel) = clipboard.wait_for_contents(&atom) {
+                    if let Ok(raw) = String::from_utf8(sel.data()) {
+                        let parsed = parse_uri_list_paths(&raw);
+                        if !parsed.is_empty() {
+                            found = parsed;
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(found);
+        })
+        .map_err(|e| format!("Не удалось обратиться к буферу обмена: {e}"))?;
+
+        tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|e| format!("Таймаут чтения файлов из буфера обмена: {e}"))
+        })
+        .await
+        .map_err(|e| format!("Ошибка чтения файлов из буфера обмена: {e}"))?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+#[tauri::command]
+async fn read_system_clipboard_text(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+            let svg_atom = gdk::Atom::intern("image/svg+xml");
+            let text = clipboard
+                .wait_for_contents(&svg_atom)
+                .and_then(|sel| String::from_utf8(sel.data()).ok())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| clipboard.wait_for_text().map(|s| s.to_string()));
+            let _ = tx.send(text);
+        })
+        .map_err(|e| format!("Не удалось обратиться к буферу обмена: {e}"))?;
+
+        let gtk_text = tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|e| format!("Таймаут чтения буфера обмена: {e}"))
+        })
+        .await
+        .map_err(|e| format!("Ошибка чтения буфера обмена: {e}"))??;
+
+        if gtk_text.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+            return Ok(gtk_text);
+        }
+
+        let wl_text = tauri::async_runtime::spawn_blocking(|| {
+            let types = wayland_list_clipboard_types();
+            for mime in ["image/svg+xml", "text/plain;charset=utf-8", "text/plain"] {
+                if types.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
+                    if let Some(bytes) = wayland_read_clipboard_bytes(Some(mime)) {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            if !text.trim().is_empty() {
+                                return Some(text);
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        })
+        .await
+        .unwrap_or(None);
+
+        Ok(wl_text)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn write_system_clipboard_text(app: tauri::AppHandle, text: String) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let wl_copy_text = text.clone();
+        let wrote_wayland = tauri::async_runtime::spawn_blocking(move || {
+            wayland_write_clipboard_text(&wl_copy_text)
+        })
+        .await
+        .unwrap_or(false);
+
+        if wrote_wayland {
+            return Ok(true);
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+            clipboard.set_text(&text);
+            clipboard.store();
+            let _ = tx.send(true);
+        })
+        .map_err(|e| format!("Не удалось записать в буфер обмена: {e}"))?;
+
+        tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|e| format!("Таймаут записи в буфер обмена: {e}"))
+        })
+        .await
+        .map_err(|e| format!("Ошибка записи в буфер обмена: {e}"))?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, text);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+async fn read_system_clipboard_image(
+    app: tauri::AppHandle,
+) -> Result<Option<ClipboardImagePayload>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+            let mut found: Option<ClipboardImagePayload> = None;
+            for mime in ["image/png", "image/jpeg", "image/webp"] {
+                let atom = gdk::Atom::intern(mime);
+                if let Some(sel) = clipboard.wait_for_contents(&atom) {
+                    let bytes = sel.data();
+                    if !bytes.is_empty() {
+                        found = Some(ClipboardImagePayload {
+                            mime_type: mime.to_string(),
+                            bytes,
+                        });
+                        break;
+                    }
+                }
+            }
+            let _ = tx.send(found);
+        })
+        .map_err(|e| format!("Не удалось обратиться к буферу обмена: {e}"))?;
+
+        let gtk_img = tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|e| format!("Таймаут чтения изображения из буфера обмена: {e}"))
+        })
+        .await
+        .map_err(|e| format!("Ошибка чтения изображения из буфера обмена: {e}"))??;
+
+        if gtk_img.is_some() {
+            return Ok(gtk_img);
+        }
+
+        let wl_img = tauri::async_runtime::spawn_blocking(|| {
+            let types = wayland_list_clipboard_types();
+            for mime in ["image/png", "image/jpeg", "image/webp"] {
+                if types.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
+                    if let Some(bytes) = wayland_read_clipboard_bytes(Some(mime)) {
+                        return Some(ClipboardImagePayload {
+                            mime_type: mime.to_string(),
+                            bytes,
+                        });
+                    }
+                }
+            }
+            None
+        })
+        .await
+        .unwrap_or(None);
+
+        Ok(wl_img)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
 #[derive(serde::Serialize, Clone)]
 struct TouchpadPinchPayload {
     phase: &'static str,
@@ -418,6 +754,10 @@ pub fn run() {
             write_classroom_submission,
             list_system_fonts,
             read_system_font_bytes,
+            read_system_clipboard_files,
+            read_system_clipboard_text,
+            write_system_clipboard_text,
+            read_system_clipboard_image,
             mcp_bridge::mcp_bridge_reply,
             mcp_bridge::get_mcp_bridge_info
         ])

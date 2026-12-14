@@ -1,10 +1,14 @@
 import { create } from 'zustand';
+import { bytesToDataUrl, inferImageMimeType } from '../core/assets';
 import { loadScene } from '../core/commands';
 import { clamp } from '../core/math';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { useReviewStore } from './reviewStore';
 import type { LocusTask, ReferencePlacement } from './taskTypes';
+
+export const TRACING_REFERENCE_MAX_BYTES = 2 * 1024 * 1024;
+export const TRACING_IMAGE_FILE_REGEX = /\.(png|jpe?g|webp)$/i;
 
 export interface TracingReferenceState {
   dataUrl: string;
@@ -129,4 +133,30 @@ export function activateLoadedTask(task: LocusTask): Scene {
   }
   useTaskStore.getState().openTask(task);
   return useEditorStore.getState().scene;
+}
+
+export function loadTracingReferenceFromBytes(
+  name: string,
+  bytes: Uint8Array
+): TracingReferenceState {
+  if (!TRACING_IMAGE_FILE_REGEX.test(name)) {
+    throw new Error('Для кальки поддерживаются только изображения PNG, JPG и WebP');
+  }
+  if (bytes.byteLength === 0) {
+    throw new Error('Файл эталона пустой');
+  }
+  if (bytes.byteLength > TRACING_REFERENCE_MAX_BYTES) {
+    throw new Error('Файл эталона слишком большой (максимум 2 МБ)');
+  }
+  const mime = inferImageMimeType(name, bytes);
+  if (mime !== 'image/png' && mime !== 'image/jpeg' && mime !== 'image/webp') {
+    throw new Error('Для кальки поддерживаются только изображения PNG, JPG и WebP');
+  }
+  const dataUrl = bytesToDataUrl(bytes, mime);
+  useTaskStore.getState().setTracingReference({
+    dataUrl,
+    name,
+    visible: true,
+  });
+  return useTaskStore.getState().tracingReference!;
 }

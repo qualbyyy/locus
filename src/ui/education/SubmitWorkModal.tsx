@@ -1,11 +1,22 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Download, FolderUp, GraduationCap, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FolderUp,
+  GraduationCap,
+  ShieldCheck,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { documentFileBaseName } from '../../core/documentFile';
+import { runPreflightCheck } from '../../core/preflight';
 import { useRuntimePolicyStore } from '../../core/runtimePolicy';
 import type { Scene } from '../../core/types';
 import {
   buildStandaloneSubmissionLocus,
   buildTaskSubmissionLocus,
+  evaluateTask,
 } from '../../education/taskEvaluator';
 import { useReviewStore } from '../../education/reviewStore';
 import { useTaskStore } from '../../education/taskStore';
@@ -16,6 +27,7 @@ interface SubmitWorkModalProps {
   scene: Scene;
   onClose: () => void;
   onNotice: (message: string) => void;
+  onOpenPreflight?: () => void;
 }
 
 export function SubmitWorkModal({
@@ -23,6 +35,7 @@ export function SubmitWorkModal({
   scene,
   onClose,
   onNotice,
+  onOpenPreflight,
 }: SubmitWorkModalProps) {
   const storedName = useTaskStore((s) => s.studentName);
   const storedGroup = useTaskStore((s) => s.studentGroup);
@@ -59,7 +72,39 @@ export function SubmitWorkModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, onClose]);
 
+  const preflight = useMemo(
+    () => (isOpen ? runPreflightCheck(scene) : null),
+    [isOpen, scene]
+  );
+
+  const taskSummary = useMemo(() => {
+    if (!isOpen || !effectiveTask || !preflight) return null;
+    return evaluateTask(
+      effectiveTask,
+      scene,
+      new Set(manualCheckedIds),
+      preflight
+    );
+  }, [effectiveTask, isOpen, manualCheckedIds, preflight, scene]);
+
   if (!isOpen) return null;
+
+  const issues = preflight?.issues ?? [];
+  const errorCount = issues.filter((i) => i.severity === 'error').length;
+  const warningCount = issues.filter((i) => i.severity === 'warning').length;
+  const sortedIssues = [...issues].sort((a, b) =>
+    a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1
+  );
+  const previewIssues = sortedIssues.slice(0, 2);
+  const remainingIssueCount = Math.max(0, sortedIssues.length - previewIssues.length);
+  const preflightSummaryText =
+    errorCount === 0 && warningCount === 0
+      ? 'Без ошибок печати'
+      : errorCount > 0 && warningCount > 0
+        ? `Ошибок печати: ${errorCount}, предупреждений: ${warningCount}`
+        : errorCount > 0
+          ? `Ошибок печати: ${errorCount}`
+          : `Предупреждений печати: ${warningCount}`;
 
   const buildPayload = async () => {
     const trimmedName = studentName.trim();
@@ -175,6 +220,78 @@ export function SubmitWorkModal({
           <p className="text-[11.5px] leading-relaxed text-paper-muted">
             Сохранится единый файл <span className="font-medium text-paper-ink">.locus</span> с вашим именем, группой и технической сводкой — преподаватель откроет его сразу в режиме проверки.
           </p>
+
+          <div className="space-y-2 rounded-xl border border-ui-border-soft bg-paper-bg/60 p-2.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-paper-ink">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
+                <span>Готовность к сдаче</span>
+              </span>
+              {onOpenPreflight && (
+                <button
+                  type="button"
+                  onClick={onOpenPreflight}
+                  className="shrink-0 whitespace-nowrap rounded-md border border-paper-border bg-paper-panel px-2 py-0.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+                >
+                  Открыть проверку
+                </button>
+              )}
+            </div>
+
+            {taskSummary && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-paper-muted">Критерии задания</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    taskSummary.allPassed ? 'text-emerald-500' : 'text-amber-500'
+                  }`}
+                >
+                  {taskSummary.passedCount} из {taskSummary.totalCount}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              {errorCount === 0 && warningCount === 0 ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" strokeWidth={2} />
+              ) : errorCount > 0 ? (
+                <XCircle className="h-3.5 w-3.5 shrink-0 text-paper-danger" strokeWidth={2} />
+              ) : (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" strokeWidth={2} />
+              )}
+              <span
+                className={
+                  errorCount === 0 && warningCount === 0
+                    ? 'font-medium text-emerald-500'
+                    : errorCount > 0
+                      ? 'font-medium text-paper-danger'
+                      : 'font-medium text-amber-500'
+                }
+              >
+                {preflightSummaryText}
+              </span>
+            </div>
+
+            {previewIssues.length > 0 && (
+              <ul className="space-y-1 border-t border-ui-border-soft pt-1.5 text-[10.5px] text-paper-muted">
+                {previewIssues.map((issue) => (
+                  <li key={issue.id} className="flex items-start gap-1.5">
+                    <span
+                      className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                        issue.severity === 'error' ? 'bg-paper-danger' : 'bg-amber-500'
+                      }`}
+                    />
+                    <span>{issue.message}</span>
+                  </li>
+                ))}
+                {remainingIssueCount > 0 && (
+                  <li className="pl-3 text-[10px] text-paper-muted/85">
+                    И ещё замечаний: {remainingIssueCount}
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
 
           {canAutoSubmitToFolder && (
             <div className="rounded-lg border border-paper-accent/35 bg-paper-accent/10 px-2.5 py-2 text-[11px] text-paper-ink">

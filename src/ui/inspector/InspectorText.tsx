@@ -236,7 +236,7 @@ export function InspectorText({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-1.5">
+      <div className="flex flex-col gap-1.5">
         <ScrubPill
           label="Кегль"
           value={layer.fontSize}
@@ -247,31 +247,29 @@ export function InspectorText({
           defaultValue={32}
           onChange={(fontSize) => onUpdateLayers([layer.id], { fontSize })}
         />
-        <div className="grid grid-cols-2 gap-1.5">
-          <ScrubPill
-            label="Интерл."
-            value={layer.lineHeight}
-            min={0.6}
-            max={3.5}
-            step={0.05}
-            decimals={2}
-            defaultValue={1.2}
-            onChange={(lineHeight) => onUpdateLayers([layer.id], { lineHeight })}
-          />
-          <ScrubPill
-            label="Трекинг"
-            value={layer.letterSpacing ?? 0}
-            min={-20}
-            max={100}
-            step={0.5}
-            decimals={1}
-            unit="px"
-            defaultValue={0}
-            onChange={(letterSpacing) =>
-              onUpdateLayers([layer.id], { letterSpacing })
-            }
-          />
-        </div>
+        <ScrubPill
+          label="Интерлиньяж"
+          value={layer.lineHeight}
+          min={0.6}
+          max={3.5}
+          step={0.05}
+          decimals={2}
+          defaultValue={1.2}
+          onChange={(lineHeight) => onUpdateLayers([layer.id], { lineHeight })}
+        />
+        <ScrubPill
+          label="Трекинг"
+          value={layer.letterSpacing ?? 0}
+          min={-20}
+          max={100}
+          step={0.5}
+          decimals={1}
+          unit="px"
+          defaultValue={0}
+          onChange={(letterSpacing) =>
+            onUpdateLayers([layer.id], { letterSpacing })
+          }
+        />
       </div>
 
       <div className="flex flex-col gap-1">
@@ -279,17 +277,20 @@ export function InspectorText({
         <div className="flex gap-1">
           <SegmentedButton
             active={(layer.textTransform ?? 'none') === 'none'}
-            label="Как есть"
+            label="Аа"
+            title="Обычный регистр (как введено)"
             onClick={() => onUpdateLayers([layer.id], { textTransform: 'none' })}
           />
           <SegmentedButton
             active={layer.textTransform === 'uppercase'}
-            label="ПРОПИСНЫЕ"
+            label="АА"
+            title="Прописные (ВСЕ ЗАГЛАВНЫЕ)"
             onClick={() => onUpdateLayers([layer.id], { textTransform: 'uppercase' })}
           />
           <SegmentedButton
             active={layer.textTransform === 'lowercase'}
-            label="строчные"
+            label="аа"
+            title="Строчные (все маленькие)"
             onClick={() => onUpdateLayers([layer.id], { textTransform: 'lowercase' })}
           />
         </div>
@@ -301,12 +302,14 @@ export function InspectorText({
           <div className="flex gap-1">
             <SegmentedButton
               active={!layer.boxWidth}
-              label="Точечный"
+              label="Строка"
+              title="Свободная строка без автопереноса"
               onClick={() => onUpdateLayers([layer.id], { boxWidth: undefined })}
             />
             <SegmentedButton
               active={Boolean(layer.boxWidth && layer.boxWidth > 0)}
-              label="Текстовый блок"
+              label="В рамке"
+              title="Текстовый блок с переносом строк по ширине рамки"
               onClick={() =>
                 onUpdateLayers([layer.id], {
                   boxWidth: layer.boxWidth && layer.boxWidth > 0 ? layer.boxWidth : 280,

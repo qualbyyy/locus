@@ -50,6 +50,7 @@ export interface EditorState {
   cropAspectRatio: number | null;
   activeArtboardId: string;
   activeTool: ToolType;
+  previousTool: ToolType;
   activeGradientTarget: 'fill' | 'stroke';
   smartShapeOptions: SmartShapeOptions;
   textToolMode: 'point' | 'path';
@@ -59,6 +60,7 @@ export interface EditorState {
   defaultStroke: StrokeStyle | null;
   zoomPercent: number;
   isDirty: boolean;
+  currentFilePath: string | null;
   trimView: boolean;
   livePreview: { layerIds: string[]; patch: Partial<Layer> } | null;
   cameraFocusRequest: CameraFocusRequest | null;
@@ -71,6 +73,7 @@ export interface EditorState {
   setCropAspectRatio: (ratio: number | null) => void;
   setActiveArtboardId: (id: string) => void;
   setActiveTool: (tool: ToolType) => void;
+  toggleHandTool: () => void;
   setActiveGradientTarget: (target: 'fill' | 'stroke') => void;
   setSmartShapeOptions: (patch: Partial<SmartShapeOptions>) => void;
   setTextToolMode: (mode: 'point' | 'path') => void;
@@ -80,6 +83,7 @@ export interface EditorState {
   setDefaultStroke: (stroke: StrokeStyle | null) => void;
   setZoomPercent: (zoomPercent: number) => void;
   setDirty: (isDirty: boolean) => void;
+  setCurrentFilePath: (path: string | null) => void;
   setTrimView: (trimView: boolean) => void;
   setLivePreview: (preview: { layerIds: string[]; patch: Partial<Layer> } | null) => void;
   requestCameraFocus: (kind: 'fit-all' | 'focus-artboard', artboardId?: string) => void;
@@ -119,6 +123,7 @@ export const useEditorStore = create<EditorState>()(
       cropAspectRatio: null,
       activeArtboardId: 'artboard_1',
       activeTool: 'select',
+      previousTool: 'select',
       activeGradientTarget: 'fill',
       smartShapeOptions: { ...DEFAULT_SMART_SHAPE_OPTIONS },
       textToolMode: 'point',
@@ -128,6 +133,7 @@ export const useEditorStore = create<EditorState>()(
       defaultStroke: null,
       zoomPercent: 100,
       isDirty: false,
+      currentFilePath: null,
       trimView: false,
       livePreview: null,
       cameraFocusRequest: null,
@@ -168,11 +174,37 @@ export const useEditorStore = create<EditorState>()(
       setActiveArtboardId: (activeArtboardId) => set({ activeArtboardId }),
 
       setActiveTool: (tool) =>
-        set((state) => ({
-          activeTool: tool,
-          selectedNode: tool === 'node' ? state.selectedNode : null,
-          croppingImageId: tool === 'select' ? state.croppingImageId : null,
-        })),
+        set((state) => {
+          if (state.activeTool === tool) return state;
+          return {
+            activeTool: tool,
+            previousTool:
+              state.activeTool !== 'hand' ? state.activeTool : state.previousTool,
+            selectedNode: tool === 'node' ? state.selectedNode : null,
+            croppingImageId: tool === 'select' ? state.croppingImageId : null,
+          };
+        }),
+
+      toggleHandTool: () =>
+        set((state) => {
+          if (state.activeTool === 'hand') {
+            const nextTool: ToolType =
+              state.previousTool && state.previousTool !== 'hand'
+                ? state.previousTool
+                : 'select';
+            return {
+              activeTool: nextTool,
+              selectedNode: nextTool === 'node' ? state.selectedNode : null,
+              croppingImageId: nextTool === 'select' ? state.croppingImageId : null,
+            };
+          }
+          return {
+            activeTool: 'hand',
+            previousTool: state.activeTool,
+            selectedNode: null,
+            croppingImageId: null,
+          };
+        }),
 
       setActiveGradientTarget: (target) => set({ activeGradientTarget: target }),
 
@@ -209,6 +241,8 @@ export const useEditorStore = create<EditorState>()(
       setZoomPercent: (zoomPercent) => set({ zoomPercent }),
 
       setDirty: (isDirty) => set({ isDirty }),
+
+      setCurrentFilePath: (currentFilePath) => set({ currentFilePath }),
 
       setTrimView: (trimView) =>
         set((state) => (state.trimView === trimView ? state : { trimView })),

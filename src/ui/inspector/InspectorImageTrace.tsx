@@ -178,7 +178,7 @@ export function InspectorImageTrace({
             </>
           )}
         </button>
-        <div className="grid grid-cols-4 gap-1">
+        <div className="flex flex-wrap gap-1">
           {CROP_ASPECT_PRESETS.map((preset) => {
             const active =
               preset.ratio === null

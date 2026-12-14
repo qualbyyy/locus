@@ -796,13 +796,13 @@ export function InspectorArtboard({
 
         <div className="mt-1 flex flex-col gap-1.5 pt-1">
           <span className="text-[11px] text-paper-muted">Композиция</span>
-          <div className="ui-seg-track grid grid-cols-4 items-stretch gap-0.5 rounded-lg p-0.5">
+          <div className="ui-seg-track grid grid-cols-2 items-stretch gap-1 rounded-lg p-0.5">
             {(
               [
                 { id: 'none', label: 'Нет' },
-                { id: 'thirds', label: 'Трети' },
-                { id: 'golden', label: 'Золотое' },
-                { id: 'diagonals', label: 'Диаг.' },
+                { id: 'thirds', label: 'Правило третей' },
+                { id: 'golden', label: 'Золотое сечение' },
+                { id: 'diagonals', label: 'Диагонали' },
               ] as Array<{ id: CompositionOverlay; label: string }>
             ).map((opt) => {
               const currentMode: CompositionOverlay =

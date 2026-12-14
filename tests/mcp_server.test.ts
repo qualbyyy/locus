@@ -206,7 +206,7 @@ describe('Locus MCP JSON-RPC protocol handler', () => {
         pid: process.pid,
         port: 49999,
         token: 'secret-test',
-        version: '26.12.9',
+        version: '26.12.10',
         discoveryPath: '/tmp/fake.json',
       }),
       callLive: async (_conn, method, params) => {

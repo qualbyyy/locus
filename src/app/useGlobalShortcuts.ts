@@ -73,6 +73,7 @@ export interface UseGlobalShortcutsOptions {
   printExportOpen?: boolean;
   preflightOpen?: boolean;
   qrModalOpen?: boolean;
+  fontImportOpen?: boolean;
   findReplaceOpen?: boolean;
   recolorOpen?: boolean;
   snapshotsOpen?: boolean;
@@ -100,6 +101,10 @@ export interface UseGlobalShortcutsOptions {
   requestNewProject: () => void;
   requestOpenProject: () => void;
   handleSaveProject: () => Promise<void> | void;
+  handlePasteFromClipboard?: (inPlace?: boolean) => Promise<void> | void;
+  scheduleNativePasteFallback?: () => void;
+  onSaveReviewCopy?: () => Promise<void> | void;
+  onSwitchReviewBatch?: (delta: -1 | 1) => Promise<void> | void;
   handlePlaceImage: () => Promise<void> | void;
   handleCopySvg: (ids?: string[]) => void;
   handleToggleRulers: () => void;
@@ -125,6 +130,7 @@ export function useGlobalShortcuts({
   printExportOpen = false,
   preflightOpen = false,
   qrModalOpen = false,
+  fontImportOpen = false,
   findReplaceOpen = false,
   recolorOpen = false,
   snapshotsOpen = false,
@@ -152,6 +158,10 @@ export function useGlobalShortcuts({
   requestNewProject,
   requestOpenProject,
   handleSaveProject,
+  handlePasteFromClipboard,
+  scheduleNativePasteFallback,
+  onSaveReviewCopy,
+  onSwitchReviewBatch,
   handlePlaceImage,
   handleCopySvg,
   handleToggleRulers,
@@ -200,6 +210,7 @@ export function useGlobalShortcuts({
         !printExportOpen &&
         !preflightOpen &&
         !qrModalOpen &&
+        !fontImportOpen &&
         !recolorOpen &&
         !snapshotsOpen &&
         !batchExportOpen &&
@@ -235,6 +246,7 @@ export function useGlobalShortcuts({
         printExportOpen ||
         preflightOpen ||
         qrModalOpen ||
+        fontImportOpen ||
         recolorOpen ||
         snapshotsOpen ||
         batchExportOpen ||
@@ -325,6 +337,10 @@ export function useGlobalShortcuts({
 
       if (action === 'file.saveAs') {
         event.preventDefault();
+        if (useReviewStore.getState().activeSubmission && onSaveReviewCopy) {
+          void onSaveReviewCopy();
+          return;
+        }
         openVectorExport();
         return;
       }
@@ -338,6 +354,65 @@ export function useGlobalShortcuts({
       if (editable) {
         resetArrowHold();
         return;
+      }
+
+      const reviewState = useReviewStore.getState();
+      if (reviewState.activeSubmission) {
+        if (
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
+          if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
+            if (reviewState.batchItems.length > 1 && onSwitchReviewBatch) {
+              event.preventDefault();
+              void onSwitchReviewBatch(event.code === 'ArrowLeft' ? -1 : 1);
+              return;
+            }
+          } else if (
+            event.code === 'Digit1' ||
+            event.code === 'Digit2' ||
+            event.code === 'Digit3'
+          ) {
+            event.preventDefault();
+            const nextStatus =
+              event.code === 'Digit1'
+                ? 'pending'
+                : event.code === 'Digit2'
+                  ? 'approved'
+                  : 'rework';
+            reviewState.setReviewStatus(nextStatus);
+            const statusLabel =
+              nextStatus === 'pending'
+                ? 'На проверке'
+                : nextStatus === 'approved'
+                  ? 'Принято'
+                  : 'На доработку';
+            showNotice(`Вердикт: ${statusLabel}`);
+            return;
+          }
+        }
+        if (
+          reviewState.isReviewReadOnly &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.code === 'KeyP'
+        ) {
+          event.preventDefault();
+          if (!event.repeat) {
+            const nextPin = !reviewState.pinMode;
+            reviewState.setPinMode(nextPin);
+            showNotice(
+              nextPin
+                ? 'Режим булавки: кликните по макету (Esc — отмена)'
+                : 'Режим булавки выключен'
+            );
+          }
+          return;
+        }
       }
 
       if (action) {
@@ -368,6 +443,15 @@ export function useGlobalShortcuts({
           event.preventDefault();
           return;
         }
+        const isNativePasteKey =
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.code === 'KeyV';
+        if (action === 'edit.paste' && isNativePasteKey) {
+          scheduleNativePasteFallback?.();
+          return;
+        }
         event.preventDefault();
         const st = useEditorStore.getState();
         switch (action) {
@@ -375,7 +459,9 @@ export function useGlobalShortcuts({
             setActiveTool('select');
             return;
           case 'tool.hand':
-            setActiveTool('hand');
+            if (!event.repeat) {
+              st.toggleHandTool();
+            }
             return;
           case 'tool.zoom':
             setActiveTool('zoom');
@@ -435,6 +521,10 @@ export function useGlobalShortcuts({
             handleCopySvg(st.selectedIds);
             return;
           case 'edit.paste': {
+            if (handlePasteFromClipboard) {
+              void handlePasteFromClipboard(false);
+              return;
+            }
             const created = pasteLayers({ inPlace: false });
             if (created.length === 0) {
               showNotice('Буфер обмена пуст');
@@ -615,6 +705,8 @@ export function useGlobalShortcuts({
               setSelectedNode(null);
             } else if (st.editingGroupId) {
               setEditingGroupId(getParentGroupId(st.scene.layers, st.editingGroupId));
+            } else if (st.activeTool === 'hand') {
+              st.toggleHandTool();
             }
             setNotice(null);
           }
@@ -668,6 +760,7 @@ export function useGlobalShortcuts({
     handleConvertToOutlines,
     handleCopySvg,
     handleGroupLayers,
+    handlePasteFromClipboard,
     handlePlaceImage,
     handleSaveProject,
     handleSplitCompound,
@@ -681,6 +774,8 @@ export function useGlobalShortcuts({
     isSettingsModalOpen,
     isStartModalOpen,
     isUnsavedOpen,
+    onSaveReviewCopy,
+    onSwitchReviewBatch,
     openCommandBar,
     openFindReplace,
     openRasterExport,
@@ -690,9 +785,11 @@ export function useGlobalShortcuts({
     presentationMode,
     printExportOpen,
     qrModalOpen,
+    fontImportOpen,
     rasterExportOpen,
     requestNewProject,
     requestOpenProject,
+    scheduleNativePasteFallback,
     setActiveTool,
     setEditingGroupId,
     setNotice,

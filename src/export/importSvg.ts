@@ -159,23 +159,51 @@ function scaleAndCenterLayers(
   });
 }
 
+function extractFallbackSvgSlice(raw: string): string | null {
+  const startMatch = /<svg(?:\s|>)/i.exec(raw);
+  if (!startMatch) return null;
+  const endMatch = /<\/svg>/gi;
+  let lastEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = endMatch.exec(raw)) !== null) {
+    lastEnd = match.index + match[0].length;
+  }
+  if (lastEnd <= startMatch.index) return null;
+  return raw.slice(startMatch.index, lastEnd);
+}
+
 export async function parseSvgToLayers(
   svgText: string,
   options: ImportSvgOptions = {}
 ): Promise<ImportedSvgResult> {
-  const trimmed = svgText.trim();
+  const trimmed = svgText.replace(/^\uFEFF/, '').trim();
   if (!trimmed) {
     throw new Error('SVG-файл пуст');
   }
 
   const parser = new DOMParser();
-  const doc = parser.parseFromString(trimmed, 'image/svg+xml');
-  const parseError = doc.querySelector('parsererror');
-  const rootEl = doc.documentElement;
-  const svgEl =
-    rootEl && rootEl.tagName.toLowerCase() === 'svg'
-      ? (rootEl as unknown as SVGSVGElement)
-      : (doc.querySelector('svg') as SVGSVGElement | null);
+  const parseXml = (input: string) => {
+    const parsedDoc = parser.parseFromString(input, 'image/svg+xml');
+    const err = parsedDoc.querySelector('parsererror');
+    const root = parsedDoc.documentElement;
+    const svg =
+      root && root.tagName.toLowerCase() === 'svg'
+        ? (root as unknown as SVGSVGElement)
+        : (parsedDoc.querySelector('svg') as SVGSVGElement | null);
+    return { err, svg };
+  };
+
+  let { err: parseError, svg: svgEl } = parseXml(trimmed);
+  if (parseError || !svgEl) {
+    const sliced = extractFallbackSvgSlice(trimmed);
+    if (sliced && sliced !== trimmed) {
+      const retry = parseXml(sliced);
+      if (!retry.err && retry.svg) {
+        parseError = null;
+        svgEl = retry.svg;
+      }
+    }
+  }
 
   if (parseError || !svgEl) {
     throw new Error('Некорректный SVG-файл: не найден корневой элемент <svg>');

@@ -15,7 +15,7 @@ export function getWheelZoomFactor(deltaY: number, wheelZoomSpeed: number): numb
 export type CanvasWheelEventLike = Pick<
   WheelEvent,
   'ctrlKey' | 'metaKey' | 'deltaX' | 'deltaY' | 'deltaMode'
->;
+> & { altKey?: boolean };
 
 export interface WheelGestureState {
   lastTouchpadPanAt: number;
@@ -31,7 +31,49 @@ export type CanvasWheelAction =
   | { kind: 'ignore' };
 
 const TOUCHPAD_PAN_INERTIA_MS = 220;
-const MOUSE_WHEEL_MIN_PIXEL_DELTA = 96;
+// WebKitGTK/Linux дискретный щелчок мыши часто равен ±40 или ±53.33 px (deltaMode=0, deltaX=0),
+// а Chromium/Windows — ±100..±120 px. Порог 36 px отличает колесо мыши от мелкого вертикального свайпа тачпада.
+const MOUSE_WHEEL_MIN_PIXEL_DELTA = 36;
+
+/**
+ * Приводит дельту одного щелчка колёсика мыши к мелкому плавному шагу зума (~6–11% при speed=1),
+ * одинаково комфортному в Linux WebKitGTK (40–53px), Firefox (3 lines = 48px) и Windows/Chromium (100–120px).
+ */
+export function scaleMouseWheelDelta(normY: number): number {
+  if (!Number.isFinite(normY) || normY === 0) return 0;
+  const sign = Math.sign(normY);
+  const abs = Math.abs(normY);
+  const scaled = abs <= 60 ? abs * 0.14 : 8.4 + (abs - 60) * 0.04;
+  return sign * Math.min(scaled, 28);
+}
+
+/**
+ * Один кадр плавной интерполяции масштаба в логарифмическом пространстве
+ * (одинаковая воспринимаемая скорость при приближении и отдалении).
+ */
+export function stepSmoothZoom(
+  currentZoom: number,
+  targetZoom: number,
+  dtMs: number
+): { zoom: number; done: boolean } {
+  if (
+    !Number.isFinite(currentZoom) ||
+    !Number.isFinite(targetZoom) ||
+    currentZoom <= 0 ||
+    targetZoom <= 0
+  ) {
+    return { zoom: targetZoom, done: true };
+  }
+  const logCur = Math.log(currentZoom);
+  const logTarget = Math.log(targetZoom);
+  const diff = logTarget - logCur;
+  if (Math.abs(diff) < 0.0015) {
+    return { zoom: targetZoom, done: true };
+  }
+  const safeDt = Math.max(4, Math.min(48, Number.isFinite(dtMs) ? dtMs : 16));
+  const alpha = 1 - Math.exp(-safeDt / 42);
+  return { zoom: Math.exp(logCur + diff * alpha), done: false };
+}
 
 /** Безопасно переводит изменение scale pinch-жеста в множитель зума одного шага. */
 export function pinchScaleToZoomFactor(prevScale: number, nextScale: number): number {
@@ -50,22 +92,21 @@ function normalizeWheelDelta(delta: number, deltaMode: number): number {
 }
 
 /**
- * Определяет, является ли событие `wheel` без Ctrl/Meta жестом панорамирования
- * двумя пальцами на тачпаде или прокруткой дискретного колёсика мыши.
+ * Определяет, является ли событие `wheel` без Ctrl/Meta/Alt жестом панорамирования
+ * двумя пальцами на тачпаде или прокруткой колёсика мыши.
  *
  * Признаки тачпада:
  * - `deltaMode === 0` (пиксельный режим) И одно из:
  *   - ненулевой `deltaX` (горизонтальная компонента),
- *   - дробные значения `deltaX` или `deltaY`,
- *   - малый по модулю `deltaY` (< 48 px),
- *   - либо продолжение активной инерции панорамирования (< 140 мс после предыдущего pan).
+ *   - продолжение активной инерции панорамирования (< 220 мс после предыдущего pan),
+ *   - малый по модулю вертикальный шаг `deltaY` (< 36 px).
  */
 export function isTouchpadPanWheel(
   event: CanvasWheelEventLike,
   state?: WheelGestureState,
   now = 0
 ): boolean {
-  if (event.ctrlKey || event.metaKey) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (event.deltaMode !== 0) return false;
 
   const dx = Number.isFinite(event.deltaX) ? event.deltaX : 0;
@@ -73,8 +114,6 @@ export function isTouchpadPanWheel(
   if (dx === 0 && dy === 0) return false;
 
   if (Math.abs(dx) > 0.01) return true;
-  if (!Number.isInteger(dx) || !Number.isInteger(dy)) return true;
-  if (Math.abs(dy) < MOUSE_WHEEL_MIN_PIXEL_DELTA) return true;
 
   if (
     state &&
@@ -85,14 +124,16 @@ export function isTouchpadPanWheel(
     return true;
   }
 
+  if (Math.abs(dy) < MOUSE_WHEEL_MIN_PIXEL_DELTA) return true;
+
   return false;
 }
 
 /**
- * Единая маршрутизация `wheel`-событий холста (как в Figma + привычный зум колёсиком мыши):
- * - `ctrlKey`/`metaKey` (включая pinch-to-zoom на тачпаде) → плавный зум к курсору;
+ * Единая маршрутизация `wheel`-событий холста:
+ * - `ctrlKey`/`metaKey`/`altKey` + колесо или pinch-to-zoom → плавный зум к курсору;
  * - свайп двумя пальцами на тачпаде (`deltaX`/`deltaY`) → плавное панорамирование;
- * - обычное колёсико мыши → зум к курсору с комфортным шагом.
+ * - обычное колёсико мыши (без модификаторов) → плавный зум всего холста к курсору мелкими шагами.
  */
 export function classifyCanvasWheelEvent(
   event: CanvasWheelEventLike,
@@ -102,21 +143,25 @@ export function classifyCanvasWheelEvent(
   const normX = normalizeWheelDelta(event.deltaX, event.deltaMode);
   const normY = normalizeWheelDelta(event.deltaY, event.deltaMode);
 
-  if (isCanvasZoomWheel(event)) {
+  if (isCanvasZoomWheel(event) || event.altKey) {
     if (normY === 0) return { kind: 'ignore' };
     if (state) state.lastTouchpadPanAt = 0;
     const isLikelyMouseCtrlWheel =
       event.deltaMode !== 0 ||
       (Math.abs(event.deltaX) <= 0.01 &&
-        Number.isInteger(event.deltaY) &&
-        Math.abs(event.deltaY) >= MOUSE_WHEEL_MIN_PIXEL_DELTA);
-    // Дискретный щелчок мыши (100..120px) масштабируем мягко (~1.25× за щелчок),
-    // а мелкие pinch-дельты тачпада передаём напрямую для плавного отклика.
-    const effectiveDeltaY = isLikelyMouseCtrlWheel ? normY * 0.25 : normY;
+        Math.abs(normY) >= MOUSE_WHEEL_MIN_PIXEL_DELTA);
+    if (isLikelyMouseCtrlWheel) {
+      return {
+        kind: 'zoom',
+        deltaY: scaleMouseWheelDelta(normY),
+        source: 'mouse-wheel',
+      };
+    }
+    const isAltOnly = Boolean(event.altKey) && !isCanvasZoomWheel(event);
     return {
       kind: 'zoom',
-      deltaY: effectiveDeltaY,
-      source: isLikelyMouseCtrlWheel ? 'mouse-wheel' : 'pinch',
+      deltaY: isAltOnly ? normY * 0.25 : normY,
+      source: isAltOnly ? 'mouse-wheel' : 'pinch',
     };
   }
 
@@ -134,7 +179,7 @@ export function classifyCanvasWheelEvent(
   if (normY === 0) return { kind: 'ignore' };
   return {
     kind: 'zoom',
-    deltaY: normY * 0.25,
+    deltaY: scaleMouseWheelDelta(normY),
     source: 'mouse-wheel',
   };
 }

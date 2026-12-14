@@ -8,7 +8,7 @@ import {
   openLocusFromBytes,
   parseLocusArchive,
 } from '../export/projectFile';
-import { saveFileBytes } from '../platform/io';
+import { isTauri, saveFileBytes } from '../platform/io';
 import { useReviewStore, type ReviewBatchItem } from './reviewStore';
 import { evaluateTask } from './taskEvaluator';
 import type { ReviewStatus, SubmissionMetadata } from './taskTypes';
@@ -18,6 +18,27 @@ export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
   approved: 'Принято',
   rework: 'На доработку',
 };
+
+export const REVIEW_PIN_PRESETS = [
+  'Вылеты 3 мм',
+  'Охранная зона',
+  'Контраст текста',
+  'Шрифт в кривые',
+  'Низкий DPI',
+  'Выравнивание',
+] as const;
+
+export function appendPinPresetText(current: string, preset: string): string {
+  const cleanPreset = preset.trim();
+  if (!cleanPreset) return current;
+  const trimmed = current.trim();
+  if (!trimmed) return cleanPreset;
+  if (trimmed.toLowerCase().includes(cleanPreset.toLowerCase())) {
+    return current;
+  }
+  const separator = /[.!?·;:,]$/.test(trimmed) ? ' ' : ' · ';
+  return `${trimmed}${separator}${cleanPreset}`;
+}
 
 export interface GradebookEntry {
   submission: SubmissionMetadata;
@@ -190,6 +211,7 @@ export async function loadReviewBatchFromFiles(
   const liveScene = useEditorStore.getState().scene;
   const liveCounts = computeSubmissionAuditCounts(liveScene, validItems[0].submission);
   validItems[0] = { ...validItems[0], ...liveCounts };
+  useEditorStore.getState().setCurrentFilePath(validItems[0].filePath ?? null);
   useReviewStore.getState().openBatchReview(validItems, 0);
 
   return { openedCount: validItems.length, skippedCount };
@@ -223,6 +245,7 @@ export async function switchReviewBatchIndex(nextIndex: number): Promise<boolean
   if (!target) return false;
 
   await openLocusFromBytes(target.bytes, { skipOpenReview: true });
+  useEditorStore.getState().setCurrentFilePath(target.filePath ?? null);
   const liveScene = useEditorStore.getState().scene;
   const liveCounts = computeSubmissionAuditCounts(liveScene, target.submission);
   useReviewStore.getState().activateBatchIndex(nextIndex, liveCounts);
@@ -231,17 +254,35 @@ export async function switchReviewBatchIndex(nextIndex: number): Promise<boolean
 
 export async function saveReviewedSubmissionLocus(
   scene: Scene,
-  submission: SubmissionMetadata
+  submission: SubmissionMetadata,
+  options?: { saveAs?: boolean }
 ): Promise<string | null> {
   const bytes = await buildLocusArchive(scene, submission);
   const work = documentFileBaseName(submission.workTitle || 'work');
   const who = documentFileBaseName(submission.studentName || 'student');
+  const reviewState = useReviewStore.getState();
+  const activeBatchItem =
+    reviewState.activeBatchIndex >= 0
+      ? reviewState.batchItems[reviewState.activeBatchIndex]
+      : undefined;
+  const existingPath = options?.saveAs
+    ? undefined
+    : (activeBatchItem?.filePath ??
+      useEditorStore.getState().currentFilePath ??
+      undefined);
+
   const target = await saveFileBytes(bytes, {
     defaultName: `${work}_${who}_checked.locus`,
     filters: [{ name: 'Проверенная работа Locus', extensions: ['locus'] }],
+    currentPath: existingPath,
   });
   if (target !== null) {
-    useReviewStore.getState().markReviewSaved(bytes);
+    const directSavedPath = !options?.saveAs && isTauri() ? target : undefined;
+    useReviewStore.getState().markReviewSaved(bytes, directSavedPath);
+    useEditorStore.getState().setDirty(false);
+    if (directSavedPath) {
+      useEditorStore.getState().setCurrentFilePath(directSavedPath);
+    }
   }
   return target;
 }

@@ -3,7 +3,7 @@ import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
-import { IS_WEB_DEMO, pickOpenFile, saveFileBytes } from '../platform/io';
+import { IS_WEB_DEMO, isTauri, pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
 import { useReviewStore } from '../education/reviewStore';
 import type { LocusTask } from '../education/taskTypes';
@@ -160,6 +160,9 @@ export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | n
   });
   if (!file) return null;
   const opened = await openWorkspaceBytes(file.name, file.bytes);
+  if (opened.kind === 'scene' && file.path && /\.locus$/i.test(file.name)) {
+    useEditorStore.getState().setCurrentFilePath(file.path);
+  }
   return { ...opened, fileName: file.name, filePath: file.path };
 }
 
@@ -173,23 +176,42 @@ export async function openProjectDialog(): Promise<Scene | null> {
   return openLocusFromBytes(file.bytes);
 }
 
-/** Диалог «Сохранить как» → `.locus`. Возвращает путь/имя или `null` при отмене. */
-export async function saveProjectDialog(): Promise<string | null> {
-  const scene = useEditorStore.getState().scene;
+/** Сохранить проект → `.locus` (перезаписывает текущий файл, если путь уже известен и не `saveAs`). */
+export async function saveProjectDialog(options?: {
+  saveAs?: boolean;
+}): Promise<string | null> {
+  const { scene, currentFilePath } = useEditorStore.getState();
   const telemetry = getEffectiveWorkTelemetry(scene);
   const hasTelemetry =
     telemetry.activeSeconds > 0 || telemetry.commandCount > 0 || telemetry.importedExternalVector;
   const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
-  const activeSubmission = useReviewStore.getState().activeSubmission;
+  const reviewState = useReviewStore.getState();
+  const activeSubmission = reviewState.activeSubmission;
   const bytes = await buildLocusArchive(sceneToSave, activeSubmission ?? undefined);
+  const batchFilePath =
+    reviewState.activeBatchIndex >= 0
+      ? reviewState.batchItems[reviewState.activeBatchIndex]?.filePath
+      : undefined;
+  const existingPath = options?.saveAs
+    ? undefined
+    : (currentFilePath ?? batchFilePath ?? undefined);
   const target = await saveFileBytes(bytes, {
     defaultName: locusFileName(scene.name),
     filters: [{ name: 'Locus Project', extensions: ['locus'] }],
+    currentPath: existingPath,
   });
   if (target !== null) {
     useEditorStore.getState().setDirty(false);
+    const savedPath = isTauri() ? target : undefined;
+    if (savedPath && !options?.saveAs) {
+      useEditorStore.getState().setCurrentFilePath(savedPath);
+    } else if (savedPath && options?.saveAs && !activeSubmission) {
+      useEditorStore.getState().setCurrentFilePath(savedPath);
+    }
     if (activeSubmission) {
-      useReviewStore.getState().markReviewSaved(bytes);
+      useReviewStore
+        .getState()
+        .markReviewSaved(bytes, options?.saveAs ? undefined : savedPath);
     }
     void clearSceneDraft();
   }
@@ -275,7 +297,7 @@ export async function saveVectorAsDialog(
   }
 ): Promise<string | null> {
   if (format === 'locus') {
-    return saveProjectDialog();
+    return saveProjectDialog({ saveAs: true });
   }
 
   const { scene, activeArtboardId } = useEditorStore.getState();

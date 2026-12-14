@@ -11,13 +11,13 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { flattenLayers } from '../core/layerTree';
+import { isContainerLayer } from '../core/layerTree';
 import {
   runPreflightCheck,
   type PreflightCategory,
   type PreflightIssue,
 } from '../core/preflight';
-import type { Scene } from '../core/types';
+import type { Layer, Scene } from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
 import { isTauri } from '../platform/io';
 
@@ -56,6 +56,8 @@ export function PreflightModal({
   const [isOutlining, setIsOutlining] = useState(false);
   const [justChecked, setJustChecked] = useState(false);
   const checkTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const isReviewReadOnly = useReviewStore((s) => s.isReviewReadOnly);
 
   useEffect(() => {
@@ -82,12 +84,12 @@ export function PreflightModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const report = useMemo(() => {
     if (!isOpen) return null;
@@ -97,9 +99,19 @@ export function PreflightModal({
 
   const unlockedTextIds = useMemo(() => {
     if (!isOpen) return [];
-    return flattenLayers(scene.layers)
-      .filter((l) => l.type === 'text' && l.visible && !l.locked)
-      .map((l) => l.id);
+    const ids: string[] = [];
+    const visit = (layers: Layer[]) => {
+      for (const layer of layers) {
+        if (!layer.visible || layer.locked) continue;
+        if (layer.type === 'text') {
+          ids.push(layer.id);
+        } else if (isContainerLayer(layer)) {
+          visit(layer.children);
+        }
+      }
+    };
+    visit(scene.layers);
+    return ids;
   }, [isOpen, scene.layers]);
 
   if (!isOpen || !report) return null;

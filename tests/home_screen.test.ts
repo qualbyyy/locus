@@ -428,12 +428,12 @@ describe('HomeScreen, RecentProjects, Integrated Settings & Tutorial + Splash Sc
     }
   });
 
-  it('keeps splash screen clean with baked Unbounded SVG wordmark, grid background, spinner, and version 26.12.9', () => {
+  it('keeps splash screen clean with baked Unbounded SVG wordmark, grid background, spinner, and version 26.12.10', () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
     expect(html).toContain('class="locus-splash-wordmark"');
     expect(html).toContain('aria-label="Locus"');
     expect(html).toContain('class="locus-splash-spinner"');
-    expect(html).toContain('class="locus-splash-version">26.12.9</div>');
+    expect(html).toContain('class="locus-splash-version">26.12.10</div>');
     expect(html).toContain('background-size: 28px 28px');
   });
 });

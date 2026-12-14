@@ -24,11 +24,11 @@
     },
     {
       "identifier": "fs:allow-read-file",
-      "allow": [{ "path": "$APPCONFIG/**" }]
+      "allow": [{ "path": "$APPCONFIG/**" }, { "path": "**" }]
     },
     {
       "identifier": "fs:allow-write-file",
-      "allow": [{ "path": "$APPCONFIG/**" }]
+      "allow": [{ "path": "$APPCONFIG/**" }, { "path": "**" }]
     },
     {
       "identifier": "http:default",

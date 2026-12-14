@@ -240,7 +240,7 @@ export function SegmentedButton({
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`h-7 flex-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-45 ${
+      className={`h-7 flex-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-45 ${
         active
           ? 'ui-seg-active'
           : 'bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
@@ -526,7 +526,7 @@ export function FontFamilySelect({
                 className="flex h-7 w-full items-center gap-1.5 px-2.5 text-left text-[11px] font-medium text-paper-accent hover:bg-paper-hover"
               >
                 <Upload className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                <span className="truncate">Загрузить шрифт (.ttf, .otf, .woff2)</span>
+                <span className="truncate">Загрузить шрифт…</span>
               </button>
             </div>
           )}

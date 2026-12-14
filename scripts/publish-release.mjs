@@ -160,10 +160,22 @@ function runStep(label, args) {
   git(args, { inherit: true });
 }
 
-// 1. Проверка ветки
+// 1. Проверка ветки и отсутствие неотслеживаемых файлов
 const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
 if (branch !== 'master') {
   fail(`Релиз можно запускать только с ветки master (сейчас: ${branch}).`);
+}
+
+const untracked = git(['ls-files', '--others', '--exclude-standard']);
+if (untracked) {
+  const list = untracked
+    .split('\n')
+    .filter(Boolean)
+    .map((file) => `  - ${file}`)
+    .join('\n');
+  fail(
+    `Обнаружены неотслеживаемые файлы (untracked). Добавь нужные через git add, удали лишние или внеси в .gitignore:\n${list}`,
+  );
 }
 
 // 2. Определение целевой версии и обновление 5 манифестов при необходимости
@@ -219,10 +231,10 @@ if (hasLocalWeb) {
   }
 }
 
-// 4. Коммит незакоммиченных изменений (включая обновлённые манифесты)
+// 4. Коммит незакоммиченных изменений (только tracked + уже проиндексированные файлы)
 const status = git(['status', '--porcelain']);
 if (status.length > 0 || (DRY_RUN && needsManifestSync)) {
-  runStep('Индексируем изменения', ['add', '-A']);
+  runStep('Индексируем изменения отслеживаемых файлов', ['add', '-u']);
   runStep(`Создаём релизный коммит ${tag}`, ['commit', '-m', `feat: release ${targetVersion}`]);
 } else {
   console.log('→ Рабочее дерево чистое, используем текущий HEAD master.');

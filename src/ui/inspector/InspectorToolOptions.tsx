@@ -4,7 +4,7 @@ import { Slider } from '../controls';
 
 const SHAPE_PRESETS: Array<{ id: SmartShapePreset; label: string }> = [
   { id: 'ellipse', label: 'Круг' },
-  { id: 'rect', label: 'Прям.' },
+  { id: 'rect', label: 'Прямоугольник' },
   { id: 'polygon', label: 'Полигон' },
   { id: 'star', label: 'Звезда' },
   { id: 'capsule', label: 'Капсула' },
@@ -79,7 +79,7 @@ export function InspectorToolOptions({
             Умная фигура
           </span>
 
-          <div className="ui-seg-track grid grid-cols-3 gap-1 rounded-lg p-0.5">
+          <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
             {SHAPE_PRESETS.map((preset) => {
               const active = smartShapeOptions.preset === preset.id;
               return (
@@ -87,7 +87,7 @@ export function InspectorToolOptions({
                   key={preset.id}
                   type="button"
                   onClick={() => onChangeSmartShapeOptions({ preset: preset.id })}
-                  className={`flex min-h-6 items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-6 items-center justify-center whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium transition-colors ${
                     active
                       ? 'ui-seg-active'
                       : 'text-paper-muted hover:text-paper-ink'

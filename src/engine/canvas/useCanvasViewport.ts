@@ -5,11 +5,12 @@ import {
   getSceneArtboards,
 } from '../../core/artboards';
 import { findLayerById, getParentWorldMatrix } from '../../core/layerTree';
+import { resolvePerformanceConfig } from '../../core/performance';
 import { useSettingsStore } from '../../core/settings';
 import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene } from '../../core/types';
 import { resolveLayerWorldBBox } from '../geometryBounds';
-import { getWheelZoomFactor } from '../zoom';
+import { getWheelZoomFactor, stepSmoothZoom } from '../zoom';
 import type { PaperRig } from './usePaperRig';
 
 export const MIN_ZOOM = 0.05;
@@ -62,8 +63,76 @@ export function useCanvasViewport({
   } | null>(null);
   const pendingPanRef = useRef<{ dx: number; dy: number } | null>(null);
   const viewportRafRef = useRef<number | null>(null);
+  const smoothZoomRef = useRef<{
+    targetZoom: number;
+    clientX: number;
+    clientY: number;
+    lastTs: number;
+  } | null>(null);
+  const smoothZoomRafRef = useRef<number | null>(null);
+
+  const cancelSmoothZoom = useCallback(() => {
+    if (smoothZoomRafRef.current !== null) {
+      cancelAnimationFrame(smoothZoomRafRef.current);
+      smoothZoomRafRef.current = null;
+    }
+    smoothZoomRef.current = null;
+  }, []);
+
+  const runSmoothZoomTick = useCallback(
+    (now: number) => {
+      smoothZoomRafRef.current = null;
+      const anim = smoothZoomRef.current;
+      const rig = rigRef.current;
+      const canvas = canvasRef.current;
+      if (!anim || !rig || !canvas) {
+        smoothZoomRef.current = null;
+        return;
+      }
+
+      const { scope } = rig;
+      const dt = now - anim.lastTs;
+      anim.lastTs = now;
+      const { zoom: nextZoomRaw, done } = stepSmoothZoom(
+        scope.view.zoom,
+        anim.targetZoom,
+        dt
+      );
+      const nextZoom = clamp(nextZoomRaw, MIN_ZOOM, MAX_ZOOM);
+
+      const rect = canvas.getBoundingClientRect();
+      const viewPoint = new scope.Point(
+        anim.clientX - rect.left,
+        anim.clientY - rect.top
+      );
+      const before = scope.view.viewToProject(viewPoint);
+      scope.view.zoom = nextZoom;
+      const after = scope.view.viewToProject(viewPoint);
+      scope.view.center = scope.view.center.add(before.subtract(after));
+
+      updateArtboardBorderWidth(rig);
+      redrawOverlayFromRefs(rig);
+      scope.view.update();
+      onZoomChangeRef.current(Math.round(scope.view.zoom * 100));
+      setViewTick((t) => t + 1);
+
+      if (done) {
+        smoothZoomRef.current = null;
+      } else {
+        smoothZoomRafRef.current = requestAnimationFrame(runSmoothZoomTick);
+      }
+    },
+    [
+      canvasRef,
+      onZoomChangeRef,
+      redrawOverlayFromRefs,
+      rigRef,
+      updateArtboardBorderWidth,
+    ]
+  );
 
   const flushPendingViewport = useCallback(() => {
+    cancelSmoothZoom();
     if (viewportRafRef.current !== null) {
       cancelAnimationFrame(viewportRafRef.current);
       viewportRafRef.current = null;
@@ -125,6 +194,7 @@ export function useCanvasViewport({
       setViewTick((t) => t + 1);
     }
   }, [
+    cancelSmoothZoom,
     canvasRef,
     onZoomChangeRef,
     redrawOverlayFromRefs,
@@ -142,6 +212,7 @@ export function useCanvasViewport({
 
   useEffect(() => {
     return () => {
+      cancelSmoothZoom();
       if (viewportRafRef.current !== null) {
         cancelAnimationFrame(viewportRafRef.current);
         viewportRafRef.current = null;
@@ -149,7 +220,7 @@ export function useCanvasViewport({
       pendingWheelRef.current = null;
       pendingPanRef.current = null;
     };
-  }, []);
+  }, [cancelSmoothZoom]);
 
   const fitBoxInView = useCallback(
     (
@@ -200,13 +271,14 @@ export function useCanvasViewport({
 
   const focusPoint = useCallback(
     (x: number, y: number) => {
+      cancelSmoothZoom();
       const rig = rigRef.current;
       if (!rig) return;
       rig.scope.view.center = new rig.scope.Point(x, y);
       rig.scope.view.update();
       setViewTick((t) => t + 1);
     },
-    [rigRef]
+    [cancelSmoothZoom, rigRef]
   );
 
   const fitArtboard = useCallback(() => {
@@ -330,7 +402,43 @@ export function useCanvasViewport({
   const zoomOut = useCallback(() => stepZoom(1 / 1.25), [stepZoom]);
 
   const zoomAtViewPoint = useCallback(
-    (clientX: number, clientY: number, deltaY: number) => {
+    (
+      clientX: number,
+      clientY: number,
+      deltaY: number,
+      source: 'pinch' | 'mouse-wheel' = 'mouse-wheel'
+    ) => {
+      const settings = useSettingsStore.getState().settings;
+      const perf = resolvePerformanceConfig(settings.performanceMode);
+      const rig = rigRef.current;
+      const canvas = canvasRef.current;
+      const shouldSmooth =
+        source === 'mouse-wheel' &&
+        settings.animationsEnabled &&
+        !perf.disableBackdropAndMotion &&
+        rig !== null &&
+        canvas !== null;
+
+      if (shouldSmooth) {
+        const wheelFactor = getWheelZoomFactor(deltaY, settings.wheelZoomSpeed);
+        const baseZoom = smoothZoomRef.current
+          ? smoothZoomRef.current.targetZoom
+          : rig.scope.view.zoom;
+        const targetZoom = clamp(baseZoom * wheelFactor, MIN_ZOOM, MAX_ZOOM);
+        smoothZoomRef.current = {
+          targetZoom,
+          clientX,
+          clientY,
+          lastTs: smoothZoomRef.current?.lastTs ?? performance.now(),
+        };
+        if (smoothZoomRafRef.current === null) {
+          smoothZoomRef.current.lastTs = performance.now();
+          smoothZoomRafRef.current = requestAnimationFrame(runSmoothZoomTick);
+        }
+        return;
+      }
+
+      cancelSmoothZoom();
       const prev = pendingWheelRef.current;
       pendingWheelRef.current = {
         clientX,
@@ -340,12 +448,13 @@ export function useCanvasViewport({
       };
       scheduleViewportFlush();
     },
-    [scheduleViewportFlush]
+    [cancelSmoothZoom, canvasRef, rigRef, runSmoothZoomTick, scheduleViewportFlush]
   );
 
   const zoomByFactorAtViewPoint = useCallback(
     (clientX: number, clientY: number, factor: number) => {
       if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 1e-4) return;
+      cancelSmoothZoom();
       const prev = pendingWheelRef.current;
       pendingWheelRef.current = {
         clientX,
@@ -355,11 +464,12 @@ export function useCanvasViewport({
       };
       scheduleViewportFlush();
     },
-    [scheduleViewportFlush]
+    [cancelSmoothZoom, scheduleViewportFlush]
   );
 
   const panByViewDelta = useCallback(
     (dx: number, dy: number) => {
+      cancelSmoothZoom();
       const prev = pendingPanRef.current;
       pendingPanRef.current = {
         dx: (prev?.dx ?? 0) + dx,
@@ -367,7 +477,7 @@ export function useCanvasViewport({
       };
       scheduleViewportFlush();
     },
-    [scheduleViewportFlush]
+    [cancelSmoothZoom, scheduleViewportFlush]
   );
 
   useEffect(() => {

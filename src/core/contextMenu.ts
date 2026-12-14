@@ -192,7 +192,7 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
   }
 
   return [
-    { id: 'paste', label: 'Вставить', disabled: !target.hasCopiedLayers },
+    { id: 'paste', label: 'Вставить' },
     { id: 'selectAll', label: 'Выделить всё', separatorBefore: true },
     { id: 'deselect', label: 'Снять выделение' },
     { id: 'recolor', label: 'Перекрасить артборд…', separatorBefore: true },

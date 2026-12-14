@@ -441,13 +441,17 @@ describe('Release 26.12.6 fixes', () => {
       );
       expect(panInertia).toEqual({ kind: 'pan', dx: -0, dy: -64 });
 
-      // After inertia settles (>140ms), notched mouse wheel (integer deltaY=120, deltaX=0) zooms
+      // After inertia settles (>220ms), notched mouse wheel (integer deltaY=120, deltaX=0) zooms smoothly in fine steps
       const mouseWheel = classifyCanvasWheelEvent(
         { ctrlKey: false, metaKey: false, deltaX: 0, deltaY: 120, deltaMode: 0 },
         state,
         500
       );
-      expect(mouseWheel).toEqual({ kind: 'zoom', deltaY: 30, source: 'mouse-wheel' });
+      expect(mouseWheel.kind).toBe('zoom');
+      if (mouseWheel.kind === 'zoom') {
+        expect(mouseWheel.source).toBe('mouse-wheel');
+        expect(mouseWheel.deltaY).toBeCloseTo(10.8, 3);
+      }
 
       // DOM_DELTA_LINE mouse wheel always zooms even with small deltaY
       const lineWheel = classifyCanvasWheelEvent(
@@ -455,7 +459,11 @@ describe('Release 26.12.6 fixes', () => {
         state,
         520
       );
-      expect(lineWheel).toEqual({ kind: 'zoom', deltaY: -12, source: 'mouse-wheel' });
+      expect(lineWheel.kind).toBe('zoom');
+      if (lineWheel.kind === 'zoom') {
+        expect(lineWheel.source).toBe('mouse-wheel');
+        expect(lineWheel.deltaY).toBeCloseTo(-6.72, 3);
+      }
       expect(
         isTouchpadPanWheel({
           ctrlKey: false,

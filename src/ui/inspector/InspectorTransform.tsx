@@ -162,6 +162,9 @@ export function InspectorTransform({
           decimals={1}
           onCommit={(y) => onUpdateLayers([layer.id], { y })}
         />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
         <ScrubPill
           label="Угол"
           value={layer.rotation}
@@ -174,7 +177,7 @@ export function InspectorTransform({
           onChange={(rotation) => onUpdateLayers([layer.id], { rotation })}
         />
         <ScrubPill
-          label="Непрозр."
+          label="Непрозрачность"
           value={Math.round(layer.opacity * 100)}
           min={0}
           max={100}

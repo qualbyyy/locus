@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -13,7 +13,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { bytesToDataUrl, inferImageMimeType } from '../../core/assets';
 import { documentFileBaseName } from '../../core/documentFile';
 import type { Scene } from '../../core/types';
 import {
@@ -21,10 +20,14 @@ import {
   evaluateTask,
   getCriterionGuidance,
 } from '../../education/taskEvaluator';
-import { useTaskStore } from '../../education/taskStore';
+import {
+  loadTracingReferenceFromBytes,
+  TRACING_IMAGE_FILE_REGEX,
+  useTaskStore,
+} from '../../education/taskStore';
 import { Slider } from '../controls';
 import type { TaskCriterionActionTarget } from '../../education/taskTypes';
-import { pickOpenFile, saveFileBytes } from '../../platform/io';
+import { isTauri, pickOpenFile, saveFileBytes } from '../../platform/io';
 
 interface TaskPanelProps {
   scene: Scene;
@@ -55,12 +58,12 @@ export function TaskPanel({
   const toggleManualCriterion = useTaskStore((s) => s.toggleManualCriterion);
   const setStudentInfo = useTaskStore((s) => s.setStudentInfo);
   const tracingReference = useTaskStore((s) => s.tracingReference);
-  const setTracingReference = useTaskStore((s) => s.setTracingReference);
   const updateTracingReference = useTaskStore((s) => s.updateTracingReference);
   const clearTracingReference = useTaskStore((s) => s.clearTracingReference);
 
   const [isExporting, setIsExporting] = useState(false);
   const [expandedHintId, setExpandedHintId] = useState<string | null>(null);
+  const [isTracingDragActive, setIsTracingDragActive] = useState(false);
 
   const handlePickReference = async () => {
     try {
@@ -69,16 +72,49 @@ export function TaskPanel({
         filters: [{ name: 'Изображения', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       });
       if (!picked) return;
-      if (picked.bytes.byteLength > 2 * 1024 * 1024) {
-        onNotice('Файл эталона слишком большой (максимум 2 МБ)');
-        return;
-      }
-      const mime = inferImageMimeType(picked.name, picked.bytes);
-      const dataUrl = bytesToDataUrl(picked.bytes, mime);
-      setTracingReference({ dataUrl, name: picked.name, visible: true });
+      const ref = loadTracingReferenceFromBytes(picked.name, picked.bytes);
+      onNotice(`Эталон загружен: ${ref.name}`);
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'Не удалось загрузить эталон');
     }
+  };
+
+  const handleTracingDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (isTauri()) return;
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      setIsTracingDragActive(true);
+    }
+  };
+
+  const handleTracingDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (isTauri()) return;
+    if (
+      e.currentTarget === e.target ||
+      !e.currentTarget.contains(e.relatedTarget as Node)
+    ) {
+      setIsTracingDragActive(false);
+    }
+  };
+
+  const handleTracingDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (isTauri()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsTracingDragActive(false);
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    const targetFile =
+      files.find((f) => TRACING_IMAGE_FILE_REGEX.test(f.name)) ?? files[0];
+    void (async () => {
+      try {
+        const bytes = new Uint8Array(await targetFile.arrayBuffer());
+        const ref = loadTracingReferenceFromBytes(targetFile.name, bytes);
+        onNotice(`Эталон загружен: ${ref.name}`);
+      } catch (err) {
+        onNotice(err instanceof Error ? err.message : 'Не удалось загрузить эталон');
+      }
+    })();
   };
 
   const handleCriterionTarget = (target: TaskCriterionActionTarget) => {
@@ -290,12 +326,22 @@ export function TaskPanel({
           </ul>
         </div>
 
-        <div className="space-y-2 rounded-xl border border-paper-border bg-paper-bg/60 p-2.5">
+        <div
+          data-tracing-dropzone="true"
+          onDragOver={handleTracingDragOver}
+          onDragLeave={handleTracingDragLeave}
+          onDrop={handleTracingDrop}
+          className={`space-y-2 rounded-xl border p-2.5 transition-colors data-[tauri-drop-active=true]:border-dashed data-[tauri-drop-active=true]:border-paper-accent data-[tauri-drop-active=true]:bg-paper-accent/10 ${
+            isTracingDragActive
+              ? 'border-dashed border-paper-accent bg-paper-accent/10'
+              : 'border-paper-border bg-paper-bg/60'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-paper-ink">
               Калька / Эталон
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {tracingReference && (
                 <button
                   type="button"
@@ -309,9 +355,9 @@ export function TaskPanel({
               <button
                 type="button"
                 onClick={() => void handlePickReference()}
-                className="flex h-6 items-center gap-1 rounded-md border border-paper-border bg-paper-panel px-1.5 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
+                className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover"
               >
-                <ImagePlus className="h-3 w-3 text-paper-muted" strokeWidth={1.75} />
+                <ImagePlus className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
                 <span>{tracingReference ? 'Заменить' : 'Загрузить'}</span>
               </button>
             </div>
@@ -406,28 +452,29 @@ export function TaskPanel({
             </div>
           ) : (
             <p className="text-[10.5px] leading-snug text-paper-muted">
-              Загрузите образец (PNG/JPG/WebP) для срисовки или сверки вёрстки.
+              Перетащите образец сюда или нажмите «Загрузить» (PNG, JPG, WebP, до 2 МБ).
             </p>
           )}
         </div>
 
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
             onClick={onRunPreflight}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
+            title="Префлайт — проверка макета перед печатью"
+            className="flex min-w-fit flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-paper-border bg-paper-bg px-2.5 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            Проверка к печати
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
+            <span>Префлайт</span>
           </button>
           <button
             type="button"
             onClick={onOpenDocSetup}
-            className="flex items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-2 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
             title="Параметры листа, DPI и вылетов"
+            className="flex min-w-fit flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-paper-border bg-paper-bg px-2.5 py-1.5 text-[11px] font-medium text-paper-ink hover:border-paper-accent hover:bg-paper-hover"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
-            Лист
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span>Параметры листа</span>
           </button>
         </div>
 
@@ -475,7 +522,7 @@ export function TaskPanel({
   }
 
   return (
-    <aside className="animate-slide-in-left flex w-[248px] shrink-0 flex-col rounded-xl border border-ui-border-soft bg-paper-panel text-paper-ink">
+    <aside className="animate-slide-in-left flex w-[264px] shrink-0 flex-col rounded-xl border border-ui-border-soft bg-paper-panel text-paper-ink">
       {innerContent}
     </aside>
   );

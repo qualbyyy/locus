@@ -66,6 +66,7 @@ export interface ToolbarProps {
   onGripPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onGripDoubleClick?: () => void;
   onSelectTool: (tool: ToolType) => void;
+  onToggleHand?: () => void;
   onSelectShapePreset?: (preset: SmartShapePreset) => void;
   onSelectTextMode?: (mode: 'point' | 'path') => void;
   onCreateCircleText?: () => void;
@@ -206,6 +207,7 @@ export function Toolbar({
   onGripPointerDown,
   onGripDoubleClick,
   onSelectTool,
+  onToggleHand,
   onSelectShapePreset,
   onSelectTextMode,
   onCreateCircleText,
@@ -803,8 +805,19 @@ export function Toolbar({
         )}
         <button
           type="button"
-          onClick={() => onSelectTool('hand')}
-          title="Рука — перетаскивать холст (H)"
+          onClick={() => {
+            closeMenus();
+            if (onToggleHand) {
+              onToggleHand();
+            } else {
+              onSelectTool('hand');
+            }
+          }}
+          title={
+            activeTool === 'hand'
+              ? 'Рука активна — нажмите снова или H, чтобы вернуться к предыдущему инструменту'
+              : 'Рука — перетаскивать холст (H)'
+          }
           aria-pressed={activeTool === 'hand'}
           className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
             activeTool === 'hand'

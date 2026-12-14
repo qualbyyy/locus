@@ -124,9 +124,9 @@ export function InspectorMultiSelect({
 
   return (
     <div className="flex flex-col gap-3 p-3">
-      <div className="grid grid-cols-2 items-end gap-2">
+      <div className="flex flex-col gap-2">
         <NumberField
-          label="Непрозр. (%)"
+          label="Непрозрачность (%)"
           value={Math.round(selectedLayers[0].opacity * 100)}
           min={0}
           max={100}
@@ -138,7 +138,7 @@ export function InspectorMultiSelect({
           }
         />
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-paper-muted">Наложение</span>
+          <span className="text-[11px] text-paper-muted">Режим наложения</span>
           <Select
             ariaLabel="Режим наложения"
             value={selectedLayers[0].blendMode ?? 'normal'}
