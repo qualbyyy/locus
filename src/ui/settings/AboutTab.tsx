@@ -360,7 +360,6 @@ export function AboutTab() {
         <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
           Правовая информация
         </span>
-        <p className="text-[12px] text-paper-muted">{APP_INFO.licenseSummary}</p>
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {LEGAL_DOCUMENTS.map((doc) => {
             const Icon = LEGAL_DOC_ICONS[doc.id];
@@ -411,6 +410,10 @@ export function AboutTab() {
           )}
         </div>
       </div>
+
+      <p className="pt-1 text-[10.5px] leading-snug text-paper-muted/60">
+        {APP_INFO.licenseSummary}
+      </p>
 
       {activeDoc &&
         typeof document !== 'undefined' &&
