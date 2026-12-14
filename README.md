@@ -73,7 +73,7 @@ npm run install:linux   # установка бинарника, ~/.local/bin/lo
 
 ## Лицензия
 
-[Locus Source-Available Noncommercial License 1.0](LICENSE) © 2026 Alexander Shmakov (qualbyyy)
+[Locus Source-Available Noncommercial License 1.0](LICENSE) © 2026 qualbyy
 
 Исходный код открыт для изучения и бесплатного личного некоммерческого использования дома на собственных устройствах. Для использования в колледжах, вузах, школах, госучреждениях и коммерческих компаниях требуется платная образовательная или коммерческая лицензия.
 

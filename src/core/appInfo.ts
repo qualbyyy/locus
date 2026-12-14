@@ -46,7 +46,7 @@ export const APP_INFO: AppInfo = {
   license: 'Locus Source-Available Noncommercial 1.0',
   licenseSummary:
     'Сборка предназначена только для личного некоммерческого использования. Организациям и учебным заведениям требуется платная образовательная или коммерческая лицензия.',
-  copyright: '© 2026 Alexander Shmakov (qualbyyy)',
+  copyright: '© 2026 qualbyy',
   creator: 'qualbyy',
   contacts: 'qualbyyyy@yandex.ru',
   contactsLinks: [
