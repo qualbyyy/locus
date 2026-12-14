@@ -3,6 +3,7 @@ name = "locus"
 version = "26.12.10"
 description = "Locus — automated vector editor"
 authors = ["qualbyy"]
+license-file = "../LICENSE"
 edition = "2021"
 
 [lib]

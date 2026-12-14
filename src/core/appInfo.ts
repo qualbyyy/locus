@@ -43,10 +43,10 @@ export const APP_INFO: AppInfo = {
   version: packageMetadata.version || unavailable,
   codename: 'Baikal',
   build: 'Tauri / React',
-  license: (packageMetadata.license || unavailable).replace(/-/g, ' '),
+  license: 'Locus Source-Available Noncommercial 1.0',
   licenseSummary:
-    'Бесплатно для личного некоммерческого использования. Организациям и учебным заведениям требуется коммерческая лицензия.',
-  copyright: '© 2026 qualbyy. Все права защищены.',
+    'Сборка предназначена только для личного некоммерческого использования. Организациям и учебным заведениям требуется платная образовательная или коммерческая лицензия.',
+  copyright: '© 2026 Alexander Shmakov (qualbyyy)',
   creator: 'qualbyy',
   contacts: 'qualbyyyy@yandex.ru',
   contactsLinks: [
@@ -68,7 +68,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
   },
   {
     id: 'license',
-    title: 'PolyForm Noncommercial 1.0.0',
+    title: 'Locus Source-Available Noncommercial 1.0',
     subtitle: 'Некоммерческая лицензия',
     content: licenseText,
   },

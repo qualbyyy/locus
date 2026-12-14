@@ -28,9 +28,8 @@ describe('About license format, review pins, batch stack, and CSV gradebook (Sta
     });
   });
 
-  it('formats APP_INFO.license without hyphens and keeps version', () => {
-    expect(APP_INFO.license).toBe('PolyForm Noncommercial 1.0.0');
-    expect(APP_INFO.license).not.toContain('-');
+  it('exposes Locus Source-Available Noncommercial 1.0 license in APP_INFO', () => {
+    expect(APP_INFO.license).toBe('Locus Source-Available Noncommercial 1.0');
   });
 
   it('manages pin-notes, verdict, hitTestReviewPin, and .locus round-trip', async () => {
