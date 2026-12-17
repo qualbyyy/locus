@@ -68,9 +68,13 @@ export function InspectorImageTrace({
     }
   };
 
+  const paletteGenRef = useRef(0);
+
   useEffect(() => {
+    paletteGenRef.current += 1;
     clearFeedbackTimers();
     setPalette([]);
+    setPaletteBusy(false);
     setCopiedHex(null);
     setSwatchesFeedback(null);
     setCanvasAdded(false);
@@ -80,12 +84,16 @@ export function InspectorImageTrace({
 
   const handleExtractPalette = async () => {
     if (paletteBusy) return;
+    const gen = ++paletteGenRef.current;
     setPaletteBusy(true);
     try {
       const colors = await extractPaletteFromAsset(layer.assetId, 6);
+      if (paletteGenRef.current !== gen) return;
       setPalette(colors);
     } finally {
-      setPaletteBusy(false);
+      if (paletteGenRef.current === gen) {
+        setPaletteBusy(false);
+      }
     }
   };
 

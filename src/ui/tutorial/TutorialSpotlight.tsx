@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Eye, X } from 'lucide-react';
 import { useSettingsStore } from '../../core/settings';
 import { formatShortcutCombo, getEffectiveShortcut } from '../../core/shortcuts';
@@ -91,6 +91,9 @@ export function TutorialSpotlight({
       ? context.steps[context.stepIndex + 1]
       : null;
 
+  const onEnsurePanelRef = useRef(onEnsurePanel);
+  onEnsurePanelRef.current = onEnsurePanel;
+
   useEffect(() => {
     if (!highlight || !highlight.targetId) {
       setRect(null);
@@ -99,7 +102,7 @@ export function TutorialSpotlight({
 
     const targetId = highlight.targetId;
     const def = TUTORIAL_TARGETS[targetId];
-    onEnsurePanel(def.panel);
+    onEnsurePanelRef.current(def.panel);
 
     const measure = () => {
       setRect(resolveTargetRect(targetId));
@@ -117,7 +120,7 @@ export function TutorialSpotlight({
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [highlight, onEnsurePanel]);
+  }, [highlight]);
 
   const handleGoPrev = () => {
     if (!prevStep) return;
@@ -151,6 +154,9 @@ export function TutorialSpotlight({
     }
   };
 
+  const navRef = useRef({ handleGoNext, handleGoPrev, nextStep, prevStep, clearHighlight });
+  navRef.current = { handleGoNext, handleGoPrev, nextStep, prevStep, clearHighlight };
+
   useEffect(() => {
     if (!highlight) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -158,23 +164,23 @@ export function TutorialSpotlight({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        clearHighlight();
+        navRef.current.clearHighlight();
         return;
       }
       if (isEditableElement(event.target)) return;
-      if (event.key === 'ArrowRight' && nextStep) {
+      if (event.key === 'ArrowRight' && navRef.current.nextStep) {
         event.preventDefault();
         event.stopPropagation();
-        handleGoNext();
-      } else if (event.key === 'ArrowLeft' && prevStep) {
+        navRef.current.handleGoNext();
+      } else if (event.key === 'ArrowLeft' && navRef.current.prevStep) {
         event.preventDefault();
         event.stopPropagation();
-        handleGoPrev();
+        navRef.current.handleGoPrev();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  });
+  }, [highlight]);
 
   if (!highlight) return null;
 

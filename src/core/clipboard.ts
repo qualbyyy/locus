@@ -4,6 +4,7 @@ import {
   findLayerById,
   flattenLayers,
   getScopeLayers,
+  isContainerLayer,
 } from './layerTree';
 import { clonePaint, cloneStroke } from './paint';
 import { useEditorStore } from './store';
@@ -71,7 +72,7 @@ export function copySelectedLayers(layerIds?: string[]): number {
 
   const descendantIds = new Set<string>();
   for (const t of rawTargets) {
-    if (t.type === 'group') {
+    if (isContainerLayer(t)) {
       for (const sub of flattenLayers(t.children)) {
         descendantIds.add(sub.id);
       }

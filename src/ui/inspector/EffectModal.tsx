@@ -168,7 +168,7 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
         keyHandlersRef.current.handleCancel();
       } else if (e.key === 'Enter' && !e.isComposing) {
         const el = e.target as HTMLElement | null;
-        if (el?.closest('button, [role="listbox"], textarea')) return;
+        if (el?.closest('button, input, select, textarea, [contenteditable="true"], [role="listbox"]')) return;
         e.preventDefault();
         e.stopPropagation();
         keyHandlersRef.current.handleConfirm();

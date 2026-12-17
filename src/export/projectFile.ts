@@ -485,6 +485,9 @@ export async function packSceneResourcesToZip(
 
 export async function restoreZipResources(zip: JSZip): Promise<void> {
   const allEntries = Object.values(zip.files);
+  if (allEntries.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`Архив содержит слишком много файлов (${allEntries.length})`);
+  }
   let totalUncompressed = 0;
   const readBoundedBytes = async (entry: JSZip.JSZipObject): Promise<Uint8Array> => {
     const declared = getZipEntryUncompressedSize(entry);
@@ -509,6 +512,9 @@ export async function restoreZipResources(zip: JSZip): Promise<void> {
   const assets: Array<{ id: string; name: string; mimeType: string; bytes: Uint8Array }> = [];
   for (const file of allEntries) {
     if (file.dir || !file.name.startsWith(`${LOCUS_ASSET_DIR}/`)) continue;
+    if (!isSafeArchivePath(file.name)) {
+      throw new Error(`Небезопасный путь ассета в архиве: ${file.name}`);
+    }
     const base = file.name.split('/').pop() ?? '';
     const dot = base.lastIndexOf('.');
     const id = dot > 0 ? base.slice(0, dot) : base;
@@ -654,9 +660,8 @@ export async function buildLocusArchive(
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
-/** Парсит `.locus` без применения к стору — для тестов и предпросмотра. */
-export function migrateScene(scene: Scene): Scene {
-  const migratedLayers = mapLayerTree(scene.layers, (layer) => {
+function migrateLayerList(layers: Layer[]): Layer[] {
+  return mapLayerTree(layers, (layer) => {
     if (layer.type === 'path') {
       if (layer.fills || layer.strokes) return layer;
       return {
@@ -705,7 +710,24 @@ export function migrateScene(scene: Scene): Scene {
     }
     return layer;
   });
-  return migratedLayers === scene.layers ? scene : { ...scene, layers: migratedLayers };
+}
+
+/** Парсит `.locus` без применения к стору — для тестов и предпросмотра. */
+export function migrateScene(scene: Scene): Scene {
+  const migratedLayers = migrateLayerList(scene.layers);
+  let snapshotsChanged = false;
+  const migratedSnapshots = scene.snapshots?.map((snap) => {
+    const nextSnapLayers = migrateLayerList(snap.data.layers);
+    if (nextSnapLayers === snap.data.layers) return snap;
+    snapshotsChanged = true;
+    return { ...snap, data: { ...snap.data, layers: nextSnapLayers } };
+  });
+  if (migratedLayers === scene.layers && !snapshotsChanged) return scene;
+  return {
+    ...scene,
+    layers: migratedLayers,
+    ...(migratedSnapshots ? { snapshots: migratedSnapshots } : {}),
+  };
 }
 
 export async function parseLocusArchive(bytes: Uint8Array): Promise<{

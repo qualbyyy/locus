@@ -1,5 +1,5 @@
 import { buildSceneContext, type SceneContextLayer } from '../ai/context';
-import { executeTool } from '../ai/registry';
+import { executeTool, normalizeHexColor } from '../ai/tools';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import {
   redoCommand,
@@ -274,6 +274,9 @@ export async function dispatchMcpMethod(
     case 'render_preview': {
       const state = useEditorStore.getState();
       const scope = params.scope === 'selection' ? 'selection' : 'artboard';
+      if (scope === 'selection' && state.selectedIds.length === 0) {
+        throw new Error('Выделение пусто — нечего экспортировать в режиме selection');
+      }
       const artboardId =
         typeof params.artboardId === 'string' && params.artboardId.trim()
           ? params.artboardId.trim()
@@ -362,7 +365,7 @@ export async function dispatchMcpMethod(
         init.dpi = Math.max(36, Math.min(600, Math.round(params.dpi)));
       }
       if (typeof params.background === 'string' && params.background.trim()) {
-        init.background = params.background.trim();
+        init.background = normalizeHexColor(params.background, 'background');
       }
       resetDocument(init);
       useEditorStore.getState().requestCameraFocus('fit-all');
@@ -408,6 +411,9 @@ export async function dispatchMcpMethod(
           ? params.artboardId.trim()
           : state.activeArtboardId;
       const scope = params.scope === 'selection' ? 'selection' : 'artboard';
+      if (scope === 'selection' && state.selectedIds.length === 0) {
+        throw new Error('Выделение пусто — нечего экспортировать в режиме selection');
+      }
 
       if (format === 'svg') {
         const svg = await sceneToSvg(state.scene, {

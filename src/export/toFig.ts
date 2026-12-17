@@ -2,11 +2,18 @@ import JSZip from 'jszip';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { getAsset } from '../core/assets';
 import {
+  IDENTITY_MATRIX,
   clamp,
+  computeLayerBBoxWithMatrix,
   computeLayerLocalBBox,
   degToRad,
 } from '../core/math';
-import { isGradientPaint, normalizeGradientStops } from '../core/paint';
+import {
+  isGradientPaint,
+  normalizeGradientStops,
+  resolveLayerFills,
+  resolveLayerStrokes,
+} from '../core/paint';
 import { collectUsedAssetIds } from './projectFile';
 import {
   canvasToBytes,
@@ -394,14 +401,29 @@ function mapLayerToFigNodes(
   }
 
   // PathLayer -> RECTANGLE / VECTOR
+  const resolvedFills = resolveLayerFills(layer).filter((f) => f.visible);
+  const resolvedStrokes = resolveLayerStrokes(layer).filter((s) => s.visible && s.stroke.width > 0);
+  const fillPaints = resolvedFills.flatMap((entry) =>
+    paintToFigPaints(entry.paint).map((p) => ({
+      ...p,
+      opacity: clamp((typeof p.opacity === 'number' ? p.opacity : 1) * entry.opacity, 0, 1),
+    }))
+  );
+  const strokePaints = resolvedStrokes.flatMap((entry) =>
+    paintToFigPaints(entry.stroke.color).map((p) => ({
+      ...p,
+      opacity: clamp((typeof p.opacity === 'number' ? p.opacity : 1) * entry.opacity, 0, 1),
+    }))
+  );
+  const primaryStroke = resolvedStrokes[0]?.stroke;
   nodeChanges.push({
     ...base,
     type: 'RECTANGLE',
-    fillPaints: paintToFigPaints(layer.fill),
-    ...(layer.stroke
+    fillPaints,
+    ...(primaryStroke
       ? {
-          strokePaints: paintToFigPaints(layer.stroke.color),
-          strokeWeight: layer.stroke.width,
+          strokePaints,
+          strokeWeight: primaryStroke.width,
         }
       : {}),
   });
@@ -458,18 +480,18 @@ export async function sceneToFigBytes(
       frameMaskDisabled: false,
     });
 
-    // Распределяем слои сцены, попадающие в этот артборд (или все, если артборд 1)
+    // Распределяем слои сцены, пересекающие этот артборд (или все, если артборд 1)
     const abLayers =
       artboards.length === 1
         ? scene.layers
         : scene.layers.filter((layer) => {
-            const lx = layer.x;
-            const ly = layer.y;
+            const box = computeLayerBBoxWithMatrix(layer, IDENTITY_MATRIX, scene.layers);
+            const pad = 10;
             return (
-              lx >= ab.x - 10 &&
-              lx <= ab.x + ab.width + 10 &&
-              ly >= ab.y - 10 &&
-              ly <= ab.y + ab.height + 10
+              box.x + box.width >= ab.x - pad &&
+              box.x <= ab.x + ab.width + pad &&
+              box.y + box.height >= ab.y - pad &&
+              box.y <= ab.y + ab.height + pad
             );
           });
 

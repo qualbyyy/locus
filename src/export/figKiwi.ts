@@ -301,15 +301,18 @@ export function decodeKiwiMessage(
     }
 
     if (def.kind === 1) {
-      const obj: Record<string, unknown> = {};
+      const obj: Record<string, unknown> = Object.create(null);
       for (const field of def.fields) {
-        obj[field.name] = readField(field, depth + 1);
+        const val = readField(field, depth + 1);
+        if (field.name !== '__proto__' && field.name !== 'constructor' && field.name !== 'prototype') {
+          obj[field.name] = val;
+        }
       }
       return obj;
     }
 
     // MESSAGE
-    const obj: Record<string, unknown> = {};
+    const obj: Record<string, unknown> = Object.create(null);
     const fMap = msgFieldMaps[typeId]!;
     while (reader.remaining > 0) {
       const tag = reader.readVarUint();
@@ -318,7 +321,10 @@ export function decodeKiwiMessage(
       if (!field) {
         throw new Error(`Unknown field tag ${tag} in Kiwi message ${def.name}`);
       }
-      obj[field.name] = readField(field, depth + 1);
+      const val = readField(field, depth + 1);
+      if (field.name !== '__proto__' && field.name !== 'constructor' && field.name !== 'prototype') {
+        obj[field.name] = val;
+      }
     }
     return obj;
   };
@@ -504,7 +510,45 @@ async function readBoundedInflatedStream(
   return out;
 }
 
+function readZstdFrameContentSize(chunk: Uint8Array): number | null {
+  if (chunk.byteLength < 6) return null;
+  const fhd = chunk[4];
+  const fcsFlag = (fhd >> 6) & 3;
+  const singleSegment = ((fhd >> 5) & 1) === 1;
+  const dictIdFlag = fhd & 3;
+  let pos = 5;
+  if (!singleSegment) pos += 1; // Window_Descriptor
+  const dictSizes = [0, 1, 2, 4];
+  pos += dictSizes[dictIdFlag];
+  const fcsSize = fcsFlag === 0 ? (singleSegment ? 1 : 0) : 1 << fcsFlag;
+  if (fcsSize === 0 || pos + fcsSize > chunk.byteLength) return null;
+  if (fcsSize === 1) return chunk[pos];
+  if (fcsSize === 2) return (chunk[pos] | (chunk[pos + 1] << 8)) + 256;
+  if (fcsSize === 4) {
+    return (
+      chunk[pos] +
+      chunk[pos + 1] * 256 +
+      chunk[pos + 2] * 65536 +
+      chunk[pos + 3] * 16777216
+    );
+  }
+  const low =
+    chunk[pos] +
+    chunk[pos + 1] * 256 +
+    chunk[pos + 2] * 65536 +
+    chunk[pos + 3] * 16777216;
+  const high =
+    chunk[pos + 4] +
+    chunk[pos + 5] * 256 +
+    chunk[pos + 6] * 65536 +
+    chunk[pos + 7] * 16777216;
+  return high > 0 ? Number.MAX_SAFE_INTEGER : low;
+}
+
 export async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
+  if (chunk.byteLength > MAX_INFLATED_BYTES) {
+    throw new Error(INFLATE_LIMIT_ERROR);
+  }
   // Zstandard magic: 28 B5 2F FD
   if (
     chunk.byteLength >= 4 &&
@@ -513,6 +557,10 @@ export async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
     chunk[2] === 0x2f &&
     chunk[3] === 0xfd
   ) {
+    const declaredSize = readZstdFrameContentSize(chunk);
+    if (declaredSize !== null && declaredSize > MAX_INFLATED_BYTES) {
+      throw new Error(INFLATE_LIMIT_ERROR);
+    }
     const out = decompressZstd(chunk);
     if (out.byteLength > MAX_INFLATED_BYTES) {
       throw new Error(INFLATE_LIMIT_ERROR);

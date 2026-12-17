@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { bytesToDataUrl, inferImageMimeType } from '../core/assets';
-import { loadScene } from '../core/commands';
+import { loadScene, resetDocument } from '../core/commands';
 import { clamp } from '../core/math';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
@@ -130,6 +130,14 @@ export function activateLoadedTask(task: LocusTask): Scene {
   useReviewStore.getState().closeReview();
   if (task.starterScene) {
     loadScene(structuredClone(task.starterScene));
+  } else {
+    resetDocument({
+      name: task.title || 'Задание',
+      width: 1080,
+      height: 1080,
+      dpi: 72,
+      background: '#ffffff',
+    });
   }
   useTaskStore.getState().openTask(task);
   return useEditorStore.getState().scene;

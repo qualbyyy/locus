@@ -103,7 +103,7 @@ export function getRulerStepForUnit(
       break;
     }
   }
-  const firstNonZero = String(chosen).replace(/^0\.?0*/, '')[0];
-  const subdivisions = firstNonZero === '2' ? 4 : 5;
+  const sig = String(chosen).replace(/^0\.?0*/, '').replace(/\./g, '');
+  const subdivisions = sig.startsWith('2') && !sig.startsWith('25') ? 4 : 5;
   return { step: chosen, subdivisions };
 }

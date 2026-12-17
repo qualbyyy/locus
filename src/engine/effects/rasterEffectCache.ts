@@ -69,7 +69,7 @@ export function buildEffectCacheKey(
       ? getParentWorldMatrix(sceneLayers, host.id)
       : null;
     const hostSig = host
-      ? `${getObjectId(host.subpaths)}@${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}|pm${hostParent?.a},${hostParent?.b},${hostParent?.c},${hostParent?.d},${hostParent?.tx},${hostParent?.ty}`
+      ? `${getObjectId(host.subpaths)}|he${getObjectId(host.effects)}@${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}|pm${hostParent?.a},${hostParent?.b},${hostParent?.c},${hostParent?.d},${hostParent?.tx},${hostParent?.ty}`
       : 'none';
     return [
       base,
@@ -103,10 +103,10 @@ export function buildEffectCacheKey(
   }
 
   if (layer.type === 'group') {
-    return `${base}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}`;
+    return `${base}|vis${layer.visible ? 1 : 0}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}`;
   }
 
-  return `${base}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}|w${layer.width}|h${layer.height}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|cr${getObjectId(layer.cornerRadius)}|cc${layer.clipContent === false ? 0 : 1}`;
+  return `${base}|vis${layer.visible ? 1 : 0}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}|w${layer.width}|h${layer.height}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|cr${getObjectId(layer.cornerRadius)}|cc${layer.clipContent === false ? 0 : 1}`;
 }
 
 function isKeyPinned(key: string): boolean {
@@ -116,11 +116,14 @@ function isKeyPinned(key: string): boolean {
   return false;
 }
 
-function evictIfNeeded(protectedKey?: string): void {
+function evictIfNeeded(
+  protectedKey?: string,
+  protectedKeys?: ReadonlySet<string>
+): void {
   if (totalBytes <= maxBytes && cache.size <= maxEntries) return;
   for (const [key, entry] of cache.entries()) {
     if (totalBytes <= maxBytes && cache.size <= maxEntries) break;
-    if (key === protectedKey || isKeyPinned(key)) continue;
+    if (key === protectedKey || protectedKeys?.has(key) || isKeyPinned(key)) continue;
     cache.delete(key);
     totalBytes = Math.max(0, totalBytes - entry.bytes);
     zeroCanvas(entry.canvas);
@@ -152,7 +155,8 @@ export function releaseEffectCacheScope(scopeToken: object): void {
 export function getOrRenderEffectRaster(
   layer: Layer,
   maxDim: number,
-  sceneLayers?: Layer[]
+  sceneLayers?: Layer[],
+  protectedKeys?: ReadonlySet<string>
 ): {
   key: string;
   canvas: HTMLCanvasElement;
@@ -193,7 +197,7 @@ export function getOrRenderEffectRaster(
   cache.set(key, entry);
   totalBytes += bytes;
   misses += 1;
-  evictIfNeeded(key);
+  evictIfNeeded(key, protectedKeys);
   return entry;
 }
 

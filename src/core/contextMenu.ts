@@ -214,7 +214,17 @@ function replaceSelectedText(element: EditableElement, text: string): void {
   if (isTextControl(element)) {
     const start = element.selectionStart ?? element.value.length;
     const end = element.selectionEnd ?? start;
-    element.value = `${element.value.slice(0, start)}${text}${element.value.slice(end)}`;
+    const nextValue = `${element.value.slice(0, start)}${text}${element.value.slice(end)}`;
+    const proto =
+      element instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(element, nextValue);
+    } else {
+      element.value = nextValue;
+    }
     const caret = start + text.length;
     element.setSelectionRange(caret, caret);
     element.dispatchEvent(new Event('input', { bubbles: true }));

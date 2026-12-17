@@ -360,7 +360,11 @@ function buildPathSvg(layer: PathLayer, precision = 3): string {
         entry.opacity < 0.999 ? ` stroke-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
       const dash = sanitizeDashArray(st.dashArray);
       const dashAttr = dash ? ` stroke-dasharray="${dash.map(formatNumber).join(' ')}"` : '';
-      return `<path d="${d}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${op}/>`;
+      const dashOffsetAttr =
+        dash && typeof st.dashOffset === 'number' && st.dashOffset !== 0
+          ? ` stroke-dashoffset="${formatNumber(st.dashOffset)}"`
+          : '';
+      return `<path d="${d}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${dashOffsetAttr}${op}/>`;
     })
     .join('');
 

@@ -62,9 +62,12 @@ export function InspectorTransform({
   const maxPathCornerRadius = Math.max(1, Math.floor(Math.min(curW, curH) / 2));
 
   const aspectRatioRef = useRef<number>(curH > 1e-4 ? curW / curH : 1);
+  const prevLayerIdRef = useRef<string>(layer.id);
 
   useEffect(() => {
-    if (!lockAspect && curW > 1e-4 && curH > 1e-4) {
+    const layerChanged = prevLayerIdRef.current !== layer.id;
+    prevLayerIdRef.current = layer.id;
+    if ((layerChanged || !lockAspect) && curW > 1e-4 && curH > 1e-4) {
       aspectRatioRef.current = curW / curH;
     }
   }, [layer.id, lockAspect, curW, curH]);

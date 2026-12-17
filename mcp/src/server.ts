@@ -110,6 +110,9 @@ function startStdioServer(): void {
       if (response) {
         send(response);
       }
+    }).catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[locus-mcp] unhandled message error: ${message}\n`);
     });
   });
 

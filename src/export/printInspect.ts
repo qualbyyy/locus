@@ -1,5 +1,5 @@
 import { flattenLayers } from '../core/layerTree';
-import { isGradientPaint } from '../core/paint';
+import { isGradientPaint, resolveLayerFills, resolveLayerStrokes } from '../core/paint';
 import type { Scene } from '../core/types';
 
 export type PdfColorSpace = 'rgb' | 'cmyk';
@@ -21,13 +21,16 @@ export function inspectSceneForPrintExport(scene: Scene): PrintExportInspection 
     if (!layer.visible) continue;
     if (layer.type === 'image') {
       hasRasterImages = true;
-    } else if (layer.type === 'text') {
-      textLayerCount += 1;
-      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
-        hasGradients = true;
+    } else if (layer.type === 'text' || layer.type === 'path' || layer.type === 'frame' || layer.type === 'instance') {
+      if (layer.type === 'text') {
+        textLayerCount += 1;
       }
-    } else if (layer.type === 'path') {
-      if (isGradientPaint(layer.fill) || (layer.stroke && isGradientPaint(layer.stroke.color))) {
+      const fills = resolveLayerFills(layer);
+      const strokes = resolveLayerStrokes(layer);
+      if (
+        fills.some((f) => f.visible && isGradientPaint(f.paint)) ||
+        strokes.some((s) => s.visible && isGradientPaint(s.stroke.color))
+      ) {
         hasGradients = true;
       }
     }

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -48,6 +49,20 @@ export function Slider({
   const [draftValue, setDraftValue] = useState<number | null>(null);
   const draggingRef = useRef(false);
   const draftRef = useRef<number | null>(null);
+  const onChangeEndRef = useRef(onChangeEnd);
+  onChangeEndRef.current = onChangeEnd;
+  const commitOnReleaseRef = useRef(commitOnRelease);
+  commitOnReleaseRef.current = commitOnRelease;
+
+  useEffect(() => {
+    return () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      if (!commitOnReleaseRef.current) {
+        onChangeEndRef.current?.();
+      }
+    };
+  }, []);
   const safeMax = max > min ? max : min + 1;
   const safeStep = step > 0 && Number.isFinite(step) ? step : 1;
   const activeValue = draftValue !== null ? draftValue : value;
@@ -105,6 +120,7 @@ export function Slider({
     }
     if (next === null) return;
     event.preventDefault();
+    event.stopPropagation();
     const stepped = roundStepped(Math.min(safeMax, Math.max(min, next)), min, safeStep);
     onChangeStart?.();
     onChange(stepped);

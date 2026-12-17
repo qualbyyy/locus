@@ -42,6 +42,7 @@ export function LiveSliderRow({
         min={min}
         max={max}
         step={step}
+        commitOnRelease={false}
         ariaLabel={label}
         formatValue={(v) => `${v}${unit}`}
         onPreviewChange={setPreviewVal}

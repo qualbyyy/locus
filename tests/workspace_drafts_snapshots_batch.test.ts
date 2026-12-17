@@ -15,6 +15,7 @@ import {
   replaceTextInLayers,
   resetDocument,
   undoCommand,
+  updateArtboard,
   updateGuide,
   updateLayerEffects,
 } from '../src/core/commands';
@@ -305,6 +306,24 @@ describe('26.12.3 Phase 2: Snapshots, Batch Export, Local Palette & Live Hover',
 
     expect(deleteSceneSnapshot(snap.id)).toBe(true);
     expect(useEditorStore.getState().scene.snapshots).toBeUndefined();
+  });
+
+  it('restoreSceneSnapshot clears unit and print when absent in snapshot', () => {
+    resetDocument({ name: 'Unit Print Snap', width: 800, height: 600 });
+    expect(useEditorStore.getState().scene.unit).toBeUndefined();
+    expect(useEditorStore.getState().scene.print).toBeUndefined();
+
+    const snap = createSceneSnapshot('До печати');
+    updateArtboard({
+      unit: 'mm',
+      print: { bleedMm: 3, safeMarginMm: 5, colorMode: 'cmyk' },
+    });
+    expect(useEditorStore.getState().scene.unit).toBe('mm');
+    expect(useEditorStore.getState().scene.print?.colorMode).toBe('cmyk');
+
+    expect(restoreSceneSnapshot(snap.id)).toBe(true);
+    expect(useEditorStore.getState().scene.unit).toBeUndefined();
+    expect(useEditorStore.getState().scene.print).toBeUndefined();
   });
 
   it('extracts distinct dominant colors via median-cut without AI', () => {

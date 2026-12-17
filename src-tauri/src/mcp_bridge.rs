@@ -29,7 +29,7 @@ pub struct BridgeInfo {
     pub discovery_path: Option<String>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DiscoveryRecord {
     pid: u32,
@@ -127,7 +127,15 @@ impl McpBridgeState {
             return;
         };
         rt.shutdown.store(true, Ordering::SeqCst);
-        let _ = std::fs::remove_file(&rt.discovery_path);
+        // Удаляем discovery-файл только если он всё ещё принадлежит этому процессу/порту.
+        let owned_discovery = std::fs::read(&rt.discovery_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<DiscoveryRecord>(&bytes).ok())
+            .map(|rec| rec.pid == std::process::id() && rec.port == rt.port)
+            .unwrap_or(false);
+        if owned_discovery {
+            let _ = std::fs::remove_file(&rt.discovery_path);
+        }
         // Будим блокирующий accept(), чтобы фоновый поток чисто завершился.
         let addr = SocketAddr::from(([127, 0, 0, 1], rt.port));
         let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(150));
@@ -248,7 +256,7 @@ fn write_discovery_file(path: &Path, record: &DiscoveryRecord) -> std::io::Resul
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        let tmp_path = path.with_extension("json.tmp");
+        let tmp_path = path.with_file_name(format!("mcp-bridge.{}.tmp", record.pid));
         {
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
@@ -264,7 +272,7 @@ fn write_discovery_file(path: &Path, record: &DiscoveryRecord) -> std::io::Resul
 
     #[cfg(not(unix))]
     {
-        let tmp_path = path.with_extension("json.tmp");
+        let tmp_path = path.with_file_name(format!("mcp-bridge.{}.tmp", record.pid));
         std::fs::write(&tmp_path, &json)?;
         let _ = std::fs::remove_file(path);
         std::fs::rename(&tmp_path, path)?;

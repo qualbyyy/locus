@@ -70,10 +70,17 @@ export const useAiModelsStore = create<AiModelsState>((set, get) => ({
     set({ fetchingProvider: provider, fetchError: null });
     try {
       const models = await fetchProviderModels(ai, signal);
-      if (signal?.aborted) return models;
+      if (signal?.aborted) {
+        set((state) => (state.fetchingProvider === provider ? { fetchingProvider: null } : state));
+        return models;
+      }
       const next = { ...get().fetchedModelsMap, [provider]: models };
       savePersistedModels(next);
-      set({ fetchedModelsMap: next, fetchingProvider: null, fetchError: null });
+      set((state) => ({
+        fetchedModelsMap: next,
+        fetchingProvider: state.fetchingProvider === provider ? null : state.fetchingProvider,
+        fetchError: null,
+      }));
       return models;
     } catch (err) {
       if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
@@ -81,7 +88,10 @@ export const useAiModelsStore = create<AiModelsState>((set, get) => ({
         return [];
       }
       const message = err instanceof Error ? err.message : 'Не удалось загрузить список моделей';
-      set({ fetchingProvider: null, fetchError: message });
+      set((state) => ({
+        fetchingProvider: state.fetchingProvider === provider ? null : state.fetchingProvider,
+        fetchError: message,
+      }));
       throw err;
     }
   },

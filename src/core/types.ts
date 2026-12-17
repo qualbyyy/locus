@@ -473,6 +473,8 @@ export interface SceneSnapshot {
     height: number;
     dpi: number;
     background: string;
+    unit?: DocumentUnit;
+    print?: PrintSettings;
     artboards?: Artboard[];
     swatches?: ColorSwatch[];
     textStyles?: TextStyle[];

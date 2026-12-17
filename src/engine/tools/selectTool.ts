@@ -19,6 +19,7 @@ import {
 } from '../../core/layerTree';
 import {
   applyMatrixToPoint,
+  applyMatrixToVector,
   clamp,
   computeLayerBBoxWithMatrix,
   getLayerMatrix,
@@ -31,7 +32,7 @@ import { setSmartSelectionGap } from '../../core/smartSelection';
 import { pauseHistory, resumeHistory, useEditorStore } from '../../core/store';
 import type { BBox, CornerRadius, ImageCrop, Layer, Scene, SubPath } from '../../core/types';
 import { normalizeCornerRadii } from '../geometry';
-import { resolveLayerLocalBBox } from '../geometryBounds';
+import { resolveLayerLocalBBox, resolveLayerWorldBBox } from '../geometryBounds';
 import {
   findTopLayerAtPoint,
   getLineEndpointHit,
@@ -108,7 +109,7 @@ type CornerRadiusDragMode = {
   startPoint: { x: number; y: number };
   startRadii: [number, number, number, number];
   maxRadius: number;
-  scaleFactor: number;
+  invWorldM: Matrix2D;
   lastValue: CornerRadius;
   baseScene: Scene;
   hasMoved: boolean;
@@ -118,6 +119,7 @@ type SmartGapDragMode = {
   kind: 'smart-gap';
   axis: 'horizontal' | 'vertical';
   orderedIds: string[];
+  invScopeM: Matrix2D;
   startGap: number;
   lastGap: number;
   baseScene: Scene;
@@ -166,12 +168,14 @@ export function createSelectTool(): CanvasToolController {
   let drag: DragMode | null = null;
   let draftOverrides = new Map<string, Partial<Layer>>();
   let lastHoveredMaskId: string | null = null;
+  let lastRedlineTarget: BBox | null = null;
   let suppressCropEnterUntil = 0;
 
   const reset = (ctx?: ToolContext) => {
     drag = null;
     draftOverrides = new Map();
     lastHoveredMaskId = null;
+    lastRedlineTarget = null;
     if (ctx) {
       endDragLod(ctx);
       ctx.redrawOverlay({
@@ -179,6 +183,7 @@ export function createSelectTool(): CanvasToolController {
         dragLodActive: false,
         marquee: null,
         hoveredMaskId: null,
+        redlineTarget: null,
         guides: null,
         draggingGuide: null,
       });
@@ -298,7 +303,7 @@ export function createSelectTool(): CanvasToolController {
             startPoint: { ...event.point },
             startRadii: radii,
             maxRadius: Math.min(targetLayer.width, targetLayer.height) / 2,
-            scaleFactor: 1,
+            invWorldM: invertMatrix(getLayerWorldMatrix(state.scene.layers, targetLayer.id)),
             lastValue: targetLayer.cornerRadius ?? 0,
             baseScene: state.scene,
             hasMoved: false,
@@ -316,10 +321,6 @@ export function createSelectTool(): CanvasToolController {
           });
           const currentR = getPathCornerRadius(targetLayer).radius;
           const maxRadius = Math.max(0, Math.min(localBox.width, localBox.height) / 2);
-          const scaleFactor = Math.max(
-            0.05,
-            (Math.abs(targetLayer.scaleX) + Math.abs(targetLayer.scaleY)) / 2
-          );
           pauseHistory();
           drag = {
             kind: 'corner-radius',
@@ -329,7 +330,7 @@ export function createSelectTool(): CanvasToolController {
             startPoint: { ...event.point },
             startRadii: [currentR, currentR, currentR, currentR],
             maxRadius,
-            scaleFactor,
+            invWorldM: invertMatrix(getLayerWorldMatrix(state.scene.layers, targetLayer.id)),
             lastValue: currentR,
             baseScene: state.scene,
             hasMoved: false,
@@ -339,11 +340,16 @@ export function createSelectTool(): CanvasToolController {
       }
 
       if (hitData?.smartGapHandle) {
+        const firstId = hitData.smartGapHandle.orderedIds[0];
+        const scopeM = firstId
+          ? getParentWorldMatrix(state.scene.layers, firstId)
+          : IDENTITY_MATRIX;
         pauseHistory();
         drag = {
           kind: 'smart-gap',
           axis: hitData.smartGapHandle.axis,
           orderedIds: hitData.smartGapHandle.orderedIds,
+          invScopeM: invertMatrix(scopeM),
           startGap: hitData.smartGapHandle.gap,
           lastGap: hitData.smartGapHandle.gap,
           baseScene: state.scene,
@@ -540,11 +546,13 @@ export function createSelectTool(): CanvasToolController {
       }
 
       if (drag.kind === 'corner-radius') {
-        const dx = event.point.x - drag.startPoint.x;
-        const dy = event.point.y - drag.startPoint.y;
+        const localDelta = applyMatrixToVector(drag.invWorldM, {
+          x: event.point.x - drag.startPoint.x,
+          y: event.point.y - drag.startPoint.y,
+        });
         const inwardSignX = drag.cornerIdx === 0 || drag.cornerIdx === 3 ? 1 : -1;
         const inwardSignY = drag.cornerIdx === 0 || drag.cornerIdx === 1 ? 1 : -1;
-        const delta = ((dx * inwardSignX + dy * inwardSignY) * 0.5) / drag.scaleFactor;
+        const delta = (localDelta.x * inwardSignX + localDelta.y * inwardSignY) * 0.5;
         const nextR = Math.round(
           clamp(drag.startRadii[drag.cornerIdx] + delta, 0, drag.maxRadius)
         );
@@ -569,10 +577,11 @@ export function createSelectTool(): CanvasToolController {
       }
 
       if (drag.kind === 'smart-gap') {
-        const delta =
-          drag.axis === 'horizontal'
-            ? event.point.x - drag.startPoint.x
-            : event.point.y - drag.startPoint.y;
+        const localDelta = applyMatrixToVector(drag.invScopeM, {
+          x: event.point.x - drag.startPoint.x,
+          y: event.point.y - drag.startPoint.y,
+        });
+        const delta = drag.axis === 'horizontal' ? localDelta.x : localDelta.y;
         drag.hasMoved = true;
         drag.lastGap = Math.max(0, Math.round(drag.startGap + delta));
         setSmartSelectionGap(drag.orderedIds, drag.axis, drag.lastGap);
@@ -677,9 +686,9 @@ export function createSelectTool(): CanvasToolController {
       let nextRedlineTarget: BBox | null = null;
       if (event.altKey && state.selectedIds.length > 0) {
         if (hitLayer && !state.selectedIds.includes(hitLayer.id)) {
-          nextRedlineTarget = computeLayerBBoxWithMatrix(
+          nextRedlineTarget = resolveLayerWorldBBox(
             hitLayer,
-            IDENTITY_MATRIX,
+            getParentWorldMatrix(state.scene.layers, hitLayer.id),
             state.scene.layers
           );
         } else {
@@ -693,8 +702,18 @@ export function createSelectTool(): CanvasToolController {
         }
       }
 
-      if (nextHoveredMaskId !== lastHoveredMaskId || event.altKey || nextRedlineTarget !== null) {
+      const redlineChanged =
+        (nextRedlineTarget === null) !== (lastRedlineTarget === null) ||
+        (nextRedlineTarget !== null &&
+          lastRedlineTarget !== null &&
+          (nextRedlineTarget.x !== lastRedlineTarget.x ||
+            nextRedlineTarget.y !== lastRedlineTarget.y ||
+            nextRedlineTarget.width !== lastRedlineTarget.width ||
+            nextRedlineTarget.height !== lastRedlineTarget.height));
+
+      if (nextHoveredMaskId !== lastHoveredMaskId || redlineChanged) {
         lastHoveredMaskId = nextHoveredMaskId;
+        lastRedlineTarget = nextRedlineTarget;
         ctx.redrawOverlay({
           hoveredMaskId: nextHoveredMaskId,
           redlineTarget: nextRedlineTarget,

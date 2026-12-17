@@ -149,7 +149,7 @@ export function smoothLayers(layerIds: string[], factor = 1): Scene {
 }
 
 export function roundCornersLayers(layerIds: string[], radius: number): Scene {
-  if (layerIds.length === 0 || radius <= 0) {
+  if (layerIds.length === 0 || !Number.isFinite(radius) || radius <= 0) {
     return useEditorStore.getState().scene;
   }
   return updateLayers(layerIds, (layer) => {
@@ -166,6 +166,9 @@ export function wobbleLayers(
   intensity: number,
   seed?: number
 ): Scene {
+  if (layerIds.length === 0 || !Number.isFinite(intensity) || intensity < 0) {
+    return useEditorStore.getState().scene;
+  }
   let offsetSeed = seed;
   return updateLayers(layerIds, (layer) => {
     if (layer.type !== 'path' || layer.locked) return layer;

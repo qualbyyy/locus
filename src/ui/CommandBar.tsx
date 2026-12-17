@@ -438,22 +438,34 @@ export function CommandBar({
   }, [activeReferencePalette]);
 
   const handleCopyHex = useCallback((hex: string) => {
-    void navigator.clipboard?.writeText(hex);
-    setCopiedHex(hex);
-    window.setTimeout(() => {
-      if (mountedRef.current) {
-        setCopiedHex((prev) => (prev === hex ? null : prev));
-      }
-    }, 1200);
+    const clip = navigator.clipboard?.writeText?.(hex);
+    if (!clip) return;
+    void clip
+      .then(() => {
+        if (!mountedRef.current) return;
+        setCopiedHex(hex);
+        window.setTimeout(() => {
+          if (mountedRef.current) {
+            setCopiedHex((prev) => (prev === hex ? null : prev));
+          }
+        }, 1200);
+      })
+      .catch(() => {});
   }, []);
 
   const handleCopyAnswer = useCallback(() => {
     if (!answer) return;
-    void navigator.clipboard?.writeText(answer);
-    setCopiedAnswer(true);
-    window.setTimeout(() => {
-      if (mountedRef.current) setCopiedAnswer(false);
-    }, 1400);
+    const clip = navigator.clipboard?.writeText?.(answer);
+    if (!clip) return;
+    void clip
+      .then(() => {
+        if (!mountedRef.current) return;
+        setCopiedAnswer(true);
+        window.setTimeout(() => {
+          if (mountedRef.current) setCopiedAnswer(false);
+        }, 1400);
+      })
+      .catch(() => {});
   }, [answer]);
 
   const attachBrowserFiles = useCallback(

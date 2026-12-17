@@ -418,6 +418,7 @@ export function ColorField({
                   else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') delta = 0.02;
                   if (delta === 0) return;
                   event.preventDefault();
+                  event.stopPropagation();
                   commitHsv({
                     h: hsv.h,
                     s: hsv.s,

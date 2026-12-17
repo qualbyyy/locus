@@ -1,6 +1,7 @@
 import { useEditorStore } from '../store';
 import type { Scene, SceneSnapshot } from '../types';
 import { commitScene, createLayerId, validateSelectionAgainstScene } from './helpers';
+import { clearImageCropSessionState } from './imageCrop';
 
 const MAX_SCENE_SNAPSHOTS = 30;
 
@@ -10,6 +11,8 @@ function cloneSnapshotData(scene: Scene): SceneSnapshot['data'] {
     height: scene.height,
     dpi: scene.dpi,
     background: scene.background,
+    ...(scene.unit ? { unit: scene.unit } : {}),
+    ...(scene.print ? { print: scene.print } : {}),
     ...(scene.artboards ? { artboards: scene.artboards } : {}),
     ...(scene.swatches ? { swatches: scene.swatches } : {}),
     ...(scene.textStyles ? { textStyles: scene.textStyles } : {}),
@@ -47,6 +50,7 @@ export function restoreSceneSnapshot(snapshotId: string): boolean {
   const target = state.scene.snapshots?.find((s) => s.id === snapshotId);
   if (!target) return false;
 
+  const prevScene = state.scene;
   const restored = structuredClone(target.data);
 
   const nextScene = commitScene((scene) => ({
@@ -55,6 +59,8 @@ export function restoreSceneSnapshot(snapshotId: string): boolean {
     height: restored.height,
     dpi: restored.dpi,
     background: restored.background,
+    unit: restored.unit,
+    print: restored.print,
     artboards: restored.artboards,
     swatches: restored.swatches,
     textStyles: restored.textStyles,
@@ -62,6 +68,9 @@ export function restoreSceneSnapshot(snapshotId: string): boolean {
     layers: restored.layers,
   }));
 
+  if (nextScene === prevScene) return false;
+  clearImageCropSessionState();
+  useEditorStore.setState({ croppingImageId: null, cropAspectRatio: null });
   validateSelectionAgainstScene(nextScene);
   return true;
 }

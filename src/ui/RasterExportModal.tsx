@@ -64,26 +64,31 @@ export function RasterExportModal({
   const [isExporting, setIsExporting] = useState(false);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const initArgsRef = useRef({ activeArtboardId, initialFormat, initialScope, selectedCount: selectedIds.length });
+  initArgsRef.current = { activeArtboardId, initialFormat, initialScope, selectedCount: selectedIds.length };
 
   useEffect(() => {
     if (!isOpen) return;
-    setFormat(initialFormat);
-    setSelectedArtboardId(activeArtboardId);
-    setBackgroundColor(getActiveArtboard(sceneRef.current, activeArtboardId).background || '#ffffff');
-    setScope(selectedIds.length > 0 ? initialScope : 'artboard');
-  }, [activeArtboardId, initialFormat, initialScope, isOpen, selectedIds.length]);
+    const init = initArgsRef.current;
+    setFormat(init.initialFormat);
+    setSelectedArtboardId(init.activeArtboardId);
+    setBackgroundColor(getActiveArtboard(sceneRef.current, init.activeArtboardId).background || '#ffffff');
+    setScope(init.selectedCount > 0 ? init.initialScope : 'artboard');
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const baseSize = useMemo(() => {
     if (scope === 'selection' && selectedIds.length > 0) {

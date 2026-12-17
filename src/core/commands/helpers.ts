@@ -201,7 +201,8 @@ export function replaceLayersAtHighestIndex(
   replacementLayers: Layer[],
   anchorLayerId?: string
 ): void {
-  commitScene((scene) => {
+  const prevScene = useEditorStore.getState().scene;
+  const nextScene = commitScene((scene) => {
     const flat = flattenLayers(scene.layers);
     let anchor = anchorLayerId && targetIds.has(anchorLayerId) ? anchorLayerId : '';
     if (!anchor) {
@@ -233,6 +234,8 @@ export function replaceLayersAtHighestIndex(
     const reconciled = reconcileLayerRefs(next, true);
     return { ...scene, layers: reconciled };
   });
+
+  if (nextScene === prevScene) return;
 
   useEditorStore.setState({
     selectedIds: replacementLayers.map((l) => l.id),

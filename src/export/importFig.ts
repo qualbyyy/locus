@@ -962,8 +962,8 @@ async function convertFigNodeToLayer(
 
   /* ── TEXT ───────────────────────────────────────────────────────────────── */
   if (node.type === 'TEXT') {
-    const content = node.textData?.characters?.trim() ?? '';
-    if (!content) return null;
+    const content = node.textData?.characters ?? '';
+    if (!content.trim()) return null;
     const fontSize = clamp(Math.round(node.fontSize ?? 16), 6, 600);
     const fontStyleRaw = node.fontName?.style ?? '';
     const isBold = /bold|semibold|semi bold|demibold|heavy|black|extrabold|700|800|900/i.test(

@@ -576,7 +576,7 @@ export function duplicateLayers(
     const duplicateInList = (layers: Layer[]): Layer[] => {
       let changed = false;
       const walked = layers.map((raw) => {
-        if (isContainerLayer(raw)) {
+        if (isContainerLayer(raw) && !sourceSet.has(raw.id)) {
           const nextChildren = duplicateInList(raw.children);
           if (nextChildren !== raw.children) {
             changed = true;

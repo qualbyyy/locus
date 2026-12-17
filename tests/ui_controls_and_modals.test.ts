@@ -18,7 +18,14 @@ vi.mock('../src/platform/io', async (importOriginal) => {
 import { useGlobalShortcuts } from '../src/app/useGlobalShortcuts';
 import { useAiTaskStore } from '../src/ai/taskStore';
 import { DEFAULT_RUNTIME_POLICY, useRuntimePolicyStore } from '../src/core/runtimePolicy';
-import { createShapeLayer, resetDocument } from '../src/core/commands';
+import {
+  createShapeLayer,
+  deleteLayers,
+  resetDocument,
+  undoCommand,
+  updateLayerEffects,
+  updateLayers,
+} from '../src/core/commands';
 import { useSettingsStore } from '../src/core/settings';
 import { matchShortcut } from '../src/core/shortcuts';
 import { useEditorStore } from '../src/core/store';
@@ -35,6 +42,8 @@ import { QrCodeModal } from '../src/ui/QrCodeModal';
 import { LayersPanel } from '../src/ui/LayersPanel';
 import { MenuBar, type MenuBarActions, type MenuBarState } from '../src/ui/MenuBar';
 import { SettingsModal } from '../src/ui/SettingsModal';
+import { ScrubPill } from '../src/ui/controls';
+import { InspectorEffects } from '../src/ui/inspector/InspectorEffects';
 import { InspectorTransform } from '../src/ui/inspector/InspectorTransform';
 
 (
@@ -908,5 +917,157 @@ describe('UI controls, modals, panels, and shortcut regressions', () => {
     renderModal(root, true, widerScene);
     expect(sizeInput(container).value).toBe('560');
     act(() => root.unmount());
+  });
+
+  it('InspectorEffects resumes history and preserves Undo when live Slider unmounts mid-drag', () => {
+    resetDocument({ name: 'Effects Drag', width: 800, height: 600 });
+    const shape = createShapeLayer({ preset: 'rect', x: 100, y: 100, width: 80, height: 80 });
+    updateLayerEffects([shape.id], { blur: 4 });
+    const withBlur = useEditorStore.getState().scene.layers[0];
+    expect(withBlur.effects?.blur).toBe(4);
+
+    const { container, root } = mountUi(
+      createElement(InspectorEffects, {
+        layers: [withBlur],
+        focusedEffect: null,
+        onConsumeFocus: vi.fn(),
+        onUpdateEffects: updateLayerEffects,
+      })
+    );
+
+    const expandBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Размытие по Гауссу')
+    ) as HTMLButtonElement;
+    expect(expandBtn).toBeTruthy();
+    act(() => {
+      expandBtn.click();
+    });
+
+    const slider = container.querySelector('[role="slider"]') as HTMLElement;
+    expect(slider).toBeTruthy();
+    const track = slider.firstElementChild as HTMLElement;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 114,
+      bottom: 14,
+      width: 114,
+      height: 14,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    act(() => {
+      slider.dispatchEvent(new MouseEvent('pointerdown', { clientX: 57, bubbles: true }));
+      slider.dispatchEvent(new MouseEvent('pointermove', { clientX: 87, bubbles: true }));
+    });
+
+    expect(useEditorStore.temporal.getState().isTracking).toBe(false);
+    expect(useEditorStore.getState().scene.layers[0].effects?.blur).toBeGreaterThan(4);
+
+    // Simulate Undo (Ctrl+Z) mid-drag before pointerup, unmounting the blur Slider
+    act(() => {
+      undoCommand();
+      const undoneLayer = useEditorStore.getState().scene.layers[0];
+      root.render(
+        createElement(InspectorEffects, {
+          layers: [undoneLayer],
+          focusedEffect: null,
+          onConsumeFocus: vi.fn(),
+          onUpdateEffects: updateLayerEffects,
+        })
+      );
+    });
+
+    expect(useEditorStore.temporal.getState().isTracking).toBe(true);
+    expect(useEditorStore.getState().scene.layers[0].effects?.blur).toBeUndefined();
+
+    // Subsequent edits still record cleanly in Undo history
+    const pastBefore = useEditorStore.temporal.getState().pastStates.length;
+    updateLayerEffects([shape.id], { blur: 8 });
+    expect(useEditorStore.temporal.getState().pastStates.length).toBe(pastBefore + 1);
+    act(() => root.unmount());
+  });
+
+  it('ScrubPill does not resurrect deleted layer or stick pauseHistory when unmounted mid-drag', () => {
+    resetDocument({ name: 'ScrubPill Drag', width: 800, height: 600 });
+    const shape = createShapeLayer({ preset: 'rect', x: 100, y: 100, width: 80, height: 80 });
+
+    const { container, root } = mountUi(
+      createElement(ScrubPill, {
+        label: 'Угол',
+        value: 0,
+        min: -180,
+        max: 180,
+        step: 1,
+        onChange: (next) => updateLayers([shape.id], { rotation: next }),
+      })
+    );
+
+    const pill = container.querySelector('[role="slider"]') as HTMLElement;
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 28,
+      width: 100,
+      height: 28,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    act(() => {
+      pill.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 20, bubbles: true }));
+      pill.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientX: 45, bubbles: true }));
+    });
+    expect(useEditorStore.temporal.getState().isTracking).toBe(false);
+    expect(useEditorStore.getState().scene.layers[0].rotation).toBe(90);
+
+    // Delete layer mid-drag and unmount ScrubPill
+    act(() => {
+      deleteLayers([shape.id]);
+      root.unmount();
+    });
+
+    expect(useEditorStore.getState().scene.layers).toHaveLength(0);
+    expect(useEditorStore.temporal.getState().isTracking).toBe(true);
+
+    // Normal scrub still records as 1 Undo step
+    const shape2 = createShapeLayer({ preset: 'rect', x: 50, y: 50, width: 40, height: 40 });
+    const mount2 = mountUi(
+      createElement(ScrubPill, {
+        label: 'Угол',
+        value: 0,
+        min: -180,
+        max: 180,
+        step: 1,
+        onChange: (next) => updateLayers([shape2.id], { rotation: next }),
+      })
+    );
+    const pill2 = mount2.container.querySelector('[role="slider"]') as HTMLElement;
+    vi.spyOn(pill2, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 28,
+      width: 100,
+      height: 28,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    const pastBefore = useEditorStore.temporal.getState().pastStates.length;
+    act(() => {
+      pill2.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 10, bubbles: true }));
+      pill2.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientX: 20, bubbles: true }));
+      pill2.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientX: 35, bubbles: true }));
+      pill2.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientX: 35, bubbles: true }));
+    });
+    expect(useEditorStore.temporal.getState().isTracking).toBe(true);
+    expect(useEditorStore.temporal.getState().pastStates.length).toBe(pastBefore + 1);
+    expect(useEditorStore.getState().scene.layers[0].rotation).toBe(90);
+    act(() => mount2.root.unmount());
   });
 });

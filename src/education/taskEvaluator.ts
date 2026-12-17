@@ -532,6 +532,14 @@ export async function parseLocusTaskBytes(bytes: Uint8Array): Promise<LocusTask>
   if (!entry) {
     throw new Error('В архиве .locus-task не найден файл task.json');
   }
+  const declaredTaskSize = (entry as { _data?: { uncompressedSize?: number } })._data
+    ?.uncompressedSize;
+  if (
+    typeof declaredTaskSize === 'number' &&
+    declaredTaskSize > MAX_TASK_JSON_BYTES
+  ) {
+    throw new Error('Файл task.json в задании слишком большой');
+  }
   const data = await entry.async('uint8array');
   if (data.byteLength > MAX_TASK_JSON_BYTES) {
     throw new Error('Файл task.json в задании слишком большой');

@@ -297,7 +297,7 @@ export function addArtboard(
   init?: Partial<Omit<Artboard, 'id'>>
 ): Artboard {
   const activeId = useEditorStore.getState().activeArtboardId;
-  let created!: Artboard;
+  let created: Artboard | null = null;
 
   commitScene((scene) => {
     const base = getSceneArtboards(scene);
@@ -324,7 +324,10 @@ export function addArtboard(
     };
   });
 
-  useEditorStore.setState({ activeArtboardId: created.id });
+  if (!created) {
+    return getActiveArtboard(useEditorStore.getState().scene, activeId);
+  }
+  useEditorStore.setState({ activeArtboardId: (created as Artboard).id });
   return created;
 }
 
@@ -634,7 +637,6 @@ export function deleteArtboard(artboardId: string): boolean {
 
     deleted = true;
     const first = next[0];
-    fallbackId = first.id;
     const keepArray =
       next.length > 1 ||
       first.x !== 0 ||
@@ -643,6 +645,7 @@ export function deleteArtboard(artboardId: string): boolean {
       Boolean(first.layoutGrid) ||
       Boolean(first.foldLines?.length) ||
       Boolean(first.compositionOverlay && first.compositionOverlay !== 'none');
+    fallbackId = keepArray ? first.id : PRIMARY_ARTBOARD_ID;
 
     const result: Scene = {
       ...scene,

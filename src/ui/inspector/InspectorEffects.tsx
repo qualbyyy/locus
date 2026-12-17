@@ -189,20 +189,11 @@ export function InspectorEffects({
 
   const dragStateRef = useRef<{
     baseScene: Scene;
+    lastLiveScene: Scene;
     documentSessionId: number;
     ids: string[];
     latestPatch: Partial<LayerEffects> | null;
   } | null>(null);
-
-  // Resume temporal history safely if unmounted mid-drag
-  useEffect(() => {
-    return () => {
-      if (dragStateRef.current) {
-        dragStateRef.current = null;
-        resumeHistory();
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -263,6 +254,7 @@ export function InspectorEffects({
     pauseHistory();
     dragStateRef.current = {
       baseScene: st.scene,
+      lastLiveScene: st.scene,
       documentSessionId: st.documentSessionId,
       ids: [...layerIds],
       latestPatch: null,
@@ -271,12 +263,22 @@ export function InspectorEffects({
 
   const applyLivePatch = useCallback(
     (patch: Partial<LayerEffects>) => {
-      if (!dragStateRef.current) {
+      const active = dragStateRef.current;
+      if (!active) {
         onUpdateEffects(layerIds, patch);
         return;
       }
-      dragStateRef.current.latestPatch = patch;
-      const idSet = new Set(dragStateRef.current.ids);
+      const current = useEditorStore.getState();
+      if (
+        current.documentSessionId !== active.documentSessionId ||
+        current.scene !== active.lastLiveScene
+      ) {
+        dragStateRef.current = null;
+        resumeHistory();
+        return;
+      }
+      active.latestPatch = patch;
+      const idSet = new Set(active.ids);
       useEditorStore.setState((state) => ({
         scene: {
           ...state.scene,
@@ -287,6 +289,7 @@ export function InspectorEffects({
         },
         isDirty: true,
       }));
+      active.lastLiveScene = useEditorStore.getState().scene;
     },
     [layerIds, onUpdateEffects]
   );
@@ -295,16 +298,28 @@ export function InspectorEffects({
     const active = dragStateRef.current;
     if (!active) return;
     dragStateRef.current = null;
-    const sameSession =
-      useEditorStore.getState().documentSessionId === active.documentSessionId;
-    if (sameSession) {
+    const state = useEditorStore.getState();
+    const isUninterrupted =
+      state.documentSessionId === active.documentSessionId &&
+      state.scene === active.lastLiveScene;
+    if (isUninterrupted && active.latestPatch) {
       useEditorStore.setState({ scene: active.baseScene });
     }
     resumeHistory();
-    if (sameSession && active.latestPatch) {
+    if (isUninterrupted && active.latestPatch) {
       onUpdateEffects(active.ids, active.latestPatch);
     }
   }, [onUpdateEffects]);
+
+  const commitLiveDragRef = useRef(commitLiveDrag);
+  commitLiveDragRef.current = commitLiveDrag;
+
+  // Commit or abort live drag safely if unmounted mid-drag
+  useEffect(() => {
+    return () => {
+      commitLiveDragRef.current();
+    };
+  }, []);
 
   const fieldCallbacks: EffectFieldCallbacks = useMemo(
     () => ({

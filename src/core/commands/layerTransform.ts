@@ -252,12 +252,18 @@ export function flipLayers(
           ? { x: 2 * pivotWorld.x - worldCenter.x, y: worldCenter.y }
           : { x: worldCenter.x, y: 2 * pivotWorld.y - worldCenter.y };
       const localPos = applyMatrixToPoint(invertMatrix(parentM), mirroredWorld);
+      const parentDet = parentM.a * parentM.d - parentM.b * parentM.c;
+      const parentAngleDeg = (Math.atan2(parentM.b, parentM.a) * 180) / Math.PI;
+      const flippedRotation =
+        parentDet < 0
+          ? -(layer.rotation - 2 * parentAngleDeg)
+          : -(layer.rotation + 2 * parentAngleDeg);
       if (axis === 'horizontal') {
         return {
           ...layer,
           x: localPos.x,
           y: localPos.y,
-          rotation: -layer.rotation,
+          rotation: flippedRotation,
           scaleX: -layer.scaleX,
         };
       }
@@ -265,7 +271,7 @@ export function flipLayers(
         ...layer,
         x: localPos.x,
         y: localPos.y,
-        rotation: -layer.rotation,
+        rotation: flippedRotation,
         scaleY: -layer.scaleY,
       };
     });
@@ -293,7 +299,7 @@ export function mirrorDuplicateLayers(
     const mirrorInList = (layers: Layer[]): Layer[] => {
       let changed = false;
       const walked = layers.map((raw) => {
-        if (isContainerLayer(raw)) {
+        if (isContainerLayer(raw) && !(sourceSet.has(raw.id) && !raw.locked)) {
           const nextChildren = mirrorInList(raw.children);
           if (nextChildren !== raw.children) {
             changed = true;
@@ -326,9 +332,14 @@ export function mirrorDuplicateLayers(
             ? { x: abCenterX * 2 - worldPt.x, y: worldPt.y }
             : { x: worldPt.x, y: abCenterY * 2 - worldPt.y };
         const localPt = applyMatrixToPoint(invertMatrix(pMat), mirroredWorld);
+        const parentDet = pMat.a * pMat.d - pMat.b * pMat.c;
+        const parentAngleDeg = (Math.atan2(pMat.b, pMat.a) * 180) / Math.PI;
         copy.x = localPt.x;
         copy.y = localPt.y;
-        copy.rotation = -orig.rotation;
+        copy.rotation =
+          parentDet < 0
+            ? -(orig.rotation - 2 * parentAngleDeg)
+            : -(orig.rotation + 2 * parentAngleDeg);
         if (axis === 'horizontal') copy.scaleX = -orig.scaleX;
         else copy.scaleY = -orig.scaleY;
         cloneByOrigId.set(orig.id, copy);
@@ -375,10 +386,14 @@ export function repeatLayers(
   layerIds: string[],
   opts: RepeatLayersOptions
 ): Layer[] {
-  if (layerIds.length === 0) return [];
+  if (layerIds.length === 0 || !Number.isFinite(opts.count)) return [];
   const count = clamp(Math.round(opts.count), 2, 40);
-  const gap = Math.max(0, opts.gap ?? 20);
-  const columns = clamp(Math.round(opts.columns ?? 3), 2, 10);
+  const gap = Number.isFinite(opts.gap) ? Math.max(0, opts.gap!) : 20;
+  const columns = clamp(
+    Math.round(Number.isFinite(opts.columns) ? opts.columns! : 3),
+    2,
+    10
+  );
   const sourceSet = new Set(layerIds);
   const created: Layer[] = [];
   const activeArtboardId = useEditorStore.getState().activeArtboardId;
@@ -394,7 +409,7 @@ export function repeatLayers(
       const next: Layer[] = [];
       for (const rawLayer of layers) {
         let layer = rawLayer;
-        if (isContainerLayer(layer)) {
+        if (isContainerLayer(layer) && !(sourceSet.has(layer.id) && !layer.locked)) {
           const nextChildren = repeatInList(layer.children);
           if (nextChildren !== layer.children) {
             layer = { ...layer, children: nextChildren };
@@ -413,11 +428,12 @@ export function repeatLayers(
         const stepY = box.height + gap;
         const rows = Math.ceil(count / columns);
         const baseRadius =
-          opts.radius ??
-          Math.max(
-            Math.hypot(center.x - artboardCenter.x, center.y - artboardCenter.y),
-            Math.max(box.width, box.height) / 2
-          );
+          opts.radius !== undefined && Number.isFinite(opts.radius)
+            ? Math.max(0, opts.radius)
+            : Math.max(
+                Math.hypot(center.x - artboardCenter.x, center.y - artboardCenter.y),
+                Math.max(box.width, box.height) / 2
+              );
         const baseAngle = Math.atan2(
           center.y - artboardCenter.y,
           center.x - artboardCenter.x
@@ -487,7 +503,15 @@ export function placeLayersInBounds(
   box: { x: number; y: number; width: number; height: number },
   mode: 'fit' | 'fill' = 'fit'
 ): Scene {
-  if (layerIds.length === 0 || box.width <= 0 || box.height <= 0) {
+  if (
+    layerIds.length === 0 ||
+    !Number.isFinite(box.x) ||
+    !Number.isFinite(box.y) ||
+    !Number.isFinite(box.width) ||
+    !Number.isFinite(box.height) ||
+    box.width <= 0 ||
+    box.height <= 0
+  ) {
     return useEditorStore.getState().scene;
   }
   const idSet = new Set(layerIds);

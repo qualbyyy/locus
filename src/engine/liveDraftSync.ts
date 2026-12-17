@@ -4,6 +4,7 @@ import {
   flattenLayers,
   mapLayerTree,
 } from '../core/layerTree';
+import { IDENTITY_MATRIX } from '../core/math';
 import { isGradientPaint } from '../core/paint';
 import { resolvePerformanceConfig } from '../core/performance';
 import { useSettingsStore } from '../core/settings';
@@ -181,7 +182,18 @@ export function applyDraftToPaper(
         isGradientPaint(merged.fill) ||
         isGradientPaint(merged.stroke?.color))
     ) {
-      applyPathStyleToPaperItem(ctx.scope, item, merged as PathLayer);
+      const isRasterWrapper =
+        item instanceof ctx.scope.Group &&
+        item.children.some((c) => c instanceof ctx.scope.Raster);
+      if (!isRasterWrapper) {
+        applyPathStyleToPaperItem(
+          ctx.scope,
+          item,
+          merged as PathLayer,
+          undefined,
+          item instanceof ctx.scope.Group ? IDENTITY_MATRIX : undefined
+        );
+      }
     } else if (
       merged.type === 'text' &&
       ('boxWidth' in patch ||

@@ -53,7 +53,7 @@ import {
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from './textOnPath';
-import { layoutTextLayer } from './textLayout';
+import { applyTextTransform, layoutTextLayer } from './textLayout';
 
 export function applyLayerMatrixToItem(
   scope: paper.PaperScope,
@@ -413,9 +413,13 @@ export function buildTextLayerItem(
   const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);
 
   if (hostPath) {
-    const localBox = computeTextOnPathLocalBBox(layer, hostPath, sceneLayers);
+    const transformedLayer =
+      layer.textTransform && layer.textTransform !== 'none'
+        ? { ...layer, content: applyTextTransform(layer.content, layer.textTransform) }
+        : layer;
+    const localBox = computeTextOnPathLocalBBox(transformedLayer, hostPath, sceneLayers);
     const placements = computeTextOnPathPlacements(
-      layer,
+      transformedLayer,
       hostPath,
       undefined,
       sceneLayers
@@ -660,7 +664,12 @@ function wrapWithRasterEffects(
       Boolean(eff.dropShadow && eff.outerGlow));
 
   if (needsRasterize) {
-    const rendered = getOrRenderEffectRaster(layer, effectMaxDim, sceneLayers);
+    const rendered = getOrRenderEffectRaster(
+      layer,
+      effectMaxDim,
+      sceneLayers,
+      activeEffectKeys
+    );
     if (rendered) {
       activeEffectKeys?.add(rendered.key);
       const box =

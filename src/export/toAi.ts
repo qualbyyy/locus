@@ -566,8 +566,12 @@ function paintPath(
     } else {
       page.pushOperators(toStrokeColorOp(s.color, colorSpace, swatchCmykByHex));
     }
+    const matrixScale = Math.sqrt(
+      Math.max(1e-6, Math.abs(worldMatrix.a * worldMatrix.d - worldMatrix.b * worldMatrix.c))
+    );
+    const strokeScale = scale * matrixScale;
     page.pushOperators(
-      setLineWidth(fmtNum(s.width * scale)),
+      setLineWidth(fmtNum(s.width * strokeScale)),
       setLineCap(lineCapStyle(s.lineCap)),
       setLineJoin(lineJoinStyle(s.lineJoin))
     );
@@ -575,8 +579,8 @@ function paintPath(
     if (dash) {
       page.pushOperators(
         setDashPattern(
-          dash.map((v) => fmtNum(v * scale)),
-          fmtNum((s.dashOffset ?? 0) * scale)
+          dash.map((v) => fmtNum(v * strokeScale)),
+          fmtNum((s.dashOffset ?? 0) * strokeScale)
         )
       );
     }

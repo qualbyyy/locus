@@ -1290,18 +1290,21 @@ function extractAiPrivatePostScript(pdfDoc: PDFDocument): string | null {
     if (!(priv instanceof PDFDict)) return null;
 
     const blocks: Array<{ idx: number; bytes: Uint8Array }> = [];
+    let totalLen = 0;
     for (const [k, v] of priv.entries()) {
       const m = k.asString().match(/^\/AIPrivateData(\d+)$/);
       if (!m) continue;
       const st = resolvePdf(ctx, v);
       if (st instanceof PDFStream) {
-        blocks.push({ idx: Number.parseInt(m[1], 10), bytes: decodeStreamBytes(st) });
+        const blockBytes = decodeStreamBytes(st);
+        totalLen += blockBytes.length;
+        if (totalLen > MAX_AI_INFLATED_BYTES) return null;
+        blocks.push({ idx: Number.parseInt(m[1], 10), bytes: blockBytes });
       }
     }
     if (blocks.length === 0) return null;
     blocks.sort((a, b) => a.idx - b.idx);
 
-    const totalLen = blocks.reduce((s, b) => s + b.bytes.length, 0);
     const merged = new Uint8Array(totalLen);
     let offset = 0;
     for (const b of blocks) {

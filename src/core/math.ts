@@ -467,7 +467,11 @@ function findHostPathAndParentMatrix(
     if (layer.id === pathId && layer.type === 'path') {
       return { host: layer, parentMatrix: parentM };
     }
-    if (layer.type === 'group') {
+    if (
+      layer.type === 'group' ||
+      layer.type === 'frame' ||
+      layer.type === 'instance'
+    ) {
       const found = findHostPathAndParentMatrix(
         layer.children,
         pathId,

@@ -18,7 +18,14 @@ export function resolveLayerLocalBBox(
   opts?: { effectivePath?: boolean }
 ): BBox {
   if (opts?.effectivePath && layer.type === 'path') {
-    return computeSubPathsBBox(resolveEffectivePathGeometry(layer).subpaths);
+    const eff = resolveEffectivePathGeometry(layer);
+    if (eff.extrudeFaces.length > 0) {
+      return computeSubPathsBBox([
+        ...eff.subpaths,
+        ...eff.extrudeFaces.flatMap((f) => f.subpaths),
+      ]);
+    }
+    return computeSubPathsBBox(eff.subpaths);
   }
   if (layer.type === 'text' && layer.pathId) {
     const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);

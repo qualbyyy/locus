@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -52,12 +52,18 @@ export function SubmitWorkModal({
   const [studentGroup, setStudentGroup] = useState(storedGroup);
   const [isExporting, setIsExporting] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const sceneNameRef = useRef(scene.name);
+  sceneNameRef.current = scene.name;
+
   useEffect(() => {
     if (!isOpen) return;
-    setWorkTitle(scene.name || 'Работа');
-    setStudentName(storedName);
-    setStudentGroup(storedGroup);
-  }, [isOpen, scene.name, storedGroup, storedName]);
+    const taskState = useTaskStore.getState();
+    setWorkTitle(sceneNameRef.current || 'Работа');
+    setStudentName(taskState.studentName);
+    setStudentGroup(taskState.studentGroup);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -65,12 +71,12 @@ export function SubmitWorkModal({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const preflight = useMemo(
     () => (isOpen ? runPreflightCheck(scene) : null),

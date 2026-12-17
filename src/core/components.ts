@@ -282,6 +282,8 @@ export function detachInstance(instanceId: string): FrameLayer | null {
         height: layer.height,
         fill: layer.fill ?? null,
         stroke: layer.stroke ?? null,
+        ...(layer.fills ? { fills: layer.fills } : {}),
+        ...(layer.strokes ? { strokes: layer.strokes } : {}),
         cornerRadius: layer.cornerRadius,
         clipContent: layer.clipContent ?? true,
         children: stripSourceIds(layer.children),

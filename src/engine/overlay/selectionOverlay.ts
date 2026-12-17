@@ -2,6 +2,7 @@ import {
   canShowPathCornerHandles,
   getPathCornerRadius,
 } from '../../core/cornerRadius';
+import { getParentWorldMatrix } from '../../core/layerTree';
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
 import { detectSmartSelection } from '../../core/smartSelection';
 import { hexToRgb } from '../../core/themes';
@@ -403,10 +404,13 @@ export function renderSelectOverlay(
     );
   }
 
-  const smartInfo = detectSmartSelection(selectedLayers, scene.layers);
-  if (smartInfo) {
+  const unlockedSmartLayers = selectedLayers.filter((l) => !l.locked);
+  const smartInfo = detectSmartSelection(unlockedSmartLayers, scene.layers);
+  if (smartInfo && unlockedSmartLayers.length >= 2) {
+    const scopeM = getParentWorldMatrix(scene.layers, unlockedSmartLayers[0].id);
+    const worldHandles = smartInfo.handles.map((pt) => applyMatrixToPoint(scopeM, pt));
     const pink = new scope.Color('#ff4d9d');
-    for (const pt of smartInfo.handles) {
+    for (const pt of worldHandles) {
       const gh = new scope.Path.Circle(new scope.Point(pt.x, pt.y), 4.5 / zoom);
       gh.fillColor = pink;
       gh.strokeColor = new scope.Color(WHITE_HEX);
@@ -420,8 +424,8 @@ export function renderSelectOverlay(
       };
       overlayLayer.addChild(gh);
     }
-    if (smartInfo.handles.length > 0) {
-      const anchor = smartInfo.handles[0];
+    if (worldHandles.length > 0) {
+      const anchor = worldHandles[0];
       const padX = 5 / zoom;
       const pillW = 36 / zoom;
       const pillH = 15 / zoom;

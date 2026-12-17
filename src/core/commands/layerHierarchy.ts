@@ -393,6 +393,7 @@ export function resizeFrameLayer(
   nextWidth: number,
   nextHeight: number
 ): void {
+  if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight)) return;
   const w = Math.max(1, nextWidth);
   const h = Math.max(1, nextHeight);
   commitScene((scene) => {

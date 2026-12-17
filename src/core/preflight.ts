@@ -1115,7 +1115,11 @@ export function runPreflightCheck(
           samples.sort((a, b) => a.ratio - b.ratio);
           const median = samples[Math.floor(samples.length / 2)];
           const isLarge =
-            effectivePx >= 24 || (effectivePx >= 18.66 && layer.fontWeight >= 700);
+            scene.dpi >= 250
+              ? (effectivePx * 72) / scene.dpi >= 18 ||
+                ((effectivePx * 72) / scene.dpi >= 14 && layer.fontWeight >= 700)
+              : effectivePx >= 24 ||
+                (effectivePx >= 18.66 && layer.fontWeight >= 700);
           const minRequired = isLarge ? 3.0 : 4.5;
           if (median.ratio < minRequired) {
             issues.push({

@@ -41,11 +41,14 @@ export function readSvgImageMeta(node: Element): SvgImageMeta | undefined {
   };
 }
 
+const MAX_DATA_URL_BYTES = 32 * 1024 * 1024;
+
 export function decodeDataImageUrl(href: string): { bytes: Uint8Array; mimeType: string } | null {
   const commaIdx = href.indexOf(',');
   if (commaIdx === -1 || !href.startsWith('data:')) return null;
   const header = href.slice(5, commaIdx);
   const payload = href.slice(commaIdx + 1);
+  if (payload.length > MAX_DATA_URL_BYTES * 2) return null;
   const metaParts = header
     .split(';')
     .map((p) => p.trim())
@@ -58,15 +61,30 @@ export function decodeDataImageUrl(href: string): { bytes: Uint8Array; mimeType:
 
   try {
     if (isBase64) {
-      const binary = atob(payload.replace(/\s+/g, ''));
+      const clean = payload.replace(/\s+/g, '');
+      if (clean.length * 0.75 > MAX_DATA_URL_BYTES) return null;
+      const binary = atob(clean);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i += 1) {
         bytes[i] = binary.charCodeAt(i);
       }
       return { bytes, mimeType };
     }
-    const decoded = decodeURIComponent(payload);
-    return { bytes: new TextEncoder().encode(decoded), mimeType };
+    const out: number[] = [];
+    for (let i = 0; i < payload.length; i += 1) {
+      if (out.length >= MAX_DATA_URL_BYTES) return null;
+      if (payload[i] === '%' && i + 2 < payload.length) {
+        const hex = payload.slice(i + 1, i + 3);
+        const byte = Number.parseInt(hex, 16);
+        if (Number.isFinite(byte) && /^[0-9a-fA-F]{2}$/.test(hex)) {
+          out.push(byte);
+          i += 2;
+          continue;
+        }
+      }
+      out.push(payload.charCodeAt(i) & 0xff);
+    }
+    return { bytes: new Uint8Array(out), mimeType };
   } catch {
     return null;
   }

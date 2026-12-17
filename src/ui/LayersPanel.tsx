@@ -194,8 +194,8 @@ export const LayersPanel = memo(function LayersPanel({
           parentId,
           siblingIndex,
           depth,
-          isTop: i === 0,
-          isBottom: i === ordered.length - 1,
+          isTop: siblingIndex === list.length - 1,
+          isBottom: siblingIndex === 0,
         });
         const isGroup = isContainerLayer(layer);
         if (isGroup && !collapsedIds.has(layer.id) && layer.children.length > 0) {

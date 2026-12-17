@@ -142,6 +142,7 @@ export function Select({
     if (disabled) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      event.stopPropagation();
       if (!open) {
         setOpen(true);
         setActiveIndex(currentIndex);
@@ -158,6 +159,7 @@ export function Select({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      event.stopPropagation();
       if (open) {
         commit(activeIndex);
       } else {
@@ -167,18 +169,29 @@ export function Select({
     }
     if (event.key === 'Escape' && open) {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       return;
     }
     if (event.key === 'Home' && open) {
       event.preventDefault();
+      event.stopPropagation();
       setActiveIndex(0);
     }
     if (event.key === 'End' && open) {
       event.preventDefault();
+      event.stopPropagation();
       setActiveIndex(options.length - 1);
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const list = listboxRef.current;
+    if (!list) return;
+    const items = list.querySelectorAll<HTMLElement>('[role="option"]');
+    items[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeIndex]);
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>

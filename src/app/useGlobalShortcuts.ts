@@ -484,6 +484,7 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions) {
           'edit.pasteInPlace',
           'edit.pasteStyle',
           'vector.textToOutlines',
+          'vector.outlineStroke',
           'vector.combineCompound',
           'vector.splitCompound',
           'layer.backward',

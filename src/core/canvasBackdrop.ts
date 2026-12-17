@@ -77,6 +77,7 @@ export const useCanvasBackdropStore = create<CanvasBackdropState>((set, get) => 
       if (!parsed || typeof parsed !== 'object') return null;
 
       if (typeof parsed.dataUrl === 'string' && parsed.dataUrl) {
+        releaseBackdropUrl(get().meta?.url ?? null);
         const meta: CanvasBackdropMeta = {
           name: typeof parsed.name === 'string' ? parsed.name : 'background',
           mimeType:

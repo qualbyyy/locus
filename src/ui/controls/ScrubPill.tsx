@@ -40,6 +40,8 @@ export function ScrubPill({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onChangeEndRef = useRef(onChangeEnd);
+  onChangeEndRef.current = onChangeEnd;
   const dragRef = useRef<{
     startX: number;
     startVal: number;
@@ -47,10 +49,38 @@ export function ScrubPill({
     moved: boolean;
     width: number;
     baseScene: Scene | null;
+    lastLiveScene: Scene | null;
+    documentSessionId: number | null;
   } | null>(null);
+
+  const abortActiveDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    if (onChangeEndRef.current) {
+      onChangeEndRef.current();
+    } else if (drag.baseScene) {
+      const state = useEditorStore.getState();
+      const isUninterrupted =
+        state.documentSessionId === drag.documentSessionId &&
+        state.scene === drag.lastLiveScene;
+      if (drag.moved && isUninterrupted) {
+        useEditorStore.setState({ scene: drag.baseScene, livePreview: null });
+      }
+      resumeHistory();
+    }
+  };
+  const abortActiveDragRef = useRef(abortActiveDrag);
+  abortActiveDragRef.current = abortActiveDrag;
 
   const formatNum = (n: number) =>
     decimals > 0 ? Number(n.toFixed(decimals)).toString() : String(Math.round(n));
+
+  useEffect(() => {
+    return () => {
+      abortActiveDragRef.current();
+    };
+  }, []);
 
   useEffect(() => {
     if (editing) {
@@ -120,6 +150,7 @@ export function ScrubPill({
         else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = clamped + step;
         if (next === null) return;
         e.preventDefault();
+        e.stopPropagation();
         onChange(roundStepped(Math.min(safeMax, Math.max(min, next)), min, step));
       }}
       onPointerDown={(e) => {
@@ -130,12 +161,21 @@ export function ScrubPill({
           return;
         }
         const rect = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.setPointerCapture(e.pointerId);
+        if (typeof e.currentTarget.setPointerCapture === 'function') {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Synthetic pointer events in tests may not register a pointerId
+          }
+        }
         let baseScene: Scene | null = null;
+        let documentSessionId: number | null = null;
         if (onChangeStart) {
           onChangeStart();
         } else {
-          baseScene = useEditorStore.getState().scene;
+          const state = useEditorStore.getState();
+          baseScene = state.scene;
+          documentSessionId = state.documentSessionId;
           pauseHistory();
         }
         dragRef.current = {
@@ -145,6 +185,8 @@ export function ScrubPill({
           moved: false,
           width: Math.max(60, rect.width),
           baseScene,
+          lastLiveScene: baseScene,
+          documentSessionId,
         };
       }}
       onPointerMove={(e) => {
@@ -155,15 +197,32 @@ export function ScrubPill({
           drag.moved = true;
         }
         if (!drag.moved) return;
+        if (drag.baseScene && drag.documentSessionId !== null) {
+          const st = useEditorStore.getState();
+          if (
+            st.documentSessionId !== drag.documentSessionId ||
+            st.scene !== drag.lastLiveScene
+          ) {
+            dragRef.current = null;
+            resumeHistory();
+            return;
+          }
+        }
         const mult = e.shiftKey ? 0.1 : 1;
         const delta = ((dx * mult) / drag.width) * (safeMax - min);
         const next = Math.min(safeMax, Math.max(min, drag.startVal + delta));
         const stepped = roundStepped(next, min, step);
         drag.lastVal = stepped;
         onChange(stepped);
+        if (drag.baseScene) {
+          drag.lastLiveScene = useEditorStore.getState().scene;
+        }
       }}
       onPointerUp={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        if (
+          typeof e.currentTarget.hasPointerCapture === 'function' &&
+          e.currentTarget.hasPointerCapture(e.pointerId)
+        ) {
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
         const drag = dragRef.current;
@@ -172,8 +231,16 @@ export function ScrubPill({
         if (onChangeEnd) {
           onChangeEnd();
         } else if (drag.baseScene) {
+          const state = useEditorStore.getState();
+          const isUninterrupted =
+            state.documentSessionId === drag.documentSessionId &&
+            state.scene === drag.lastLiveScene;
           resumeHistory();
-          if (drag.moved && Math.abs(drag.lastVal - drag.startVal) > 1e-9) {
+          if (
+            isUninterrupted &&
+            drag.moved &&
+            Math.abs(drag.lastVal - drag.startVal) > 1e-9
+          ) {
             pauseHistory();
             useEditorStore.setState({ scene: drag.baseScene, livePreview: null });
             resumeHistory();
@@ -186,18 +253,7 @@ export function ScrubPill({
         }
       }}
       onPointerCancel={() => {
-        const drag = dragRef.current;
-        if (drag) {
-          dragRef.current = null;
-          if (onChangeEnd) {
-            onChangeEnd();
-          } else if (drag.baseScene) {
-            if (drag.moved) {
-              useEditorStore.setState({ scene: drag.baseScene, livePreview: null });
-            }
-            resumeHistory();
-          }
-        }
+        abortActiveDrag();
       }}
       title="Тяните влево/вправо (Shift — точнее), клик — ввод, Alt + клик — сброс"
       className={`relative flex h-7 select-none items-center justify-between gap-2 overflow-hidden rounded-lg bg-ui-control px-2.5 text-[11px] outline-none transition-colors hover:bg-paper-hover focus-visible:ring-1 focus-visible:ring-paper-accent ${

@@ -215,6 +215,8 @@ export function createMcpHandler(options: McpServerOptions = {}) {
         });
         if (/\.locus$/i.test(resolvedPath)) {
           lastFilePath = resolvedPath;
+        } else {
+          lastFilePath = null;
         }
         return textResult({
           mode: res.mode,

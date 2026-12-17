@@ -404,13 +404,23 @@ export interface DecodedPdfImage {
   height: number;
 }
 
+const MAX_PDF_IMAGE_PIXELS = 32_000_000;
+
 export async function decodePdfImageXObject(
   ctx: PDFContext,
   stream: PDFStream
 ): Promise<DecodedPdfImage | null> {
   const width = Math.round(pdfNumber(ctx, stream.dict.get(PDFName.of('Width')), 0));
   const height = Math.round(pdfNumber(ctx, stream.dict.get(PDFName.of('Height')), 0));
-  if (width <= 0 || height <= 0 || width > 16000 || height > 16000) return null;
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    width > 16000 ||
+    height > 16000 ||
+    width * height > MAX_PDF_IMAGE_PIXELS
+  ) {
+    return null;
+  }
 
   const filters = getFilterNames(ctx, stream.dict);
   const cs = resolveImageColorSpace(ctx, stream.dict.get(PDFName.of('ColorSpace')));
@@ -563,19 +573,27 @@ export async function decodePdfImageXObject(
       const mw = Math.round(pdfNumber(ctx, smaskObj.dict.get(PDFName.of('Width')), width));
       const mh = Math.round(pdfNumber(ctx, smaskObj.dict.get(PDFName.of('Height')), height));
       const mbpc = Math.round(pdfNumber(ctx, smaskObj.dict.get(PDFName.of('BitsPerComponent')), 8));
-      const mraw = decodeRawImageStreamBytes(ctx, smaskObj, mw, mh, 1, mbpc);
-      const msamples = unpackSamplesTo8Bit(mraw, mw, mh, 1, mbpc);
-      hasAlpha = true;
-      if (mw === width && mh === height) {
-        for (let i = 0; i < pixelCount; i += 1) {
-          rgba[i * 4 + 3] = msamples[i] ?? 255;
-        }
-      } else {
-        for (let y = 0; y < height; y += 1) {
-          const sy = Math.min(mh - 1, Math.floor((y * mh) / height));
-          for (let x = 0; x < width; x += 1) {
-            const sx = Math.min(mw - 1, Math.floor((x * mw) / width));
-            rgba[(y * width + x) * 4 + 3] = msamples[sy * mw + sx] ?? 255;
+      if (
+        mw > 0 &&
+        mh > 0 &&
+        mw <= 16000 &&
+        mh <= 16000 &&
+        mw * mh <= MAX_PDF_IMAGE_PIXELS
+      ) {
+        const mraw = decodeRawImageStreamBytes(ctx, smaskObj, mw, mh, 1, mbpc);
+        const msamples = unpackSamplesTo8Bit(mraw, mw, mh, 1, mbpc);
+        hasAlpha = true;
+        if (mw === width && mh === height) {
+          for (let i = 0; i < pixelCount; i += 1) {
+            rgba[i * 4 + 3] = msamples[i] ?? 255;
+          }
+        } else {
+          for (let y = 0; y < height; y += 1) {
+            const sy = Math.min(mh - 1, Math.floor((y * mh) / height));
+            for (let x = 0; x < width; x += 1) {
+              const sx = Math.min(mw - 1, Math.floor((x * mw) / width));
+              rgba[(y * width + x) * 4 + 3] = msamples[sy * mw + sx] ?? 255;
+            }
           }
         }
       }

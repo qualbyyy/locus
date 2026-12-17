@@ -84,7 +84,7 @@ export function setSmartSelectionGap(
     const items: Array<{ id: string; box: BBox }> = [];
     for (const id of layerIds) {
       const found = findLayerById(scene.layers, id);
-      if (found) {
+      if (found && !found.locked) {
         items.push({
           id,
           box: computeLayerBBoxWithMatrix(found, IDENTITY_MATRIX, scene.layers),

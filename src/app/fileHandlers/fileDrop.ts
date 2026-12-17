@@ -229,6 +229,13 @@ export function useFileDrop({
           }
 
           try {
+            if (
+              useReviewStore.getState().isReviewReadOnly &&
+              (fontPaths.length > 0 || svgPaths.length > 0 || rasterPaths.length > 0)
+            ) {
+              showNotice('В режиме проверки работы нельзя вставлять файлы на холст');
+              return;
+            }
             if (fontPaths.length > 0) {
               const fontEntries = await Promise.all(
                 fontPaths.map(async (p) => ({
@@ -383,6 +390,13 @@ export function useFileDrop({
 
       void (async () => {
         try {
+          if (
+            useReviewStore.getState().isReviewReadOnly &&
+            (fontFiles.length > 0 || svgFiles.length > 0 || rasterFiles.length > 0)
+          ) {
+            showNotice('В режиме проверки работы нельзя вставлять файлы на холст');
+            return;
+          }
           if (fontFiles.length > 0) {
             const fontEntries = await Promise.all(
               fontFiles.map(async (file) => ({

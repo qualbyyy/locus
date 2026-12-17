@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardPlus, ImagePlus, Play, Plus, Save, Trash2, X } from 'lucide-react';
 import { bytesToDataUrl, inferImageMimeType } from '../../core/assets';
 import { getActiveArtboard } from '../../core/artboards';
@@ -85,9 +85,14 @@ export function TaskBuilderModal({
   const [starterMode, setStarterMode] = useState<'keep' | 'current' | 'none'>('current');
   const [referenceImage, setReferenceImage] = useState<TaskReferenceImage | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const currentSizeRef = useRef({ w: currentW, h: currentH });
+  currentSizeRef.current = { w: currentW, h: currentH };
 
   useEffect(() => {
     if (!isOpen) return;
+    const { w: initW, h: initH } = currentSizeRef.current;
     if (editingTask) {
       setTitle(editingTask.title);
       setCourse(editingTask.course ?? '');
@@ -97,8 +102,8 @@ export function TaskBuilderModal({
 
       const sizeCrit = editingTask.criteria.find((c) => c.kind === 'artboard_size_mm');
       setUseSize(Boolean(sizeCrit));
-      setWidthMm(sizeCrit?.params?.widthMm ?? (currentW || 90));
-      setHeightMm(sizeCrit?.params?.heightMm ?? (currentH || 50));
+      setWidthMm(sizeCrit?.params?.widthMm ?? (initW || 90));
+      setHeightMm(sizeCrit?.params?.heightMm ?? (initH || 50));
 
       const dpiCrit = editingTask.criteria.find((c) => c.kind === 'min_dpi');
       setUseDpi(Boolean(dpiCrit));
@@ -151,8 +156,8 @@ export function TaskBuilderModal({
       );
       setStarterMode('current');
       setUseSize(true);
-      setWidthMm(currentW || 90);
-      setHeightMm(currentH || 50);
+      setWidthMm(initW || 90);
+      setHeightMm(initH || 50);
       setUseDpi(true);
       setMinDpi(300);
       setUseBleed(true);
@@ -175,19 +180,19 @@ export function TaskBuilderModal({
       setNewCustomText('');
       setReferenceImage(null);
     }
-  }, [isOpen, editingTask, currentW, currentH]);
+  }, [isOpen, editingTask]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
