@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act, createElement, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,22 +15,27 @@ vi.mock('../src/platform/io', async (importOriginal) => {
   };
 });
 
+import { useGlobalShortcuts } from '../src/app/useGlobalShortcuts';
 import { useAiTaskStore } from '../src/ai/taskStore';
 import { DEFAULT_RUNTIME_POLICY, useRuntimePolicyStore } from '../src/core/runtimePolicy';
-import { resetDocument } from '../src/core/commands';
+import { createShapeLayer, resetDocument } from '../src/core/commands';
 import { useSettingsStore } from '../src/core/settings';
 import { matchShortcut } from '../src/core/shortcuts';
 import { useEditorStore } from '../src/core/store';
 import type { Layer, PathLayer } from '../src/core/types';
+import { mmToPx } from '../src/core/units';
 import { CommandBar } from '../src/ui/CommandBar';
+import { ErrorBoundary } from '../src/ui/ErrorBoundary';
 import {
   HexColorRow,
   NumberField,
   TextContentField,
 } from '../src/ui/InspectorControls';
+import { QrCodeModal } from '../src/ui/QrCodeModal';
 import { LayersPanel } from '../src/ui/LayersPanel';
 import { MenuBar, type MenuBarActions, type MenuBarState } from '../src/ui/MenuBar';
 import { SettingsModal } from '../src/ui/SettingsModal';
+import { InspectorTransform } from '../src/ui/inspector/InspectorTransform';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -597,6 +602,311 @@ describe('UI controls, modals, panels, and shortcut regressions', () => {
       await Promise.resolve();
     });
     expect(useAiTaskStore.getState().attachments).toHaveLength(0);
+    act(() => root.unmount());
+  });
+
+  it('formats InspectorTransform fields in document units and converts commits back to pixels', () => {
+    resetDocument({ name: 'Units', width: 1080, height: 1080, dpi: 300, unit: 'mm' });
+    const layer = createShapeLayer({
+      preset: 'rect',
+      x: mmToPx(10, 300),
+      y: mmToPx(20, 300),
+      width: 100,
+      height: 50,
+    });
+    const onUpdateLayers = vi.fn();
+    const { container, root } = mountUi(
+      createElement(InspectorTransform, {
+        layer,
+        layerIndex: 0,
+        totalLayers: 1,
+        onUpdateLayers,
+        onAlignLayers: vi.fn(),
+        onFlipLayers: vi.fn(),
+        onReorderLayer: vi.fn(),
+      })
+    );
+    const fieldInput = (label: string) => {
+      const span = Array.from(container.querySelectorAll('label > span')).find(
+        (el) => el.textContent === label
+      );
+      expect(span, `не найдено поле ${label}`).toBeTruthy();
+      return span!.parentElement!.querySelector('input') as HTMLInputElement;
+    };
+    const xInput = fieldInput('X (мм)');
+    const yInput = fieldInput('Y (мм)');
+    fieldInput('W (мм)');
+    fieldInput('H (мм)');
+    expect(Number.parseFloat(xInput.value)).toBeCloseTo(10, 1);
+    expect(Number.parseFloat(yInput.value)).toBeCloseTo(20, 1);
+
+    act(() => {
+      xInput.focus();
+      setNativeValue(xInput, '20');
+      xInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onUpdateLayers).toHaveBeenCalledTimes(1);
+    const [ids, patch] = onUpdateLayers.mock.calls[0] as unknown as [
+      string[],
+      { x: number },
+    ];
+    expect(ids).toEqual([layer.id]);
+    expect(Math.abs(patch.x - mmToPx(20, 300))).toBeLessThan(1e-6);
+    act(() => root.unmount());
+  });
+
+  it('ErrorBoundary resets to canvas, safely formats non-Error throws, and survives clipboard rejection', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let shouldThrow = true;
+    function Bomb() {
+      if (shouldThrow) throw 'строковый сбой';
+      return createElement('div', null, 'Снова на холсте');
+    }
+    const writeText = vi.fn((_text: string) =>
+      Promise.reject(new Error('clipboard denied'))
+    );
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      const { container, root } = mountUi(
+        createElement(ErrorBoundary, null, createElement(Bomb))
+      );
+      expect(container.textContent).toContain('Произошла ошибка интерфейса');
+      expect(container.textContent).toContain('строковый сбой');
+      const findButton = (text: string) =>
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes(text)
+        )!;
+      await act(async () => {
+        findButton('Скопировать детали').click();
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText.mock.calls[0][0]).toContain('строковый сбой');
+
+      shouldThrow = false;
+      act(() => {
+        findButton('Вернуться к холсту').click();
+      });
+      expect(container.textContent).toContain('Снова на холсте');
+      act(() => root.unmount());
+    } finally {
+      consoleError.mockRestore();
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+      }
+    }
+  });
+
+  it('useGlobalShortcuts keeps Tab on panel controls, blocks keys behind locked features, and reorders multi-selection with brackets', () => {
+    const noop = () => {};
+    const togglePresentationMode = vi.fn();
+    function ShortcutsHarness({
+      lockedFeatureName = null,
+    }: {
+      lockedFeatureName?: string | null;
+    }) {
+      const canvasRef = useRef(null);
+      useGlobalShortcuts({
+        canvasRef,
+        isStartModalOpen: false,
+        isAcademyOpen: false,
+        isCommandBarOpen: false,
+        rasterExportOpen: false,
+        lockedFeatureName,
+        isUnsavedOpen: false,
+        effectModalTarget: null,
+        togglePresentationMode,
+        setActiveTool: (tool) => useEditorStore.getState().setActiveTool(tool),
+        setSelectedIds: (ids) => useEditorStore.getState().setSelectedIds(ids),
+        setSelectedNode: (node) => useEditorStore.getState().setSelectedNode(node),
+        setEditingGroupId: (id) =>
+          useEditorStore.getState().setEditingGroupId(id),
+        setOutlineMode: noop,
+        setNotice: noop,
+        openTutorial: noop,
+        toggleSettingsModal: noop,
+        openCommandBar: noop,
+        openRasterExport: noop,
+        openVectorExport: noop,
+        requestNewProject: noop,
+        requestOpenProject: noop,
+        handleSaveProject: noop,
+        handlePlaceImage: noop,
+        handleCopySvg: noop,
+        handleToggleRulers: noop,
+        handleToggleGrid: noop,
+        handleToggleSnap: noop,
+        handleConvertToOutlines: noop,
+        handleCombineCompound: noop,
+        handleSplitCompound: noop,
+        handleGroupLayers: noop,
+        handleUngroupLayers: noop,
+        handleToggleLock: noop,
+        showNotice: noop,
+      });
+      return null;
+    }
+
+    resetDocument({ name: 'Shortcuts', width: 800, height: 600 });
+    const a = createShapeLayer({ preset: 'rect', x: 10, y: 10, width: 40, height: 40 });
+    const b = createShapeLayer({ preset: 'rect', x: 60, y: 10, width: 40, height: 40 });
+    const c = createShapeLayer({ preset: 'rect', x: 110, y: 10, width: 40, height: 40 });
+    useEditorStore.getState().setSelectedIds([a.id, b.id]);
+
+    const { container, root } = mountUi(
+      createElement(
+        'div',
+        null,
+        createElement(ShortcutsHarness, { lockedFeatureName: null }),
+        createElement(
+          'section',
+          null,
+          createElement('button', { id: 'panel-btn' }, 'Панель')
+        )
+      )
+    );
+
+    const panelBtn = container.querySelector('#panel-btn') as HTMLButtonElement;
+    let panelTabEvent!: KeyboardEvent;
+    act(() => {
+      panelBtn.focus();
+      panelTabEvent = new KeyboardEvent('keydown', {
+        code: 'Tab',
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(panelTabEvent);
+    });
+    expect(togglePresentationMode).not.toHaveBeenCalled();
+    expect(panelTabEvent.defaultPrevented).toBe(false);
+
+    let bodyTabEvent!: KeyboardEvent;
+    act(() => {
+      panelBtn.blur();
+      bodyTabEvent = new KeyboardEvent('keydown', {
+        code: 'Tab',
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(bodyTabEvent);
+    });
+    expect(togglePresentationMode).toHaveBeenCalledTimes(1);
+    expect(bodyTabEvent.defaultPrevented).toBe(true);
+
+    const order = () =>
+      useEditorStore.getState().scene.layers.map((layer) => layer.id);
+    expect(order()).toEqual([a.id, b.id, c.id]);
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          code: 'BracketRight',
+          key: ']',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(order()).toEqual([c.id, a.id, b.id]);
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          code: 'BracketLeft',
+          key: '[',
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(order()).toEqual([a.id, b.id, c.id]);
+
+    act(() => {
+      root.render(createElement(ShortcutsHarness, { lockedFeatureName: 'AI' }));
+    });
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          code: 'Delete',
+          key: 'Delete',
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(order()).toEqual([a.id, b.id, c.id]);
+
+    act(() => {
+      root.render(createElement(ShortcutsHarness, { lockedFeatureName: null }));
+    });
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          code: 'Delete',
+          key: 'Delete',
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    expect(order()).toEqual([c.id]);
+    act(() => root.unmount());
+  });
+
+  it('QrCodeModal keeps default size stable across scene updates and resets only on reopen', () => {
+    resetDocument({ name: 'QR', width: 1000, height: 1000 });
+    const scene = useEditorStore.getState().scene;
+    const sizeInput = (container: HTMLElement) => {
+      const span = Array.from(container.querySelectorAll('label > span')).find(
+        (el) => el.textContent === 'Размер (px)'
+      );
+      expect(span).toBeTruthy();
+      return span!.parentElement!.querySelector('input') as HTMLInputElement;
+    };
+    const renderModal = (
+      root: Root,
+      isOpen: boolean,
+      sc: typeof scene
+    ) => {
+      act(() => {
+        root.render(
+          createElement(QrCodeModal, {
+            isOpen,
+            scene: sc,
+            activeArtboardId: '',
+            onClose: vi.fn(),
+            onInserted: vi.fn(),
+          })
+        );
+      });
+    };
+    const { container, root } = mountUi(
+      createElement(QrCodeModal, {
+        isOpen: true,
+        scene,
+        activeArtboardId: '',
+        onClose: vi.fn(),
+        onInserted: vi.fn(),
+      })
+    );
+    expect(sizeInput(container).value).toBe('280');
+    const widerScene = { ...scene, width: 2000, height: 2000 };
+    renderModal(root, true, widerScene);
+    expect(sizeInput(container).value).toBe('280');
+    renderModal(root, false, widerScene);
+    renderModal(root, true, widerScene);
+    expect(sizeInput(container).value).toBe('560');
     act(() => root.unmount());
   });
 });

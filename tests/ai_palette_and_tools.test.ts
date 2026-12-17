@@ -1,18 +1,26 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildSceneContext } from '../src/ai/context';
+import { runAiCommand } from '../src/ai/executor';
 import {
   contrastRatio,
   extractPaletteFromRgba,
   recolorSceneWithPalette,
 } from '../src/ai/palette';
 import { runPreflightCheck } from '../src/ai/preflight';
-import { executeTool, TOOL_LABELS } from '../src/ai/registry';
+import { createSendChat } from '../src/ai/providers';
+import { TOOL_DEFINITIONS, executeTool, TOOL_LABELS } from '../src/ai/registry';
+import { useAiTaskStore } from '../src/ai/taskStore';
+import { normalizeBaseUrl, normalizeOllamaBaseUrl } from '../src/core/aiModels';
 import {
   createShapeLayer,
   createTextLayer,
+  groupLayers,
   resetDocument,
   undoCommand,
+  updateLayers,
 } from '../src/core/commands';
+import { DEFAULT_RUNTIME_POLICY, useRuntimePolicyStore } from '../src/core/runtimePolicy';
+import { DEFAULT_AI_CONFIG, useSettingsStore } from '../src/core/settings';
 import { useEditorStore } from '../src/core/store';
 import { createDefaultScene, type PathLayer, type Scene, type TextLayer } from '../src/core/types';
 
@@ -276,5 +284,209 @@ describe('Section 4 Roadmap AI Assistant', () => {
       preserveContrast: true,
     });
     expect(recolored.ok).toBe(true);
+  });
+});
+
+describe('Bugfix 26.12.11: AI safety guards and parsing resilience', () => {
+  beforeEach(() => {
+    resetDocument({
+      name: 'Safety',
+      width: 800,
+      height: 600,
+      dpi: 72,
+      background: '#ffffff',
+    });
+    useAiTaskStore.getState().reset();
+    useSettingsStore.getState().resetSettings();
+    useRuntimePolicyStore.setState({
+      policy: { ...DEFAULT_RUNTIME_POLICY },
+      loaded: false,
+    });
+  });
+
+  it('blocks AI tools from modifying, unlocking, deleting, or styling locked layers and locked-group children', () => {
+    const locked = createShapeLayer({
+      preset: 'rect',
+      x: 200,
+      y: 200,
+      width: 100,
+      height: 80,
+      fill: '#da7756',
+    });
+    const unlocked = createShapeLayer({
+      preset: 'rect',
+      x: 400,
+      y: 200,
+      width: 60,
+      height: 60,
+      fill: '#1e293b',
+    });
+    const text = createTextLayer({
+      content: 'Locked',
+      x: 200,
+      y: 300,
+      fontSize: 24,
+      fill: '#111111',
+    });
+    updateLayers([locked.id, text.id], { locked: true });
+
+    expect(
+      executeTool('update_layers', { layerIds: [locked.id], patch: { opacity: 0.4 } }).ok
+    ).toBe(false);
+    expect(
+      executeTool('update_layers', { layerIds: [locked.id], patch: { locked: false } }).ok
+    ).toBe(false);
+    expect(useEditorStore.getState().scene.layers.find((l) => l.id === locked.id)?.locked).toBe(
+      true
+    );
+    expect(executeTool('delete_layers', { layerIds: [locked.id] }).ok).toBe(false);
+    expect(executeTool('set_effects', { layerIds: [locked.id], clear: true }).ok).toBe(false);
+    expect(
+      executeTool('set_gradient', {
+        layerIds: [locked.id],
+        stops: [
+          { offset: 0, color: '#ffffff' },
+          { offset: 1, color: '#000000' },
+        ],
+      }).ok
+    ).toBe(false);
+    expect(
+      executeTool('set_clip_mask', {
+        maskLayerId: unlocked.id,
+        targetLayerIds: [locked.id],
+      }).ok
+    ).toBe(false);
+
+    const mixed = executeTool('update_layers', {
+      layerIds: [locked.id, unlocked.id],
+      patch: { opacity: 0.5 },
+    });
+    expect(mixed.ok).toBe(true);
+    if (mixed.ok) {
+      expect(mixed.result.layerIds).toEqual([unlocked.id]);
+      expect(mixed.result.skippedLayerIds).toEqual([locked.id]);
+    }
+
+    const child = createShapeLayer({
+      preset: 'rect',
+      x: 300,
+      y: 300,
+      width: 40,
+      height: 40,
+      fill: '#0ea5e9',
+    });
+    const group = groupLayers([child.id])!;
+    updateLayers([group.id], { locked: true });
+    expect(
+      executeTool('update_layers', { layerIds: [child.id], patch: { fill: '#ff0000' } }).ok
+    ).toBe(false);
+    expect(executeTool('delete_layers', { layerIds: [group.id] }).ok).toBe(false);
+  });
+
+  it('blocks AI start/execution when disabled by runtime policy or settings lock', async () => {
+    useRuntimePolicyStore.setState({
+      policy: { ...DEFAULT_RUNTIME_POLICY, classroomMode: true, aiEnabled: false },
+      loaded: true,
+    });
+    const sendChat = async () => ({ text: 'не должно вызваться', toolCalls: [] });
+    await expect(
+      runAiCommand({ prompt: 'Тест', ai: DEFAULT_AI_CONFIG, sendChat })
+    ).rejects.toThrow(/отключён/);
+    await useAiTaskStore.getState().start('Тест');
+    expect(useAiTaskStore.getState().status).toBe('error');
+    expect(useAiTaskStore.getState().error).toMatch(/отключён/);
+
+    useRuntimePolicyStore.setState({
+      policy: { ...DEFAULT_RUNTIME_POLICY, aiEnabled: true, classroomMode: false },
+      loaded: true,
+    });
+    const settings = useSettingsStore.getState().settings;
+    useSettingsStore.setState({ settings: { ...settings, hideAi: true } });
+    await expect(
+      runAiCommand({ prompt: 'Тест', ai: DEFAULT_AI_CONFIG, sendChat })
+    ).rejects.toThrow(/отключён/);
+  });
+
+  it('validates provider base URLs and allows only https or loopback http', () => {
+    const fallback = 'https://api.openai.com/v1';
+    expect(normalizeBaseUrl(' https://api.deepseek.com/v1/ ', fallback)).toBe(
+      'https://api.deepseek.com/v1'
+    );
+    expect(normalizeBaseUrl('http://localhost:1234/v1', fallback)).toBe(
+      'http://localhost:1234/v1'
+    );
+    expect(normalizeBaseUrl('http://127.0.0.1:11434', fallback)).toBe(
+      'http://127.0.0.1:11434'
+    );
+    expect(normalizeBaseUrl('http://[::1]:11434/v1', fallback)).toBe(
+      'http://[::1]:11434/v1'
+    );
+    expect(normalizeBaseUrl('http://evil.example/v1', fallback)).toBe(fallback);
+    expect(normalizeBaseUrl('https://user:pass@api.example.com/v1', fallback)).toBe(fallback);
+    expect(normalizeBaseUrl('file:///etc/passwd', fallback)).toBe(fallback);
+    expect(normalizeBaseUrl('javascript:alert(1)', fallback)).toBe(fallback);
+    expect(normalizeBaseUrl('not a url', fallback)).toBe(fallback);
+    expect(normalizeOllamaBaseUrl('http://[::1]:11434/v1/')).toBe('http://[::1]:11434');
+  });
+
+  it('treats a single malformed tool-call JSON as a tool error without failing the whole step', async () => {
+    const ai = {
+      ...DEFAULT_AI_CONFIG,
+      provider: 'openai' as const,
+      openaiApiKey: 'sk-test',
+    };
+    const sendOnce = createSendChat(ai, async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'bad_1',
+                    type: 'function',
+                    function: { name: 'create_shape', arguments: '{"preset":' },
+                  },
+                  {
+                    id: 'ok_1',
+                    type: 'function',
+                    function: {
+                      name: 'create_shape',
+                      arguments:
+                        '{"preset":"rect","x":100,"y":100,"width":40,"height":40}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const reply = await sendOnce({
+      system: 's',
+      messages: [{ role: 'user', text: 'Тест' }],
+      tools: TOOL_DEFINITIONS,
+    });
+    expect(reply.toolCalls).toHaveLength(2);
+
+    let step = 0;
+    const res = await runAiCommand({
+      prompt: 'Тест',
+      ai,
+      sendChat: async () => {
+        step += 1;
+        return step === 1
+          ? reply
+          : { text: 'Готово', toolCalls: [] };
+      },
+    });
+    expect(res.toolCalls).toHaveLength(2);
+    expect(res.toolCalls[0].ok).toBe(false);
+    expect(res.toolCalls[0].error).toContain('некорректные аргументы');
+    expect(res.toolCalls[1].ok).toBe(true);
+    expect(useEditorStore.getState().scene.layers).toHaveLength(1);
   });
 });

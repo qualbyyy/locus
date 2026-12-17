@@ -45,6 +45,12 @@ const MAX_SINGLE_ENTRY_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const MAX_LAYER_DEPTH = 64;
 
+function getZipEntryUncompressedSize(entry: JSZip.JSZipObject): number | null {
+  const data = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data;
+  const size = data?.uncompressedSize;
+  return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : null;
+}
+
 interface StoredFontManifestEntry {
   id: string;
   family: string;
@@ -481,6 +487,15 @@ export async function restoreZipResources(zip: JSZip): Promise<void> {
   const allEntries = Object.values(zip.files);
   let totalUncompressed = 0;
   const readBoundedBytes = async (entry: JSZip.JSZipObject): Promise<Uint8Array> => {
+    const declared = getZipEntryUncompressedSize(entry);
+    if (declared !== null) {
+      if (declared > MAX_SINGLE_ENTRY_BYTES) {
+        throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+      }
+      if (totalUncompressed + declared > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new Error('Распакованный размер архива превышает лимит 256 МБ');
+      }
+    }
     const data = await entry.async('uint8array');
     if (data.byteLength > MAX_SINGLE_ENTRY_BYTES) {
       throw new Error(`Файл ${entry.name} превышает допустимый размер`);
@@ -718,9 +733,31 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
       throw new Error(`Небезопасный путь в архиве: ${entry.name}`);
     }
   }
+  let declaredTotalUncompressed = 0;
+  for (const entry of allEntries) {
+    if (entry.dir) continue;
+    const declared = getZipEntryUncompressedSize(entry);
+    if (declared === null) continue;
+    if (declared > MAX_SINGLE_ENTRY_BYTES) {
+      throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+    }
+    declaredTotalUncompressed += declared;
+    if (declaredTotalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error('Распакованный размер архива .locus превышает лимит 256 МБ');
+    }
+  }
 
   let totalUncompressed = 0;
   const readBoundedBytes = async (entry: JSZip.JSZipObject): Promise<Uint8Array> => {
+    const declared = getZipEntryUncompressedSize(entry);
+    if (declared !== null) {
+      if (declared > MAX_SINGLE_ENTRY_BYTES) {
+        throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+      }
+      if (totalUncompressed + declared > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new Error('Распакованный размер архива .locus превышает лимит 256 МБ');
+      }
+    }
     const data = await entry.async('uint8array');
     if (data.byteLength > MAX_SINGLE_ENTRY_BYTES) {
       throw new Error(`Файл ${entry.name} превышает допустимый размер`);
@@ -943,8 +980,8 @@ export async function openLocusFromBytes(
     croppingImageId: null,
     activeArtboardId: getSceneArtboards(loaded)[0].id,
   });
+  useTaskStore.getState().closeTask();
   if (submission) {
-    useTaskStore.getState().closeTask();
     if (!options?.skipOpenReview) {
       useReviewStore.getState().openReview(submission);
     }

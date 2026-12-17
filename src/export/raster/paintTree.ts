@@ -438,45 +438,54 @@ async function paintFrameLayer(
   const subpaths = [
     buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0),
   ];
-  const localBox = {
-    x: -frame.width / 2,
-    y: -frame.height / 2,
-    width: frame.width,
-    height: frame.height,
+  const localBox = computeLayerLocalBBox(frame);
+
+  const drawContent = async (targetCtx: CanvasRenderingContext2D) => {
+    if (frame.fill) {
+      buildPath(targetCtx, subpaths);
+      const style = toCanvasPaint(targetCtx, frame.fill, localBox);
+      if (style) {
+        targetCtx.fillStyle = style;
+        targetCtx.fill('nonzero');
+      }
+    }
+
+    targetCtx.save();
+    if (frame.clipContent ?? true) {
+      buildPath(targetCtx, subpaths);
+      targetCtx.clip('nonzero');
+    }
+    await paintLayerList(targetCtx, frame.children, paintLayer, sceneLayers ?? frame.children);
+    targetCtx.restore();
+
+    if (frame.stroke && frame.stroke.width > 0) {
+      buildPath(targetCtx, subpaths);
+      const strokeStyle = toCanvasPaint(targetCtx, frame.stroke.color, localBox);
+      if (strokeStyle) {
+        targetCtx.strokeStyle = strokeStyle;
+        targetCtx.lineWidth = frame.stroke.width;
+        targetCtx.lineCap = frame.stroke.lineCap ?? 'round';
+        targetCtx.lineJoin = frame.stroke.lineJoin ?? 'round';
+        const dash = sanitizeDashArray(frame.stroke.dashArray);
+        targetCtx.setLineDash(dash ?? []);
+        targetCtx.lineDashOffset = frame.stroke.dashOffset ?? 0;
+        targetCtx.stroke();
+      }
+    }
   };
 
-  if (frame.fill) {
-    buildPath(ctx, subpaths);
-    const style = toCanvasPaint(ctx, frame.fill, localBox);
-    if (style) {
-      ctx.fillStyle = style;
-      ctx.fill('nonzero');
+  if (needsOffscreenEffectSurface(frame.effects)) {
+    const surface = createLayerEffectSurface(localBox, frame.effects);
+    if (surface) {
+      await drawContent(surface.ctx);
+      finishLayerEffectSurface(ctx, surface, frame.effects);
+      ctx.restore();
+      return;
     }
   }
 
-  ctx.save();
-  if (frame.clipContent ?? true) {
-    buildPath(ctx, subpaths);
-    ctx.clip('nonzero');
-  }
-  await paintLayerList(ctx, frame.children, paintLayer, sceneLayers ?? frame.children);
-  ctx.restore();
-
-  if (frame.stroke && frame.stroke.width > 0) {
-    buildPath(ctx, subpaths);
-    const strokeStyle = toCanvasPaint(ctx, frame.stroke.color, localBox);
-    if (strokeStyle) {
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = frame.stroke.width;
-      ctx.lineCap = frame.stroke.lineCap ?? 'round';
-      ctx.lineJoin = frame.stroke.lineJoin ?? 'round';
-      const dash = sanitizeDashArray(frame.stroke.dashArray);
-      ctx.setLineDash(dash ?? []);
-      ctx.lineDashOffset = frame.stroke.dashOffset ?? 0;
-      ctx.stroke();
-    }
-  }
-
+  applyEffectsToContext(ctx, frame.effects);
+  await drawContent(ctx);
   ctx.restore();
 }
 
@@ -496,14 +505,14 @@ export async function defaultPaintLayer(
   }
 }
 
-function paintGroupChildrenSync(
+function paintLayerListSync(
   ctx: CanvasRenderingContext2D,
-  group: GroupLayer,
-  sceneLayers?: Layer[]
+  layers: Layer[],
+  sceneLayers: Layer[] = layers
 ): void {
-  const byId = new Map(group.children.map((l) => [l.id, l] as const));
+  const byId = new Map(layers.map((l) => [l.id, l] as const));
   const maskIds = new Set<string>();
-  for (const l of group.children) {
+  for (const l of layers) {
     if (l.type === 'path' && l.isClipMask) maskIds.add(l.id);
     if (l.clipMaskId && byId.get(l.clipMaskId)?.type === 'path') maskIds.add(l.clipMaskId);
   }
@@ -512,7 +521,7 @@ function paintGroupChildrenSync(
     if (activeMask) ctx.restore();
     activeMask = null;
   };
-  for (const child of group.children) {
+  for (const child of layers) {
     if (maskIds.has(child.id) || !child.visible) continue;
     const mask = child.clipMaskId ? byId.get(child.clipMaskId) : undefined;
     if (mask && mask.type === 'path' && mask !== activeMask) {
@@ -528,9 +537,11 @@ function paintGroupChildrenSync(
       closeClip();
     }
     if (child.type === 'path') paintPathLayer(ctx, child);
-    else if (child.type === 'text') paintTextLayer(ctx, child, sceneLayers ?? group.children);
-    else if (child.type === 'group') paintGroupSync(ctx, child, sceneLayers ?? group.children);
-    else if (child.type === 'image') {
+    else if (child.type === 'text') paintTextLayer(ctx, child, sceneLayers);
+    else if (child.type === 'group') paintGroupSync(ctx, child, sceneLayers);
+    else if (child.type === 'frame' || child.type === 'instance') {
+      paintFrameSync(ctx, child, sceneLayers);
+    } else if (child.type === 'image') {
       const img = getAssetImageElement(child.assetId);
       if (img) {
         ctx.save();
@@ -555,6 +566,80 @@ function paintGroupChildrenSync(
     }
   }
   closeClip();
+}
+
+function paintGroupChildrenSync(
+  ctx: CanvasRenderingContext2D,
+  group: GroupLayer,
+  sceneLayers?: Layer[]
+): void {
+  paintLayerListSync(ctx, group.children, sceneLayers ?? group.children);
+}
+
+export function paintFrameSync(
+  ctx: CanvasRenderingContext2D,
+  frame: FrameLayer | InstanceLayer,
+  sceneLayers?: Layer[]
+): void {
+  ctx.save();
+  ctx.globalAlpha *= clamp(frame.opacity, 0, 1);
+  if (frame.blendMode && frame.blendMode !== 'normal') {
+    ctx.globalCompositeOperation = toCanvasCompositeOp(frame.blendMode);
+  }
+  applyMatrix(ctx, getLayerMatrix(frame));
+
+  const subpaths = [
+    buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0),
+  ];
+  const localBox = computeLayerLocalBBox(frame);
+
+  const drawContent = (targetCtx: CanvasRenderingContext2D) => {
+    if (frame.fill) {
+      buildPath(targetCtx, subpaths);
+      const style = toCanvasPaint(targetCtx, frame.fill, localBox);
+      if (style) {
+        targetCtx.fillStyle = style;
+        targetCtx.fill('nonzero');
+      }
+    }
+
+    targetCtx.save();
+    if (frame.clipContent ?? true) {
+      buildPath(targetCtx, subpaths);
+      targetCtx.clip('nonzero');
+    }
+    paintLayerListSync(targetCtx, frame.children, sceneLayers ?? frame.children);
+    targetCtx.restore();
+
+    if (frame.stroke && frame.stroke.width > 0) {
+      buildPath(targetCtx, subpaths);
+      const strokeStyle = toCanvasPaint(targetCtx, frame.stroke.color, localBox);
+      if (strokeStyle) {
+        targetCtx.strokeStyle = strokeStyle;
+        targetCtx.lineWidth = frame.stroke.width;
+        targetCtx.lineCap = frame.stroke.lineCap ?? 'round';
+        targetCtx.lineJoin = frame.stroke.lineJoin ?? 'round';
+        const dash = sanitizeDashArray(frame.stroke.dashArray);
+        targetCtx.setLineDash(dash ?? []);
+        targetCtx.lineDashOffset = frame.stroke.dashOffset ?? 0;
+        targetCtx.stroke();
+      }
+    }
+  };
+
+  if (needsOffscreenEffectSurface(frame.effects)) {
+    const surface = createLayerEffectSurface(localBox, frame.effects);
+    if (surface) {
+      drawContent(surface.ctx);
+      finishLayerEffectSurface(ctx, surface, frame.effects);
+      ctx.restore();
+      return;
+    }
+  }
+
+  applyEffectsToContext(ctx, frame.effects);
+  drawContent(ctx);
+  ctx.restore();
 }
 
 export function paintGroupSync(

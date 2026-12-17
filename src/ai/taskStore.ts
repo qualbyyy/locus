@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import { undoCommand } from '../core/commands';
+import {
+  DEFAULT_RUNTIME_POLICY,
+  isAiDisabled,
+  useRuntimePolicyStore,
+} from '../core/runtimePolicy';
 import { useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
@@ -99,7 +104,23 @@ export const useAiTaskStore = create<AiTaskState>((set, get) => ({
     const prompt = rawPrompt.trim();
     if (!prompt || get().status === 'running') return;
 
-    const ai = useSettingsStore.getState().settings.ai;
+    const settings = useSettingsStore.getState().settings;
+    const ai = settings.ai;
+    const policyState = useRuntimePolicyStore.getState();
+    const policy = policyState.loaded ? policyState.policy : DEFAULT_RUNTIME_POLICY;
+    if (isAiDisabled(policy, settings.hideAi, settings.aiLockHash)) {
+      set((state) => ({
+        status: 'error',
+        prompt,
+        error: 'ИИ отключён в этом режиме (политика или блокировка настроек)',
+        errorRetryable: false,
+        promptHistory: pushPromptHistory(state.promptHistory, prompt),
+        step: null,
+        minimized: false,
+        canUndo: false,
+      }));
+      return;
+    }
     const attachments = [...get().attachments];
     const initialEditorState = useEditorStore.getState();
     const sceneBefore = initialEditorState.scene;

@@ -179,7 +179,9 @@ export function useAutosaveGuard({
       if (choice === 'discard') {
         pendingActionRef.current = null;
         setIsUnsavedOpen(false);
-        void clearSceneDraft();
+        await clearSceneDraft().catch((err) => {
+          console.warn('[Locus] Не удалось очистить черновик сцены', err);
+        });
         action?.();
         return;
       }
@@ -232,8 +234,9 @@ export function useAutosaveGuard({
         } else {
           unlisten = off;
         }
-      } catch {
-        // Ignore window close hook registration failures in non-windowed environments.
+      } catch (err) {
+        // В не-окружении Tauri подписка недоступна — логируем и оставляем стандартное закрытие.
+        console.warn('[Locus] Не удалось подписаться на закрытие окна', err);
       }
     })();
 

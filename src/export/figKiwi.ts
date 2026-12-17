@@ -7,6 +7,16 @@ import {
   decodePDFRawStream,
 } from 'pdf-lib';
 
+const MAX_KIWI_BYTE_ARRAY_BYTES = 64 * 1024 * 1024;
+const MAX_KIWI_ARRAY_LENGTH = 1_000_000;
+const MAX_KIWI_DEPTH = 64;
+const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
+const INFLATE_LIMIT_ERROR = 'Распакованный поток превышает лимит 64 МБ';
+
+function isInflateLimitError(err: unknown): boolean {
+  return err instanceof Error && err.message === INFLATE_LIMIT_ERROR;
+}
+
 export interface KiwiField {
   name: string;
   typeId: number;
@@ -195,11 +205,17 @@ export class ByteWriter {
 export function decodeKiwiSchema(bytes: Uint8Array): KiwiDefinition[] {
   const reader = new ByteReader(bytes);
   const definitionCount = reader.readVarUint();
+  if (definitionCount > MAX_KIWI_ARRAY_LENGTH) {
+    throw new Error('Kiwi schema contains too many definitions');
+  }
   const defs: KiwiDefinition[] = [];
   for (let i = 0; i < definitionCount; i += 1) {
     const name = reader.readString();
     const kind = reader.readByte() as 0 | 1 | 2;
     const fieldCount = reader.readVarUint();
+    if (fieldCount > MAX_KIWI_ARRAY_LENGTH) {
+      throw new Error('Kiwi schema definition contains too many fields');
+    }
     const fields: KiwiField[] = [];
     for (let j = 0; j < fieldCount; j += 1) {
       const fName = reader.readString();
@@ -249,7 +265,10 @@ export function decodeKiwiMessage(
     return map;
   });
 
-  const readValue = (typeId: number): unknown => {
+  const readValue = (typeId: number, depth: number): unknown => {
+    if (depth > MAX_KIWI_DEPTH) {
+      throw new Error('Kiwi message exceeds maximum nesting depth');
+    }
     if (typeId < 0) {
       switch (typeId) {
         case -1:
@@ -284,7 +303,7 @@ export function decodeKiwiMessage(
     if (def.kind === 1) {
       const obj: Record<string, unknown> = {};
       for (const field of def.fields) {
-        obj[field.name] = readField(field);
+        obj[field.name] = readField(field, depth + 1);
       }
       return obj;
     }
@@ -299,22 +318,35 @@ export function decodeKiwiMessage(
       if (!field) {
         throw new Error(`Unknown field tag ${tag} in Kiwi message ${def.name}`);
       }
-      obj[field.name] = readField(field);
+      obj[field.name] = readField(field, depth + 1);
     }
     return obj;
   };
 
-  const readField = (field: KiwiField): unknown => {
-    if (!field.isArray) return readValue(field.typeId);
+  const readField = (field: KiwiField, depth: number): unknown => {
+    if (!field.isArray) return readValue(field.typeId, depth);
     const len = reader.readVarUint();
     if (field.typeId === -2) {
+      if (len > MAX_KIWI_BYTE_ARRAY_BYTES) {
+        throw new Error('Kiwi byte array exceeds maximum size');
+      }
+      if (len > reader.remaining) {
+        throw new Error('Unexpected EOF in Kiwi byte array');
+      }
       const out = new Uint8Array(len);
       for (let i = 0; i < len; i += 1) out[i] = reader.readByte();
       return out;
     }
+    if (len > MAX_KIWI_ARRAY_LENGTH || len > reader.remaining) {
+      throw new Error('Kiwi array length exceeds input bounds');
+    }
     const arr: unknown[] = [];
     for (let i = 0; i < len; i += 1) {
-      arr.push(readValue(field.typeId));
+      const before = reader.offset;
+      arr.push(readValue(field.typeId, depth + 1));
+      if (reader.offset <= before) {
+        throw new Error('Kiwi array decoder made no progress');
+      }
     }
     return arr;
   };
@@ -323,7 +355,7 @@ export function decodeKiwiMessage(
   if (rootIdx < 0) {
     throw new Error(`Kiwi root type "${rootTypeName}" not found`);
   }
-  return readValue(rootIdx) as Record<string, unknown>;
+  return readValue(rootIdx, 0) as Record<string, unknown>;
 }
 
 export function encodeKiwiMessage(
@@ -442,6 +474,36 @@ function inflateWithPdfLib(chunk: Uint8Array, hasZlibHeader: boolean): Uint8Arra
   return decodePDFRawStream(stream).decode();
 }
 
+async function readBoundedInflatedStream(
+  stream: ReadableStream<Uint8Array>
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_INFLATED_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(INFLATE_LIMIT_ERROR);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 export async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
   // Zstandard magic: 28 B5 2F FD
   if (
@@ -451,33 +513,54 @@ export async function inflateChunk(chunk: Uint8Array): Promise<Uint8Array> {
     chunk[2] === 0x2f &&
     chunk[3] === 0xfd
   ) {
-    return decompressZstd(chunk);
+    const out = decompressZstd(chunk);
+    if (out.byteLength > MAX_INFLATED_BYTES) {
+      throw new Error(INFLATE_LIMIT_ERROR);
+    }
+    return out;
   }
 
   if (typeof DecompressionStream !== 'undefined') {
     const runStream = async (format: 'deflate-raw' | 'deflate'): Promise<Uint8Array> => {
       const ds = new DecompressionStream(format);
-      const readPromise = new Response(ds.readable).arrayBuffer();
+      const readPromise = readBoundedInflatedStream(ds.readable);
       const writer = ds.writable.getWriter();
       const writePromise = writer.write(new Uint8Array(chunk)).then(() => writer.close());
-      const [buf] = await Promise.all([readPromise, writePromise]);
-      return new Uint8Array(buf);
+      try {
+        const [buf] = await Promise.all([readPromise, writePromise]);
+        return buf;
+      } catch (err) {
+        writePromise.catch(() => {});
+        await writer.abort().catch(() => {});
+        throw err;
+      }
     };
     try {
       return await runStream('deflate-raw');
-    } catch {
+    } catch (err) {
+      if (isInflateLimitError(err)) throw err;
       try {
         return await runStream('deflate');
-      } catch {
+      } catch (err2) {
+        if (isInflateLimitError(err2)) throw err2;
         // Fall through to pure-JS pdf-lib FlateDecode
       }
     }
   }
 
   try {
-    return inflateWithPdfLib(chunk, false);
-  } catch {
-    return inflateWithPdfLib(chunk, true);
+    const out = inflateWithPdfLib(chunk, false);
+    if (out.byteLength > MAX_INFLATED_BYTES) {
+      throw new Error(INFLATE_LIMIT_ERROR);
+    }
+    return out;
+  } catch (err) {
+    if (isInflateLimitError(err)) throw err;
+    const out = inflateWithPdfLib(chunk, true);
+    if (out.byteLength > MAX_INFLATED_BYTES) {
+      throw new Error(INFLATE_LIMIT_ERROR);
+    }
+    return out;
   }
 }
 

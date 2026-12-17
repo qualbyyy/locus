@@ -66,7 +66,10 @@ export function QrCodeModal({
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-  }, [defaultSizePx, isOpen]);
+    // Инициализируем размер только при открытии (isOpen false → true),
+    // а не на каждое изменение сцены.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

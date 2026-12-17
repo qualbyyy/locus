@@ -12,7 +12,7 @@ import {
   type ProjectFontEntry,
 } from '../core/fonts';
 import { escapeXml } from './pathData';
-import { collectUsedAssetIds, migrateScene } from './projectFile';
+import { collectUsedAssetIds, isValidScene, migrateScene } from './projectFile';
 import type { FontStyle, Scene } from '../core/types';
 
 export const LOCUS_ROUNDTRIP_FILENAME = 'locus-project.json';
@@ -135,19 +135,94 @@ export async function buildSvgRoundTripMetadata(scene: Scene): Promise<string> {
   return `<metadata><locus:project xmlns:locus="${escapeXml(LOCUS_SVG_NS)}" version="1" encoding="base64">${b64}</locus:project></metadata>`;
 }
 
+const MAX_ROUNDTRIP_ASSETS = 1000;
+const MAX_ROUNDTRIP_FONTS = 200;
+const MAX_ROUNDTRIP_SINGLE_ASSET_BYTES = 64 * 1024 * 1024;
+const MAX_ROUNDTRIP_TOTAL_RESOURCE_BYTES = 256 * 1024 * 1024;
+
+function estimatedBase64Bytes(b64: string): number {
+  return Math.ceil((b64.length * 3) / 4);
+}
+
+function validateRoundTripResources(bundle: Partial<LocusRoundTripBundle>): string | null {
+  const assets = bundle.assets;
+  if (assets !== undefined && !Array.isArray(assets)) {
+    return 'Некорректный список ассетов в round-trip проекте';
+  }
+  if (assets && assets.length > MAX_ROUNDTRIP_ASSETS) {
+    return 'Слишком много ассетов в round-trip проекте';
+  }
+  const fonts = bundle.fonts;
+  if (fonts !== undefined && !Array.isArray(fonts)) {
+    return 'Некорректный список шрифтов в round-trip проекте';
+  }
+  if (fonts && fonts.length > MAX_ROUNDTRIP_FONTS) {
+    return 'Слишком много шрифтов в round-trip проекте';
+  }
+
+  let totalBytes = 0;
+  const checkSize = (label: string, base64: string): string | null => {
+    const size = estimatedBase64Bytes(base64);
+    if (size > MAX_ROUNDTRIP_SINGLE_ASSET_BYTES) {
+      return `${label} превышает допустимый размер`;
+    }
+    totalBytes += size;
+    if (totalBytes > MAX_ROUNDTRIP_TOTAL_RESOURCE_BYTES) {
+      return 'Распакованный размер ресурсов round-trip проекта превышает лимит 256 МБ';
+    }
+    return null;
+  };
+
+  for (const asset of assets ?? []) {
+    if (!asset || typeof asset !== 'object') {
+      return 'Некорректные данные ассета в round-trip проекте';
+    }
+    const a = asset as Partial<LocusRoundTripAsset>;
+    if (typeof a.id !== 'string' || !a.id || typeof a.base64 !== 'string') {
+      return 'Некорректные данные ассета в round-trip проекте';
+    }
+    if (a.name !== undefined && typeof a.name !== 'string') {
+      return 'Некорректные данные ассета в round-trip проекте';
+    }
+    if (a.mimeType !== undefined && typeof a.mimeType !== 'string') {
+      return 'Некорректные данные ассета в round-trip проекте';
+    }
+    const err = checkSize(`Ассет ${a.id}`, a.base64);
+    if (err) return err;
+  }
+
+  for (const font of fonts ?? []) {
+    if (!font || typeof font !== 'object') {
+      return 'Некорректные данные шрифта в round-trip проекте';
+    }
+    const f = font as Partial<LocusRoundTripFont>;
+    if (
+      typeof f.id !== 'string' ||
+      !f.id ||
+      typeof f.family !== 'string' ||
+      !f.family ||
+      typeof f.base64 !== 'string'
+    ) {
+      return 'Некорректные данные шрифта в round-trip проекте';
+    }
+    if (f.fileName !== undefined && typeof f.fileName !== 'string') {
+      return 'Некорректные данные шрифта в round-trip проекте';
+    }
+    if (f.mimeType !== undefined && typeof f.mimeType !== 'string') {
+      return 'Некорректные данные шрифта в round-trip проекте';
+    }
+    const err = checkSize(`Шрифт ${f.id}`, f.base64);
+    if (err) return err;
+  }
+  return null;
+}
+
 function isValidRoundTripBundle(raw: unknown): raw is LocusRoundTripBundle {
   if (!raw || typeof raw !== 'object') return false;
   const obj = raw as Partial<LocusRoundTripBundle>;
   if (obj.format !== 'locus-project' || obj.version !== 1) return false;
-  if (!obj.scene || typeof obj.scene !== 'object') return false;
-  const s = obj.scene as Partial<Scene>;
-  return (
-    s.version === 1 &&
-    typeof s.name === 'string' &&
-    typeof s.width === 'number' &&
-    typeof s.height === 'number' &&
-    Array.isArray(s.layers)
-  );
+  if (!isValidScene(obj.scene)) return false;
+  return validateRoundTripResources(obj) === null;
 }
 
 export function parseRoundTripBytes(
@@ -187,6 +262,13 @@ export function extractSvgRoundTripMetadata(
 export async function restoreRoundTripBundle(
   bundle: LocusRoundTripBundle
 ): Promise<Scene> {
+  const resourceError = validateRoundTripResources(bundle);
+  if (resourceError) {
+    throw new Error(resourceError);
+  }
+  if (!isValidScene(bundle.scene)) {
+    throw new Error('Некорректная сцена в round-trip проекте');
+  }
   const preparedAssets: PreparedAsset[] = [];
   const preparedFonts: ProjectFontEntry[] = [];
   try {

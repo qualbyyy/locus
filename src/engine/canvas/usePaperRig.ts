@@ -708,14 +708,17 @@ export function usePaperRig({
   ]);
 
   useEffect(() => {
-    const resync = (kind: 'assets' | 'fonts') => {
-      if (kind === 'assets') {
-        bumpEffectCacheAssetEpoch();
+    let cancelled = false;
+    let flushScheduled = false;
+    let pendingAssets = false;
+
+    const resync = () => {
+      if (cancelled) return;
+      if (pendingAssets) {
         if (getAllAssets().length === 0) {
           clearRasterEffectCache();
         }
-      } else {
-        bumpEffectCacheFontEpoch();
+        pendingAssets = false;
       }
       const rig = rigRef.current;
       if (!rig) return;
@@ -736,9 +739,28 @@ export function usePaperRig({
       redrawOverlayFromRefs(rig);
       rig.scope.view.update();
     };
-    const unsubAssets = subscribeAssets(() => resync('assets'));
-    const unsubFonts = subscribeFonts(() => resync('fonts'));
+
+    const scheduleResync = () => {
+      if (flushScheduled || cancelled) return;
+      flushScheduled = true;
+      queueMicrotask(() => {
+        flushScheduled = false;
+        if (cancelled) return;
+        resync();
+      });
+    };
+
+    const unsubAssets = subscribeAssets(() => {
+      bumpEffectCacheAssetEpoch();
+      pendingAssets = true;
+      scheduleResync();
+    });
+    const unsubFonts = subscribeFonts(() => {
+      bumpEffectCacheFontEpoch();
+      scheduleResync();
+    });
     return () => {
+      cancelled = true;
       unsubAssets();
       unsubFonts();
     };

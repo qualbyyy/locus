@@ -9,15 +9,12 @@ import {
 import {
   centerSubPathsAtOrigin,
   clamp,
-  getLayerMatrix,
-  invertMatrix,
   localToWorld,
-  multiplyMatrices,
 } from '../core/math';
-import { getLayerWorldMatrix, getParentWorldMatrix } from '../core/layerTree';
 import type { FontStyle, Layer, PathLayer, Point2D, SubPath, TextLayer } from '../core/types';
 import {
   buildTransformedPaperPath,
+  resolvePathMatrixRelativeToText,
   resolveTextPathTracking,
 } from './textOnPath';
 import { applyTextTransform, layoutTextLayer } from './textLayout';
@@ -287,12 +284,11 @@ export async function convertTextLayerToOutlines(
     };
 
     if (pathLayer) {
-      const relMatrix = sceneLayers
-        ? multiplyMatrices(
-            invertMatrix(getParentWorldMatrix(sceneLayers, layer.id)),
-            getLayerWorldMatrix(sceneLayers, pathLayer.id)
-          )
-        : getLayerMatrix(pathLayer);
+      const relMatrix = resolvePathMatrixRelativeToText(
+        pathLayer,
+        layer,
+        sceneLayers
+      );
       const curve = buildTransformedPaperPath(
         scope,
         pathLayer,

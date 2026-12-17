@@ -7,8 +7,9 @@ import {
   updateLayers,
 } from '../src/core/commands';
 import { findLayerById } from '../src/core/layerTree';
+import { computeLayerBBoxWithMatrix, IDENTITY_MATRIX } from '../src/core/math';
 import { useEditorStore } from '../src/core/store';
-import type { FrameLayer, PathLayer } from '../src/core/types';
+import type { FrameLayer, ImageLayer, PathLayer, TextLayer } from '../src/core/types';
 import { createRectSubPaths } from '../src/engine/geometry';
 
 function makeRect(id: string, w = 40, h = 20, x = 0, y = 0): PathLayer {
@@ -121,6 +122,88 @@ describe('Auto Layout', () => {
     const laidOut = computeAutoLayout(frame);
     // innerMain = 200; fixed=40, gap=10 => fill gets 150px => scaleX = 150/40 = 3.75
     expect(laidOut.children[1].scaleX).toBeCloseTo(3.75, 3);
+  });
+
+  it('accounts for off-center text and cropped image bboxes and returns the same frame when unchanged', () => {
+    const croppedImage: ImageLayer = {
+      id: 'img',
+      name: 'img',
+      type: 'image',
+      visible: true,
+      locked: false,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      assetId: 'asset',
+      width: 100,
+      height: 100,
+      crop: { x: 0.5, y: 0, width: 0.5, height: 1 },
+    };
+    const label: TextLayer = {
+      id: 'txt',
+      name: 'txt',
+      type: 'text',
+      visible: true,
+      locked: false,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      content: 'Hi',
+      fontSize: 16,
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      lineHeight: 1.2,
+      fill: '#000000',
+      align: 'left',
+    };
+    const frame: FrameLayer = {
+      id: 'f3',
+      name: 'CenteredRow',
+      type: 'frame',
+      visible: true,
+      locked: false,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      width: 10,
+      height: 10,
+      fill: null,
+      stroke: null,
+      clipContent: true,
+      sizingX: 'hug',
+      sizingY: 'hug',
+      autoLayout: {
+        enabled: true,
+        direction: 'horizontal',
+        gap: 0,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        alignItems: 'center',
+        justifyContent: 'start',
+      },
+      children: [croppedImage, label],
+    };
+
+    const laidOut = computeAutoLayout(frame);
+    const imgBox = computeLayerBBoxWithMatrix(laidOut.children[0], IDENTITY_MATRIX, laidOut.children);
+    const textBox = computeLayerBBoxWithMatrix(laidOut.children[1], IDENTITY_MATRIX, laidOut.children);
+    const totalW = imgBox.width + textBox.width;
+    expect(imgBox.x + imgBox.width / 2).toBeCloseTo(-totalW / 2 + imgBox.width / 2, 3);
+    expect(textBox.x + textBox.width / 2).toBeCloseTo(totalW / 2 - textBox.width / 2, 3);
+    expect(imgBox.y + imgBox.height / 2).toBeCloseTo(0, 3);
+    expect(textBox.y + textBox.height / 2).toBeCloseTo(0, 3);
+    expect(computeAutoLayout(laidOut)).toBe(laidOut);
   });
 
   it('recomputes auto-layout automatically inside commitScene and supports Shift+A toggleAutoLayout', () => {

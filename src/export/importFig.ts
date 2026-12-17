@@ -45,6 +45,16 @@ import {
 } from './roundTrip';
 import type { ImportedSceneResult } from './importAi';
 
+const MAX_FIG_ZIP_ENTRIES = 500;
+const MAX_FIG_SINGLE_ENTRY_BYTES = 64 * 1024 * 1024;
+const MAX_FIG_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+
+function getZipEntryUncompressedSize(entry: JSZip.JSZipObject): number | null {
+  const data = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data;
+  const size = data?.uncompressedSize;
+  return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : null;
+}
+
 /* ── Figma Node -> Locus Scene mapping ──────────────────────────────────────── */
 
 interface FigGuid {
@@ -1393,10 +1403,35 @@ export async function importFigBytes(
 
   if (isZipBytes(bytes)) {
     const zip = await JSZip.loadAsync(bytes);
+    const zipEntries = Object.values(zip.files);
+    if (zipEntries.length > MAX_FIG_ZIP_ENTRIES) {
+      throw new Error('Архив .fig содержит слишком много записей');
+    }
+    let totalUncompressed = 0;
+    const readBoundedBytes = async (entry: JSZip.JSZipObject): Promise<Uint8Array> => {
+      const declared = getZipEntryUncompressedSize(entry);
+      if (declared !== null) {
+        if (declared > MAX_FIG_SINGLE_ENTRY_BYTES) {
+          throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+        }
+        if (totalUncompressed + declared > MAX_FIG_TOTAL_UNCOMPRESSED_BYTES) {
+          throw new Error('Распакованный размер архива .fig превышает лимит 256 МБ');
+        }
+      }
+      const data = await entry.async('uint8array');
+      if (data.byteLength > MAX_FIG_SINGLE_ENTRY_BYTES) {
+        throw new Error(`Файл ${entry.name} превышает допустимый размер`);
+      }
+      totalUncompressed += data.byteLength;
+      if (totalUncompressed > MAX_FIG_TOTAL_UNCOMPRESSED_BYTES) {
+        throw new Error('Распакованный размер архива .fig превышает лимит 256 МБ');
+      }
+      return data;
+    };
     if (!options?.ignoreRoundTrip) {
       const roundTripEntry = zip.file(LOCUS_ROUNDTRIP_FILENAME);
       if (roundTripEntry) {
-        const bundle = parseRoundTripBytes(await roundTripEntry.async('uint8array'));
+        const bundle = parseRoundTripBytes(await readBoundedBytes(roundTripEntry));
         if (bundle) {
           const restored = await restoreRoundTripBundle(bundle);
           return { scene: restored, warnings: [], isRoundTrip: true };
@@ -1406,27 +1441,32 @@ export async function importFigBytes(
     const metaEntry = zip.file('meta.json');
     if (metaEntry) {
       try {
-        const meta = JSON.parse(await metaEntry.async('text')) as { file_name?: string };
+        const meta = JSON.parse(
+          new TextDecoder('utf-8').decode(await readBoundedBytes(metaEntry))
+        ) as { file_name?: string };
         if (typeof meta.file_name === 'string' && meta.file_name.trim()) {
           docName = meta.file_name.trim();
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && /превышает/i.test(err.message)) {
+          throw err;
+        }
         // ignore invalid meta.json
       }
     }
     const canvasEntry = zip.file('canvas.fig');
     if (canvasEntry) {
-      canvasBytes = await canvasEntry.async('uint8array');
+      canvasBytes = await readBoundedBytes(canvasEntry);
     }
     const thumbEntry = zip.file('thumbnail.png');
     if (thumbEntry) {
-      thumbnailBytes = await thumbEntry.async('uint8array');
+      thumbnailBytes = await readBoundedBytes(thumbEntry);
     }
     for (const [entryPath, entry] of Object.entries(zip.files)) {
       if (!entry.dir && entryPath.startsWith('images/')) {
         const hash = entryPath.slice('images/'.length).trim().toLowerCase();
         if (hash) {
-          imageMap.set(hash, await entry.async('uint8array'));
+          imageMap.set(hash, await readBoundedBytes(entry));
         }
       }
     }

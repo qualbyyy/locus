@@ -231,10 +231,25 @@ export async function parseSvgToLayers(
   for (const unsafeEl of Array.from(svgEl.querySelectorAll('script, foreignObject'))) {
     unsafeEl.remove();
   }
-  for (const el of Array.from(svgEl.querySelectorAll('*'))) {
+  const stripEventAttributes = (el: Element) => {
     for (const attr of Array.from(el.attributes)) {
       if (attr.name.toLowerCase().startsWith('on')) {
         el.removeAttribute(attr.name);
+      }
+    }
+  };
+  stripEventAttributes(svgEl);
+  for (const el of Array.from(svgEl.querySelectorAll('*'))) {
+    stripEventAttributes(el);
+  }
+  for (const anchorEl of Array.from(svgEl.querySelectorAll('a'))) {
+    for (const attr of Array.from(anchorEl.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name === 'href' || name === 'xlink:href') {
+        const normalized = attr.value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+        if (normalized.startsWith('javascript:')) {
+          anchorEl.removeAttribute(attr.name);
+        }
       }
     }
   }

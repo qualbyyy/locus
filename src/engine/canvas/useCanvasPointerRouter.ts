@@ -631,6 +631,9 @@ export function useCanvasPointerRouter({
       let finished = false;
       if (prevController?.finish) {
         finished = prevController.finish(ctx);
+        if (!finished) {
+          prevController.cancel?.(ctx);
+        }
       } else {
         prevController?.cancel?.(ctx);
       }

@@ -1,4 +1,4 @@
-import { commitScene, createLayerId } from './commands/helpers';
+import { commitScene, createLayerId, runCommandBatch } from './commands/helpers';
 import { wrapSelectionInFrame } from './commands/layerHierarchy';
 import {
   findLayerById,
@@ -102,10 +102,13 @@ export function syncAllInstances(layers: Layer[]): Layer[] {
     );
     return {
       ...layer,
-      width: master.width,
-      height: master.height,
+      width: layer.sizingX === 'fill' ? layer.width : master.width,
+      height: layer.sizingY === 'fill' ? layer.height : master.height,
       fill: master.fill,
       stroke: master.stroke,
+      fills: master.fills,
+      strokes: master.strokes,
+      effects: master.effects,
       cornerRadius: master.cornerRadius,
       clipContent: master.clipContent,
       children: nextChildren,
@@ -117,42 +120,47 @@ export function createComponentFromSelection(
   layerIds: string[]
 ): FrameLayer | null {
   if (layerIds.length === 0) return null;
-  const st = useEditorStore.getState();
+  let result: FrameLayer | null = null;
+  runCommandBatch(() => {
+    const st = useEditorStore.getState();
 
-  if (layerIds.length === 1) {
-    const existing = findLayerById(st.scene.layers, layerIds[0]);
-    if (existing?.type === 'frame') {
-      commitScene((scene) => ({
-        ...scene,
-        layers: mapLayerTree(scene.layers, (layer) =>
-          layer.id === existing.id && layer.type === 'frame'
-            ? { ...layer, isComponent: true }
-            : layer
-        ),
-      }));
-      return findLayerById(
-        useEditorStore.getState().scene.layers,
-        existing.id
-      ) as FrameLayer | null;
+    if (layerIds.length === 1) {
+      const existing = findLayerById(st.scene.layers, layerIds[0]);
+      if (existing?.type === 'frame') {
+        commitScene((scene) => ({
+          ...scene,
+          layers: mapLayerTree(scene.layers, (layer) =>
+            layer.id === existing.id && layer.type === 'frame'
+              ? { ...layer, isComponent: true }
+              : layer
+          ),
+        }));
+        result = findLayerById(
+          useEditorStore.getState().scene.layers,
+          existing.id
+        ) as FrameLayer | null;
+        return;
+      }
     }
-  }
 
-  const wrapped = wrapSelectionInFrame(layerIds);
-  if (!wrapped) return null;
+    const wrapped = wrapSelectionInFrame(layerIds);
+    if (!wrapped) return;
 
-  commitScene((scene) => ({
-    ...scene,
-    layers: mapLayerTree(scene.layers, (layer) =>
-      layer.id === wrapped.id && layer.type === 'frame'
-        ? { ...layer, isComponent: true, name: `Компонент ${wrapped.name}` }
-        : layer
-    ),
-  }));
+    commitScene((scene) => ({
+      ...scene,
+      layers: mapLayerTree(scene.layers, (layer) =>
+        layer.id === wrapped.id && layer.type === 'frame'
+          ? { ...layer, isComponent: true, name: `Компонент ${wrapped.name}` }
+          : layer
+      ),
+    }));
 
-  return findLayerById(
-    useEditorStore.getState().scene.layers,
-    wrapped.id
-  ) as FrameLayer | null;
+    result = findLayerById(
+      useEditorStore.getState().scene.layers,
+      wrapped.id
+    ) as FrameLayer | null;
+  });
+  return result;
 }
 
 export function createInstance(
@@ -234,6 +242,17 @@ export function resetInstanceOverrides(instanceId: string): void {
   }));
 }
 
+function stripSourceIds(nodes: Layer[]): Layer[] {
+  return nodes.map((node) => {
+    const { sourceId: _s, ...rest } = node;
+    const cleaned = rest as Layer;
+    if (isContainerLayer(cleaned)) {
+      return { ...cleaned, children: stripSourceIds(cleaned.children) } as Layer;
+    }
+    return cleaned;
+  });
+}
+
 export function detachInstance(instanceId: string): FrameLayer | null {
   let detachedId: string | null = null;
   commitScene((scene) => ({
@@ -265,10 +284,7 @@ export function detachInstance(instanceId: string): FrameLayer | null {
         stroke: layer.stroke ?? null,
         cornerRadius: layer.cornerRadius,
         clipContent: layer.clipContent ?? true,
-        children: layer.children.map((c) => {
-          const { sourceId: _s, ...rest } = c;
-          return rest as Layer;
-        }),
+        children: stripSourceIds(layer.children),
       };
       return frame;
     }),

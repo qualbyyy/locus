@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { UI_SCREEN_PRESETS, type Artboard, type Layer } from '../core/types';
 import { findLayerById, flattenLayers, isContainerLayer } from '../core/layerTree';
+import { useEditorStore } from '../core/store';
 import { HintTooltip } from './HintTooltip';
 import { LayerRow } from './layers/LayerRow';
 import {
@@ -105,11 +107,16 @@ export const LayersPanel = memo(function LayersPanel({
   const [draftName, setDraftName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<LayerTypeFilter>('all');
+  const sceneName = useEditorStore((s) => s.scene.name);
+  useEffect(() => {
+    setSearchQuery('');
+    setTypeFilter('all');
+  }, [sceneName]);
   const [screenMenuOpen, setScreenMenuOpen] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const draggedIdRef = useRef<string | null>(null);
-  const [viewportHeight, setViewportHeight] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(400);
   const [windowRange, setWindowRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 50,
@@ -317,10 +324,11 @@ export const LayersPanel = memo(function LayersPanel({
     []
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const updateViewport = (nextHeight: number) => {
+    const updateViewport = (rawHeight: number) => {
+      const nextHeight = rawHeight > 0 ? rawHeight : 400;
       setViewportHeight((prev) => (prev === nextHeight ? prev : nextHeight));
       const next = computeWindowForScroll(el.scrollTop, nextHeight, visibleRows.length);
       setWindowRange((prev) =>

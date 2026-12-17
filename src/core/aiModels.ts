@@ -69,9 +69,24 @@ export const PROVIDER_QUICK_MODELS: Record<AIProviderType, string[]> = {
   openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
 };
 
+function isAllowedBaseUrl(candidate: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
+  if (url.protocol === 'https:') return true;
+  if (url.protocol !== 'http:') return false;
+  const host = url.hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
 export function normalizeBaseUrl(raw: string, fallback: string): string {
   const cleaned = raw.trim().replace(/\/+$/, '');
-  return cleaned || fallback;
+  if (!cleaned) return fallback;
+  return isAllowedBaseUrl(cleaned) ? cleaned : fallback;
 }
 
 export function normalizeOllamaBaseUrl(raw: string): string {

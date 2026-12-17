@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAssets, getAsset } from '../src/core/assets';
 import {
   addLayers,
@@ -340,6 +340,51 @@ describe('SVG import to editable Locus layers', () => {
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>'
     );
     expect(empty.layers).toEqual([]);
+  });
+
+  it('strips event attributes from the root <svg> and blocks javascript: links in <a>', async () => {
+    const parsedDocs: Document[] = [];
+    const originalParse = DOMParser.prototype.parseFromString;
+    const spy = vi
+      .spyOn(DOMParser.prototype, 'parseFromString')
+      .mockImplementation(function (
+        this: DOMParser,
+        input: string,
+        type: DOMParserSupportedType
+      ) {
+        const doc = originalParse.call(this, input, type);
+        parsedDocs.push(doc);
+        return doc;
+      });
+    try {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" onload="alert(1)" onclick="alert(2)">
+        <g onmouseover="alert(3)">
+          <rect x="10" y="10" width="40" height="40" fill="#111111"/>
+        </g>
+        <a href="javascript:alert(4)" xlink:href="java&#x09;script:alert(5)">
+          <circle cx="70" cy="30" r="10" fill="#222222"/>
+        </a>
+        <a href="https://example.com">
+          <rect x="20" y="60" width="20" height="20" fill="#333333"/>
+        </a>
+      </svg>`;
+      const result = await parseSvgToLayers(svg);
+      expect(result.layers.length).toBeGreaterThanOrEqual(1);
+
+      const root = parsedDocs[0]?.documentElement;
+      expect(root?.tagName.toLowerCase()).toBe('svg');
+      expect(root?.getAttribute('onload')).toBeNull();
+      expect(root?.getAttribute('onclick')).toBeNull();
+      expect(root?.querySelector('g')?.getAttribute('onmouseover')).toBeNull();
+
+      const anchors = Array.from(root?.querySelectorAll('a') ?? []);
+      expect(anchors).toHaveLength(2);
+      expect(anchors[0].getAttribute('href')).toBeNull();
+      expect(anchors[0].getAttribute('xlink:href')).toBeNull();
+      expect(anchors[1].getAttribute('href')).toBe('https://example.com');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('parses SVG files with trailing markdown fence or BOM cleanly', async () => {

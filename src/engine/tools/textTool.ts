@@ -288,11 +288,16 @@ export function createTextTool(): CanvasToolController {
     },
 
     cancel(ctx: ToolContext) {
+      const activeHandleDrag = handleDrag;
+      if (activeHandleDrag?.hasMoved) {
+        const state = useEditorStore.getState();
+        rebuildTextLayerItemInPlace(ctx, activeHandleDrag.layer, state.scene.layers);
+      }
       handleDrag = null;
       handleDraftPatch = null;
       frameDragStart = null;
       frameDragActive = false;
-      ctx.redrawOverlay({ marquee: undefined });
+      ctx.redrawOverlay({ marquee: undefined, draftOverrides: undefined });
       updateHover(null, ctx);
     },
   };

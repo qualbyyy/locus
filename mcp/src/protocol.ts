@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import packageJson from '../../package.json';
 import { callHeadless } from './headless';
@@ -47,6 +47,8 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   '2025-06-18',
 ]);
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+const OPEN_FILE_EXTENSION = /\.(locus|svg|ai|fig)$/i;
+const MAX_OPEN_FILE_BYTES = 24 * 1024 * 1024;
 
 const SERVER_VERSION =
   typeof (packageJson as { version?: string }).version === 'string'
@@ -188,6 +190,23 @@ export function createMcpHandler(options: McpServerOptions = {}) {
           return errorResult('Параметр filePath обязателен');
         }
         const resolvedPath = path.resolve(filePathRaw);
+        if (!OPEN_FILE_EXTENSION.test(resolvedPath)) {
+          return errorResult(
+            'Неподдерживаемый формат файла: откройте .locus, .svg, .ai или .fig'
+          );
+        }
+        const fileInfo = (await stat(resolvedPath)) as unknown as {
+          isFile: () => boolean;
+          size: number;
+        };
+        if (!fileInfo.isFile()) {
+          return errorResult(`Путь не является файлом: ${resolvedPath}`);
+        }
+        if (fileInfo.size > MAX_OPEN_FILE_BYTES) {
+          return errorResult(
+            `Файл слишком большой (${(fileInfo.size / (1024 * 1024)).toFixed(1)} МБ): лимит 24 МБ`
+          );
+        }
         const buf = await readFile(resolvedPath);
         const fileName = path.basename(resolvedPath);
         const res = await invokeEngine('open_file_bytes', {
@@ -250,6 +269,9 @@ export function createMcpHandler(options: McpServerOptions = {}) {
 
         const res = await invokeEngine('export_bytes', rawArgs);
         const base64 = typeof res.data.base64 === 'string' ? res.data.base64 : '';
+        if (!base64) {
+          return errorResult('Не удалось получить данные экспорта');
+        }
         let writtenPath: string | undefined;
         if (filePathRaw) {
           const resolvedPath = path.resolve(filePathRaw);

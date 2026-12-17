@@ -16,6 +16,7 @@ import {
 import { clamp, computeLayerLocalBBox } from '../../core/math';
 import { BLEND_MODE_OPTIONS } from '../../core/paint';
 import type { BlendMode, Layer } from '../../core/types';
+import { getUnitLabel, pxToUnit, unitToPx } from '../../core/units';
 import { ScrubPill, Select } from '../controls';
 import { AlignSection, NumberField } from '../InspectorControls';
 
@@ -45,6 +46,11 @@ export function InspectorTransform({
   onReorderLayer,
 }: InspectorTransformProps) {
   const [lockAspect, setLockAspect] = useState(false);
+  const sceneUnit = useEditorStore((s) => s.scene.unit ?? 'px');
+  const sceneDpi = useEditorStore((s) => s.scene.dpi);
+  const unitLabel = getUnitLabel(sceneUnit);
+  const dimDecimals = sceneUnit === 'cm' ? 2 : 1;
+  const dimStep = sceneUnit === 'px' ? 1 : 0.5;
   const localBox = computeLayerLocalBBox(layer);
   const canEditW = localBox.width > 1e-4;
   const canEditH = localBox.height > 1e-4;
@@ -116,11 +122,12 @@ export function InspectorTransform({
     <div data-tour="inspector.transform" className="flex flex-col gap-3">
       <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
         <NumberField
-          label="W (px)"
-          value={curW}
-          min={canEditW ? 1 : 0}
-          decimals={1}
-          onCommit={(w) => commitDimension('w', w)}
+          label={`W (${unitLabel})`}
+          value={pxToUnit(curW, sceneUnit, sceneDpi)}
+          min={canEditW ? pxToUnit(1, sceneUnit, sceneDpi) : 0}
+          step={dimStep}
+          decimals={dimDecimals}
+          onCommit={(w) => commitDimension('w', unitToPx(w, sceneUnit, sceneDpi))}
         />
         <button
           type="button"
@@ -141,26 +148,37 @@ export function InspectorTransform({
           )}
         </button>
         <NumberField
-          label="H (px)"
-          value={curH}
-          min={canEditH ? 1 : 0}
-          decimals={1}
-          onCommit={(h) => commitDimension('h', h)}
+          label={`H (${unitLabel})`}
+          value={pxToUnit(curH, sceneUnit, sceneDpi)}
+          min={canEditH ? pxToUnit(1, sceneUnit, sceneDpi) : 0}
+          step={dimStep}
+          decimals={dimDecimals}
+          onCommit={(h) => commitDimension('h', unitToPx(h, sceneUnit, sceneDpi))}
         />
       </div>
 
       <div className="grid grid-cols-2 gap-1.5">
         <NumberField
-          label="X"
-          value={layer.x}
-          decimals={1}
-          onCommit={(x) => onUpdateLayers([layer.id], { x })}
+          label={`X (${unitLabel})`}
+          value={pxToUnit(layer.x, sceneUnit, sceneDpi)}
+          step={dimStep}
+          decimals={dimDecimals}
+          onCommit={(x) =>
+            onUpdateLayers([layer.id], {
+              x: unitToPx(x, sceneUnit, sceneDpi),
+            })
+          }
         />
         <NumberField
-          label="Y"
-          value={layer.y}
-          decimals={1}
-          onCommit={(y) => onUpdateLayers([layer.id], { y })}
+          label={`Y (${unitLabel})`}
+          value={pxToUnit(layer.y, sceneUnit, sceneDpi)}
+          step={dimStep}
+          decimals={dimDecimals}
+          onCommit={(y) =>
+            onUpdateLayers([layer.id], {
+              y: unitToPx(y, sceneUnit, sceneDpi),
+            })
+          }
         />
       </div>
 

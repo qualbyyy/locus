@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { exportRasterDialog, type RasterExportOptions } from '../core/documentFile';
@@ -55,20 +55,23 @@ export function RasterExportModal({
   const [scope, setScope] = useState<'artboard' | 'selection'>('artboard');
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [outputDims, setOutputDims] = useState<{ w: number; h: number }>({
     w: selectedArtboard.width * 2,
     h: selectedArtboard.height * 2,
   });
   const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
 
   useEffect(() => {
     if (!isOpen) return;
     setFormat(initialFormat);
     setSelectedArtboardId(activeArtboardId);
-    setBackgroundColor(getActiveArtboard(scene, activeArtboardId).background || '#ffffff');
+    setBackgroundColor(getActiveArtboard(sceneRef.current, activeArtboardId).background || '#ffffff');
     setScope(selectedIds.length > 0 ? initialScope : 'artboard');
-  }, [activeArtboardId, initialFormat, initialScope, isOpen, scene, selectedIds.length]);
+  }, [activeArtboardId, initialFormat, initialScope, isOpen, selectedIds.length]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -141,6 +144,7 @@ export function RasterExportModal({
     if (!isOpen) return;
     let cancelled = false;
     let createdUrl: string | null = null;
+    setPreviewError(null);
 
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -161,12 +165,24 @@ export function RasterExportModal({
           createdUrl = URL.createObjectURL(new Blob([copy], { type: mime }));
           setOutputDims({ w: width, h: height });
           setEstimatedBytes(bytes.byteLength);
+          setPreviewError(null);
           setPreviewUrl((prev) => {
             if (prev) URL.revokeObjectURL(prev);
             return createdUrl;
           });
-        } catch {
-          if (!cancelled) setEstimatedBytes(null);
+        } catch (err) {
+          if (!cancelled) {
+            setEstimatedBytes(null);
+            setPreviewUrl((prev) => {
+              if (prev) URL.revokeObjectURL(prev);
+              return null;
+            });
+            setPreviewError(
+              err instanceof Error && err.message
+                ? err.message
+                : 'Не удалось построить превью экспорта'
+            );
+          }
         }
       })();
     }, 180);
@@ -246,6 +262,13 @@ export function RasterExportModal({
                   alt="Предпросмотр экспорта"
                   className="max-h-full max-w-full object-contain shadow"
                 />
+              ) : previewError ? (
+                <div className="flex flex-col items-center gap-1 px-3 text-center">
+                  <span className="text-[12px] font-medium text-paper-danger">
+                    Не удалось построить превью
+                  </span>
+                  <span className="text-[10.5px] text-paper-muted">{previewError}</span>
+                </div>
               ) : (
                 <span className="text-[12px] text-paper-muted">Рендер превью…</span>
               )}

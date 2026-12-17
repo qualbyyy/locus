@@ -295,15 +295,49 @@ fn write_http_json(stream: &mut TcpStream, status: &str, body: &serde_json::Valu
     let _ = stream.flush();
 }
 
+enum HeaderLine {
+    Eof,
+    TooLarge,
+    Line(String),
+}
+
+fn read_header_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::Result<HeaderLine> {
+    let mut buf = Vec::new();
+    let mut limited = (&mut *reader).take((max_bytes as u64) + 1);
+    let read = limited.read_until(b'\n', &mut buf)?;
+    if read == 0 {
+        return Ok(HeaderLine::Eof);
+    }
+    if buf.len() > max_bytes {
+        return Ok(HeaderLine::TooLarge);
+    }
+    match String::from_utf8(buf) {
+        Ok(line) => Ok(HeaderLine::Line(line)),
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "HTTP header is not valid UTF-8",
+        )),
+    }
+}
+
 fn handle_connection(mut stream: TcpStream, app_handle: AppHandle, rt: Arc<BridgeRuntime>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let mut reader = BufReader::new(&mut stream);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
-        return;
-    }
+    let request_line = match read_header_line(&mut reader, MAX_HEADER_BYTES) {
+        Ok(HeaderLine::Eof) => return,
+        Ok(HeaderLine::TooLarge) => {
+            write_http_json(
+                reader.into_inner(),
+                "431 Request Header Fields Too Large",
+                &serde_json::json!({ "ok": false, "error": "Headers too large" }),
+            );
+            return;
+        }
+        Ok(HeaderLine::Line(line)) => line,
+        Err(_) => return,
+    };
     let parts: Vec<&str> = request_line.trim().split_whitespace().collect();
     if parts.len() < 2 {
         write_http_json(
@@ -321,11 +355,18 @@ fn handle_connection(mut stream: TcpStream, app_handle: AppHandle, rt: Arc<Bridg
     let mut content_length: usize = 0;
 
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(n) => {
-                total_header_bytes += n;
+        match read_header_line(&mut reader, MAX_HEADER_BYTES) {
+            Ok(HeaderLine::Eof) => break,
+            Ok(HeaderLine::TooLarge) => {
+                write_http_json(
+                    reader.into_inner(),
+                    "431 Request Header Fields Too Large",
+                    &serde_json::json!({ "ok": false, "error": "Headers too large" }),
+                );
+                return;
+            }
+            Ok(HeaderLine::Line(line)) => {
+                total_header_bytes += line.len();
                 if total_header_bytes > MAX_HEADER_BYTES {
                     write_http_json(
                         reader.into_inner(),

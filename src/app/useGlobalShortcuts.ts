@@ -31,11 +31,12 @@ import {
   outlineStrokeLayers,
   redoCommand,
   reorderLayer,
+  runCommandBatch,
   selectAllLayers,
   toggleAutoLayout,
   undoCommand,
 } from '../core/commands';
-import { getParentGroupId } from '../core/layerTree';
+import { flattenLayers, getParentGroupId } from '../core/layerTree';
 import { useSettingsStore } from '../core/settings';
 import { matchShortcut } from '../core/shortcuts';
 import { useEditorStore } from '../core/store';
@@ -62,10 +63,57 @@ function isEditableElement(target: EventTarget | null): boolean {
   return false;
 }
 
+const TAB_CONTROL_SELECTOR =
+  'button, a, [role="slider"], [role="combobox"], [role="checkbox"], [role="tab"], [tabindex]';
+const TAB_CONTAINER_SELECTOR =
+  'aside, section, [role="dialog"], [aria-modal="true"]';
+
+function isTabOnPanelControl(): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  const control = active.closest(TAB_CONTROL_SELECTOR);
+  if (!control) return false;
+  return Boolean(control.closest(TAB_CONTAINER_SELECTOR));
+}
+
+function getModBracketReorderMode(
+  event: KeyboardEvent
+): 'front' | 'back' | 'forward' | 'backward' | null {
+  if (!event.ctrlKey && !event.metaKey) return null;
+  if (event.altKey) return null;
+  if (event.code !== 'BracketLeft' && event.code !== 'BracketRight') return null;
+  const forward = event.code === 'BracketRight';
+  if (event.shiftKey) return forward ? 'front' : 'back';
+  return forward ? 'forward' : 'backward';
+}
+
+function reorderSelectedLayers(
+  mode: 'front' | 'back' | 'forward' | 'backward'
+): void {
+  const st = useEditorStore.getState();
+  const idSet = new Set(st.selectedIds);
+  if (idSet.size === 0) return;
+  const selectedInOrder = flattenLayers(st.scene.layers)
+    .filter((layer) => idSet.has(layer.id))
+    .map((layer) => layer.id);
+  if (selectedInOrder.length === 0) return;
+  const ordered =
+    mode === 'forward' || mode === 'back'
+      ? [...selectedInOrder].reverse()
+      : selectedInOrder;
+  runCommandBatch(() => {
+    for (const id of ordered) {
+      reorderLayer(id, mode);
+    }
+  });
+}
+
 export interface UseGlobalShortcutsOptions {
   canvasRef: RefObject<PaperCanvasHandle | null>;
   isStartModalOpen: boolean;
   isSettingsModalOpen?: boolean;
+  isWebWelcomeOpen?: boolean;
+  lockedFeatureName?: string | null;
   isAcademyOpen: boolean;
   isCommandBarOpen: boolean;
   rasterExportOpen: boolean;
@@ -119,64 +167,11 @@ export interface UseGlobalShortcutsOptions {
   showNotice: (message: string) => void;
 }
 
-export function useGlobalShortcuts({
-  canvasRef,
-  isStartModalOpen,
-  isSettingsModalOpen = false,
-  isAcademyOpen,
-  isCommandBarOpen,
-  rasterExportOpen,
-  vectorExportOpen = false,
-  printExportOpen = false,
-  preflightOpen = false,
-  qrModalOpen = false,
-  fontImportOpen = false,
-  findReplaceOpen = false,
-  recolorOpen = false,
-  snapshotsOpen = false,
-  batchExportOpen = false,
-  taskBuilderOpen = false,
-  submitWorkOpen = false,
-  presentationMode = false,
-  togglePresentationMode,
-  exitPresentationMode,
-  openFindReplace,
-  aiDisabled = false,
-  isUnsavedOpen,
-  effectModalTarget,
-  setActiveTool,
-  setSelectedIds,
-  setSelectedNode,
-  setEditingGroupId,
-  setOutlineMode,
-  setNotice,
-  openTutorial,
-  toggleSettingsModal,
-  openCommandBar,
-  openRasterExport,
-  openVectorExport,
-  requestNewProject,
-  requestOpenProject,
-  handleSaveProject,
-  handlePasteFromClipboard,
-  scheduleNativePasteFallback,
-  onSaveReviewCopy,
-  onSwitchReviewBatch,
-  handlePlaceImage,
-  handleCopySvg,
-  handleToggleRulers,
-  handleToggleGrid,
-  handleToggleSnap,
-  handleConvertToOutlines,
-  handleCombineCompound,
-  handleSplitCompound,
-  handleGroupLayers,
-  handleUngroupLayers,
-  handleToggleLock,
-  showNotice,
-}: UseGlobalShortcutsOptions) {
+export function useGlobalShortcuts(options: UseGlobalShortcutsOptions) {
   const [isSpacePanning, setIsSpacePanning] = useState(false);
   const arrowHoldRef = useRef<ArrowHoldState>(createArrowHoldState());
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   useEffect(() => {
     const resetArrowHold = () => {
@@ -184,7 +179,70 @@ export function useGlobalShortcuts({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      const isBlockingModal = isUnsavedOpen || effectModalTarget !== null;
+      const {
+        canvasRef,
+        isStartModalOpen,
+        isSettingsModalOpen = false,
+        isWebWelcomeOpen = false,
+        lockedFeatureName = null,
+        isAcademyOpen,
+        isCommandBarOpen,
+        rasterExportOpen,
+        vectorExportOpen = false,
+        printExportOpen = false,
+        preflightOpen = false,
+        qrModalOpen = false,
+        fontImportOpen = false,
+        findReplaceOpen = false,
+        recolorOpen = false,
+        snapshotsOpen = false,
+        batchExportOpen = false,
+        taskBuilderOpen = false,
+        submitWorkOpen = false,
+        presentationMode = false,
+        togglePresentationMode,
+        exitPresentationMode,
+        openFindReplace,
+        aiDisabled = false,
+        isUnsavedOpen,
+        effectModalTarget,
+        setActiveTool,
+        setSelectedIds,
+        setSelectedNode,
+        setEditingGroupId,
+        setOutlineMode,
+        setNotice,
+        openTutorial,
+        toggleSettingsModal,
+        openCommandBar,
+        openRasterExport,
+        openVectorExport,
+        requestNewProject,
+        requestOpenProject,
+        handleSaveProject,
+        handlePasteFromClipboard,
+        scheduleNativePasteFallback,
+        onSaveReviewCopy,
+        onSwitchReviewBatch,
+        handlePlaceImage,
+        handleCopySvg,
+        handleToggleRulers,
+        handleToggleGrid,
+        handleToggleSnap,
+        handleConvertToOutlines,
+        handleCombineCompound,
+        handleSplitCompound,
+        handleGroupLayers,
+        handleUngroupLayers,
+        handleToggleLock,
+        showNotice,
+      } = optionsRef.current;
+
+      const isBlockingModal =
+        isUnsavedOpen ||
+        effectModalTarget !== null ||
+        lockedFeatureName !== null ||
+        isWebWelcomeOpen;
       if (isBlockingModal) {
         resetArrowHold();
         return;
@@ -241,6 +299,7 @@ export function useGlobalShortcuts({
         isSettingsModalOpen ||
         isAcademyOpen ||
         isCommandBarOpen ||
+        findReplaceOpen ||
         rasterExportOpen ||
         vectorExportOpen ||
         printExportOpen ||
@@ -443,6 +502,9 @@ export function useGlobalShortcuts({
           event.preventDefault();
           return;
         }
+        if (action === 'view.togglePresentation' && isTabOnPanelControl()) {
+          return;
+        }
         const isNativePasteKey =
           (event.ctrlKey || event.metaKey) &&
           !event.altKey &&
@@ -584,12 +646,9 @@ export function useGlobalShortcuts({
             return;
           case 'layer.backward':
           case 'layer.forward':
-            if (st.selectedIds.length > 0) {
-              reorderLayer(
-                st.selectedIds[0],
-                action === 'layer.backward' ? 'backward' : 'forward'
-              );
-            }
+            reorderSelectedLayers(
+              action === 'layer.backward' ? 'backward' : 'forward'
+            );
             return;
           case 'layer.group':
             handleGroupLayers(st.selectedIds);
@@ -612,6 +671,15 @@ export function useGlobalShortcuts({
             handleToggleLock();
             return;
         }
+      }
+
+      const modBracketMode = getModBracketReorderMode(event);
+      if (modBracketMode) {
+        event.preventDefault();
+        if (!useReviewStore.getState().isReviewReadOnly) {
+          reorderSelectedLayers(modBracketMode);
+        }
+        return;
       }
 
       const mod = event.ctrlKey || event.metaKey;
@@ -693,6 +761,7 @@ export function useGlobalShortcuts({
           if (useEditorStore.getState().croppingImageId) {
             event.preventDefault();
             cancelImageCrop();
+            canvasRef.current?.finishActiveTool();
             break;
           }
           const handled = canvasRef.current?.finishActiveTool();
@@ -752,62 +821,7 @@ export function useGlobalShortcuts({
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [
-    aiDisabled,
-    canvasRef,
-    effectModalTarget,
-    handleCombineCompound,
-    handleConvertToOutlines,
-    handleCopySvg,
-    handleGroupLayers,
-    handlePasteFromClipboard,
-    handlePlaceImage,
-    handleSaveProject,
-    handleSplitCompound,
-    handleToggleGrid,
-    handleToggleLock,
-    handleToggleRulers,
-    handleToggleSnap,
-    handleUngroupLayers,
-    isAcademyOpen,
-    isCommandBarOpen,
-    isSettingsModalOpen,
-    isStartModalOpen,
-    isUnsavedOpen,
-    onSaveReviewCopy,
-    onSwitchReviewBatch,
-    openCommandBar,
-    openFindReplace,
-    openRasterExport,
-    openTutorial,
-    openVectorExport,
-    preflightOpen,
-    presentationMode,
-    printExportOpen,
-    qrModalOpen,
-    fontImportOpen,
-    rasterExportOpen,
-    requestNewProject,
-    requestOpenProject,
-    scheduleNativePasteFallback,
-    setActiveTool,
-    setEditingGroupId,
-    setNotice,
-    setOutlineMode,
-    setSelectedIds,
-    setSelectedNode,
-    showNotice,
-    snapshotsOpen,
-    submitWorkOpen,
-    taskBuilderOpen,
-    togglePresentationMode,
-    toggleSettingsModal,
-    vectorExportOpen,
-    batchExportOpen,
-    exitPresentationMode,
-    findReplaceOpen,
-    recolorOpen,
-  ]);
+  }, []);
 
   return { isSpacePanning };
 }

@@ -12,9 +12,7 @@ import { clamp, computeLayerWorldBBox, normalizePathLayer } from '../math';
 import { isGradientPaint } from '../paint';
 import { clampCmyk, hexToCmyk, normalizeHexColor, type CmykColor } from '../colorCmyk';
 import {
-  pauseHistory,
   resetHistoryPause,
-  resumeHistory,
   useEditorStore,
 } from '../store';
 import {
@@ -30,8 +28,15 @@ import {
   type PrintSettings,
   type Scene,
 } from '../types';
-import { commitScene, createLayerId, validateSelectionAgainstScene } from './helpers';
+import {
+  commitScene,
+  createLayerId,
+  runCommandBatch,
+  validateSelectionAgainstScene,
+} from './helpers';
 import { clearImageCropSessionState } from './imageCrop';
+
+export { runCommandBatch };
 
 function normalizePrintSettings(raw: PrintSettings): PrintSettings {
   return {
@@ -793,45 +798,6 @@ export function redoCommand(): void {
   }
 }
 
-export function runCommandBatch(fn: () => void): void {
-  const startState = useEditorStore.getState();
-  const initialScene = startState.scene;
-  const startSessionId = startState.documentSessionId;
-  const wasIdle = pauseHistory();
-
-  try {
-    fn();
-  } catch (err) {
-    if (useEditorStore.getState().documentSessionId === startSessionId) {
-      useEditorStore.setState({
-        scene: initialScene,
-        selectedIds: startState.selectedIds,
-        selectedNode: startState.selectedNode,
-        editingGroupId: startState.editingGroupId,
-        activeArtboardId: startState.activeArtboardId,
-        isDirty: startState.isDirty,
-      });
-    }
-    resumeHistory();
-    throw err;
-  }
-
-  const curState = useEditorStore.getState();
-  const finalScene = curState.scene;
-  if (
-    wasIdle &&
-    curState.documentSessionId === startSessionId &&
-    finalScene !== initialScene
-  ) {
-    useEditorStore.setState({ scene: initialScene });
-    resumeHistory();
-    useEditorStore.setState({ scene: finalScene, isDirty: true });
-    useEditorStore.getState().recordWorkCommand();
-  } else {
-    resumeHistory();
-  }
-}
-
 function replaceHexInPaint(
   paint: Paint | null | undefined,
   oldHex: string,
@@ -1002,20 +968,76 @@ export function updateGlobalSwatch(
                 ...(strokesChanged ? { strokes: nextStrokes } : {}),
               };
             }
+            if (layer.type === 'frame') {
+              const f = replaceHexInPaint(layer.fill, oldHex, nextHex);
+              const s = layer.stroke
+                ? replaceHexInPaint(layer.stroke.color, oldHex, nextHex)
+                : { paint: undefined, changed: false };
+              let fillsChanged = false;
+              const nextFills = layer.fills?.map((entry) => {
+                const res = replaceHexInPaint(entry.paint, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  fillsChanged = true;
+                  return { ...entry, paint: res.paint };
+                }
+                return entry;
+              });
+              let strokesChanged = false;
+              const nextStrokes = layer.strokes?.map((entry) => {
+                const res = replaceHexInPaint(entry.stroke.color, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  strokesChanged = true;
+                  return { ...entry, stroke: { ...entry.stroke, color: res.paint } };
+                }
+                return entry;
+              });
+              if (!f.changed && !s.changed && !fillsChanged && !strokesChanged) return layer;
+              layersChanged = true;
+              return {
+                ...layer,
+                fill: f.paint ?? null,
+                ...(fillsChanged ? { fills: nextFills } : {}),
+                stroke:
+                  layer.stroke && s.changed && s.paint
+                    ? { ...layer.stroke, color: s.paint }
+                    : layer.stroke,
+                ...(strokesChanged ? { strokes: nextStrokes } : {}),
+              };
+            }
             if (layer.type === 'text') {
               const f = replaceHexInPaint(layer.fill, oldHex, nextHex);
               const s = layer.stroke
                 ? replaceHexInPaint(layer.stroke.color, oldHex, nextHex)
                 : { paint: undefined, changed: false };
-              if (!f.changed && !s.changed) return layer;
+              let fillsChanged = false;
+              const nextFills = layer.fills?.map((entry) => {
+                const res = replaceHexInPaint(entry.paint, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  fillsChanged = true;
+                  return { ...entry, paint: res.paint };
+                }
+                return entry;
+              });
+              let strokesChanged = false;
+              const nextStrokes = layer.strokes?.map((entry) => {
+                const res = replaceHexInPaint(entry.stroke.color, oldHex, nextHex);
+                if (res.changed && res.paint) {
+                  strokesChanged = true;
+                  return { ...entry, stroke: { ...entry.stroke, color: res.paint } };
+                }
+                return entry;
+              });
+              if (!f.changed && !s.changed && !fillsChanged && !strokesChanged) return layer;
               layersChanged = true;
               return {
                 ...layer,
                 fill: f.paint ?? layer.fill,
+                ...(fillsChanged ? { fills: nextFills } : {}),
                 stroke:
                   layer.stroke && s.changed && s.paint
                     ? { ...layer.stroke, color: s.paint }
                     : layer.stroke,
+                ...(strokesChanged ? { strokes: nextStrokes } : {}),
               };
             }
             return layer;

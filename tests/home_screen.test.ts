@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import packageJson from '../package.json';
 import {
   clearRecentProjects,
   inferRecentFormatFromFileName,
@@ -428,12 +429,12 @@ describe('HomeScreen, RecentProjects, Integrated Settings & Tutorial + Splash Sc
     }
   });
 
-  it('keeps splash screen clean with baked Unbounded SVG wordmark, grid background, spinner, and version 26.12.10', () => {
+  it('keeps splash screen clean with baked Unbounded SVG wordmark, grid background, spinner, and current package version', () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
     expect(html).toContain('class="locus-splash-wordmark"');
     expect(html).toContain('aria-label="Locus"');
     expect(html).toContain('class="locus-splash-spinner"');
-    expect(html).toContain('class="locus-splash-version">26.12.10</div>');
+    expect(html).toContain(`class="locus-splash-version">${packageJson.version}</div>`);
     expect(html).toContain('background-size: 28px 28px');
   });
 });

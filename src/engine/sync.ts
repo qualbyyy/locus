@@ -1,6 +1,10 @@
 import { getAsset, getAssetImageElement } from '../core/assets';
 import { resolveEffectiveFontStyle } from '../core/fonts';
-import { findLayerPath } from '../core/layerTree';
+import {
+  findLayerById,
+  findLayerPath,
+  getParentWorldMatrix,
+} from '../core/layerTree';
 import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
@@ -643,6 +647,15 @@ function wrapWithRasterEffects(
     ((eff.blur !== undefined && eff.blur > 0.1) ||
       Boolean(eff.motionBlur && eff.motionBlur.amount > 0.1) ||
       Boolean(eff.innerShadow) ||
+      Boolean(eff.innerGlow) ||
+      Boolean(eff.feather && eff.feather.radius > 0.1) ||
+      Boolean(eff.grain && eff.grain.intensity > 0.5) ||
+      Boolean(
+        eff.posterize &&
+          eff.posterize.levels >= 2 &&
+          eff.posterize.levels < 16
+      ) ||
+      Boolean(eff.duotone && eff.duotone.intensity > 0.01) ||
       hasActiveColorAdjust(eff.colorAdjust) ||
       Boolean(eff.dropShadow && eff.outerGlow));
 
@@ -673,7 +686,11 @@ function wrapWithRasterEffects(
       }
 
       let children: paper.Item[];
-      if (layer.type === 'group') {
+      if (
+        layer.type === 'group' ||
+        layer.type === 'frame' ||
+        layer.type === 'instance'
+      ) {
         item.opacity = 0.0001;
         item.matrix = new scope.Matrix();
         children = [item, hitRect, raster];
@@ -763,9 +780,10 @@ function getHostPathInfo(
   }
   const host = resolveHostPathLayer(sceneLayers, layer.pathId);
   if (!host) return { hostPathRef: null, hostMatrixSig: 'missing' };
+  const parent = getParentWorldMatrix(sceneLayers, host.id);
   return {
     hostPathRef: host,
-    hostMatrixSig: `${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}`,
+    hostMatrixSig: `${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}|pm${parent.a},${parent.b},${parent.c},${parent.d},${parent.tx},${parent.ty}`,
   };
 }
 
@@ -1023,16 +1041,33 @@ function buildFrameLayerItem(
   group.visible = layer.visible;
   group.data = { layerId: layer.id };
   applyLayerMatrixToItem(scope, group, layer);
+  const isEditingBranch =
+    layer.id === options.editingGroupId || editingAncestorIds.has(layer.id);
+  const wrappedRes = options.outlineMode
+    ? { item: group, effectCacheKey: null }
+    : wrapWithRasterEffects(
+        scope,
+        layer,
+        group,
+        false,
+        sceneLayers,
+        isEditingBranch,
+        pass.effectMaxDim,
+        pass.activeEffectKeys
+      );
+  if (wrappedRes.item !== group && dimmed) {
+    wrappedRes.item.opacity = clamp(layer.opacity, 0, 1) * 0.35;
+  }
   pass.nextRecords.set(layer.id, {
     layer,
-    item: group,
+    item: wrappedRes.item,
     contextSig,
     hostPathRef: null,
     hostMatrixSig: '',
-    effectCacheKey: null,
+    effectCacheKey: wrappedRes.effectCacheKey,
     descendantIds: collectDescendantIds(layer),
   });
-  return group;
+  return wrappedRes.item;
 }
 
 function setupFreshFrameShell(
@@ -1149,8 +1184,15 @@ function buildPaperItemForLayer(
     layer.type === 'image' && options.croppingImageId === layer.id;
 
   // Для контейнеров включаем флаги активного редактирования внутри сцены, чтобы при входе/выходе из группы, текста или кропа не брать кэш целиком.
+  const editingDraft = options.editingTextDraft;
+  const editingDraftLayer = editingDraft
+    ? findLayerById(sceneLayers, editingDraft.layerId)
+    : null;
+  const editingDraftIsPathText = Boolean(
+    editingDraftLayer && editingDraftLayer.type === 'text' && editingDraftLayer.pathId
+  );
   const containerEditSig = isContainer
-    ? `|eg${options.editingGroupId ?? ''}|ci${options.croppingImageId ?? ''}|et${editingTextLayerId ?? ''}|ed${options.editingTextDraft?.layerId ?? ''}:${options.editingTextDraft?.content ?? ''}`
+    ? `|eg${options.editingGroupId ?? ''}|ci${options.croppingImageId ?? ''}|et${editingTextLayerId ?? ''}|ed${editingDraft?.layerId ?? ''}:${editingDraftIsPathText ? (editingDraft?.content ?? '') : ''}`
     : '';
 
   const contextSig = [
@@ -1212,7 +1254,13 @@ function buildPaperItemForLayer(
       ((layer.fill && typeof layer.fill !== 'string') ||
         (layer.stroke?.color && typeof layer.stroke.color !== 'string'))
     ) {
-      applyPathStyleToPaperItem(scope, item, layer);
+      applyPathStyleToPaperItem(
+        scope,
+        item,
+        layer,
+        undefined,
+        item instanceof scope.Group ? IDENTITY_MATRIX : undefined
+      );
     }
     pass.claimedIds.add(layer.id);
     if (prev.effectCacheKey) {

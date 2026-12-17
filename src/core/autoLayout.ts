@@ -125,6 +125,7 @@ export function computeAutoLayout(frame: FrameLayer): FrameLayer {
   );
 
   const nextChildren = [...frame.children];
+  let childrenChanged = false;
   let crossCursor = -(isHoriz ? nextHeight : nextWidth) / 2 + crossPadStart;
 
   for (let li = 0; li < lines.length; li += 1) {
@@ -188,6 +189,14 @@ export function computeAutoLayout(frame: FrameLayer): FrameLayer {
       child = setChildMainSize(child, isHoriz, origMain, targetMain);
       child = setChildMainSize(child, !isHoriz, origCross, targetCross);
 
+      let boxOffsetX = 0;
+      let boxOffsetY = 0;
+      if (child.type === 'text' || (child.type === 'image' && child.crop)) {
+        const sizedBox = computeLayerBBoxWithMatrix(child, IDENTITY_MATRIX, frame.children);
+        boxOffsetX = sizedBox.x + sizedBox.width / 2 - child.x;
+        boxOffsetY = sizedBox.y + sizedBox.height / 2 - child.y;
+      }
+
       const childMainCenter = mainCursor + targetMain / 2;
       let childCrossCenter = crossCursor + targetCross / 2;
       if (crossSizing !== 'fill') {
@@ -198,14 +207,15 @@ export function computeAutoLayout(frame: FrameLayer): FrameLayer {
         }
       }
 
-      const nextX = isHoriz ? childMainCenter : childCrossCenter;
-      const nextY = isHoriz ? childCrossCenter : childMainCenter;
+      const nextX = (isHoriz ? childMainCenter : childCrossCenter) - boxOffsetX;
+      const nextY = (isHoriz ? childCrossCenter : childMainCenter) - boxOffsetY;
       if (
         Math.abs(child.x - nextX) > 1e-4 ||
         Math.abs(child.y - nextY) > 1e-4 ||
         child !== nextChildren[childIdx]
       ) {
         nextChildren[childIdx] = { ...child, x: nextX, y: nextY };
+        childrenChanged = true;
       }
 
       mainCursor += targetMain + effectiveGap;
@@ -214,11 +224,16 @@ export function computeAutoLayout(frame: FrameLayer): FrameLayer {
     crossCursor += lineCross + gap;
   }
 
+  const widthChanged = Math.abs(nextWidth - frame.width) > 1e-4;
+  const heightChanged = Math.abs(nextHeight - frame.height) > 1e-4;
+  if (!widthChanged && !heightChanged && !childrenChanged) {
+    return frame;
+  }
   return {
     ...frame,
-    width: nextWidth,
-    height: nextHeight,
-    children: nextChildren,
+    width: widthChanged ? nextWidth : frame.width,
+    height: heightChanged ? nextHeight : frame.height,
+    children: childrenChanged ? nextChildren : frame.children,
   };
 }
 

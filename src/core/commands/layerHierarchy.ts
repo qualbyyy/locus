@@ -30,6 +30,7 @@ import {
   commitScene,
   createLayerId,
   findSharedClipMaskId,
+  runCommandBatch,
 } from './helpers';
 
 export function groupLayers(layerIds: string[]): GroupLayer | null {
@@ -444,13 +445,20 @@ export function wrapSelectionInFrame(layerIds: string[]): FrameLayer | null {
       : { x: 0, y: 0, width: 0, height: 0 };
     const cx = bbox.x + bbox.width / 2;
     const cy = bbox.y + bbox.height / 2;
+    const sharedMask = findSharedClipMaskId(targets, targetIds);
     const count = all.filter((l) => l.type === 'frame').length + 1;
 
-    const children: Layer[] = targets.map((child) => ({
-      ...child,
-      x: child.x - cx,
-      y: child.y - cy,
-    }));
+    const children: Layer[] = targets.map((child) => {
+      const shifted: Layer = {
+        ...child,
+        x: child.x - cx,
+        y: child.y - cy,
+      };
+      if (sharedMask && shifted.clipMaskId === sharedMask) {
+        delete shifted.clipMaskId;
+      }
+      return shifted;
+    });
 
     const frame: FrameLayer = {
       id: createLayerId('frame'),
@@ -470,6 +478,7 @@ export function wrapSelectionInFrame(layerIds: string[]): FrameLayer | null {
       stroke: null,
       cornerRadius: 0,
       clipContent: true,
+      ...(sharedMask ? { clipMaskId: sharedMask } : {}),
       children,
     };
 
@@ -497,55 +506,60 @@ export function wrapSelectionInFrame(layerIds: string[]): FrameLayer | null {
 
 export function toggleAutoLayout(layerIds: string[]): FrameLayer | null {
   if (layerIds.length === 0) return null;
-  const st = useEditorStore.getState();
-  if (layerIds.length === 1) {
-    const target = findLayerById(st.scene.layers, layerIds[0]);
-    if (target?.type === 'frame') {
-      const enabled = !(target.autoLayout?.enabled ?? false);
-      commitScene((scene) => ({
-        ...scene,
-        layers: mapLayerTree(scene.layers, (layer) => {
-          if (layer.id !== target.id || layer.type !== 'frame') return layer;
-          return {
-            ...layer,
-            autoLayout: {
-              ...(layer.autoLayout ?? DEFAULT_AUTO_LAYOUT),
-              enabled,
-            },
-          };
-        }),
-      }));
-      return findLayerById(useEditorStore.getState().scene.layers, target.id) as FrameLayer | null;
+  let result: FrameLayer | null = null;
+  runCommandBatch(() => {
+    const st = useEditorStore.getState();
+    if (layerIds.length === 1) {
+      const target = findLayerById(st.scene.layers, layerIds[0]);
+      if (target?.type === 'frame') {
+        const enabled = !(target.autoLayout?.enabled ?? false);
+        commitScene((scene) => ({
+          ...scene,
+          layers: mapLayerTree(scene.layers, (layer) => {
+            if (layer.id !== target.id || layer.type !== 'frame') return layer;
+            return {
+              ...layer,
+              autoLayout: {
+                ...(layer.autoLayout ?? DEFAULT_AUTO_LAYOUT),
+                enabled,
+              },
+            };
+          }),
+        }));
+        result = findLayerById(useEditorStore.getState().scene.layers, target.id) as FrameLayer | null;
+        return;
+      }
     }
-  }
 
-  const wrapped = wrapSelectionInFrame(layerIds);
-  if (!wrapped) return null;
+    const wrapped = wrapSelectionInFrame(layerIds);
+    if (!wrapped) return;
 
-  // Detect dominant direction from children layout
-  let direction: 'horizontal' | 'vertical' = 'horizontal';
-  if (wrapped.children.length >= 2) {
-    const xs = wrapped.children.map((c) => c.x);
-    const ys = wrapped.children.map((c) => c.y);
-    const spanX = Math.max(...xs) - Math.min(...xs);
-    const spanY = Math.max(...ys) - Math.min(...ys);
-    if (spanY > spanX) direction = 'vertical';
-  }
+    // Detect dominant direction from children layout
+    let direction: 'horizontal' | 'vertical' = 'horizontal';
+    if (wrapped.children.length >= 2) {
+      const xs = wrapped.children.map((c) => c.x);
+      const ys = wrapped.children.map((c) => c.y);
+      const spanX = Math.max(...xs) - Math.min(...xs);
+      const spanY = Math.max(...ys) - Math.min(...ys);
+      if (spanY > spanX) direction = 'vertical';
+    }
 
-  commitScene((scene) => ({
-    ...scene,
-    layers: mapLayerTree(scene.layers, (layer) => {
-      if (layer.id !== wrapped.id || layer.type !== 'frame') return layer;
-      return {
-        ...layer,
-        sizingX: 'hug',
-        sizingY: 'hug',
-        autoLayout: { ...DEFAULT_AUTO_LAYOUT, direction },
-      };
-    }),
-  }));
+    commitScene((scene) => ({
+      ...scene,
+      layers: mapLayerTree(scene.layers, (layer) => {
+        if (layer.id !== wrapped.id || layer.type !== 'frame') return layer;
+        return {
+          ...layer,
+          sizingX: 'hug',
+          sizingY: 'hug',
+          autoLayout: { ...DEFAULT_AUTO_LAYOUT, direction },
+        };
+      }),
+    }));
 
-  return findLayerById(useEditorStore.getState().scene.layers, wrapped.id) as FrameLayer | null;
+    result = findLayerById(useEditorStore.getState().scene.layers, wrapped.id) as FrameLayer | null;
+  });
+  return result;
 }
 
 /**

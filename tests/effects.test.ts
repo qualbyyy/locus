@@ -1,8 +1,9 @@
-import { createDefaultScene, type Scene } from '../src/core/types';
+import { createDefaultScene, type LayerEffects, type Scene } from '../src/core/types';
 import { hasVectorEffects, resolveEffectivePathGeometry } from '../src/engine/effects';
 import { sceneToSvg } from '../src/export/toSvg';
 import { setSmartSelectionGap, tidyUpLayers } from '../src/core/smartSelection';
 import { beforeEach, describe, expect, it } from 'vitest';
+import paper from 'paper/dist/paper-core';
 import {
   createShapeLayer,
   expandLayerAppearance,
@@ -11,7 +12,13 @@ import {
   updateLayerEffects,
 } from '../src/core/commands';
 import { useEditorStore } from '../src/core/store';
-import type { PathLayer, SubPath } from '../src/core/types';
+import type {
+  FrameLayer,
+  GroupLayer,
+  InstanceLayer,
+  PathLayer,
+  SubPath,
+} from '../src/core/types';
 import {
   apply3DEffect,
   applyDistortToSubPaths,
@@ -19,7 +26,8 @@ import {
   getEffectsPadding,
   hasRasterEffects,
 } from '../src/engine/effects';
-import { applyBoxBlurToCanvas } from '../src/export/rasterize';
+import { clearSyncSceneCache, syncSceneToPaper } from '../src/engine/sync';
+import { applyBoxBlurToCanvas, rasterizeLayerLocalWithEffects } from '../src/export/rasterize';
 import { resolveEffectTargetPatch } from '../src/ui/inspector/EffectControls';
 
 const rectSubPaths: SubPath[] = [
@@ -211,6 +219,38 @@ describe('effects engine and commands', () => {
   });
 });
 
+function makeEffectFrame(
+  id: string,
+  x: number,
+  y: number,
+  effects: LayerEffects,
+  asInstance = false
+): FrameLayer | InstanceLayer {
+  const base = {
+    id,
+    name: id,
+    visible: true,
+    locked: false,
+    x,
+    y,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    width: 60,
+    height: 40,
+    fill: '#1e293b',
+    stroke: null,
+    cornerRadius: 0,
+    clipContent: true,
+    children: [makeEffectRectLayer(`${id}_child`, 0, 0, 20, 20)],
+    effects,
+  };
+  return asInstance
+    ? { ...base, type: 'instance', masterId: 'master_1' }
+    : { ...base, type: 'frame' };
+}
+
 function makeEffectRectLayer(id: string, x = 50, y = 50, w = 80, h = 40): PathLayer {
   const hw = w / 2;
   const hh = h / 2;
@@ -319,6 +359,80 @@ describe('26.12.3 Phase 1: New Effects, Trim View & Smart Selection', () => {
     expect(baked.effects?.liveTransform).toBeUndefined();
     expect(baked.effects?.grain?.intensity).toBe(25);
     expect(baked.effects?.feather?.radius).toBe(4);
+  });
+
+  it('wraps frames with feather, grain, posterize, duotone and innerGlow raster effects in sync', () => {
+    const effectCases: Array<[string, LayerEffects]> = [
+      ['feather', { feather: { radius: 6 } }],
+      ['grain', { grain: { intensity: 30, size: 2, monochrome: true, seed: 1 } }],
+      ['posterize', { posterize: { levels: 4 } }],
+      ['duotone', { duotone: { shadowColor: '#111827', highlightColor: '#da7756', intensity: 1 } }],
+      ['innerGlow', { innerGlow: { color: '#ffffff', opacity: 0.6, blur: 6, source: 'edge' } }],
+    ];
+    const frames = effectCases.map(([name, effects], idx) =>
+      makeEffectFrame(`frm_${name}`, 40 + idx * 70, 100, effects)
+    );
+    const scene: Scene = { ...createDefaultScene(), layers: frames };
+
+    const scope = new paper.PaperScope();
+    scope.setup(new scope.Size(600, 400));
+    const sceneLayer = new scope.Layer({ name: 'sceneLayer' });
+    sceneLayer.activate();
+
+    const itemMap = syncSceneToPaper(scope, sceneLayer, scene, { effectMaxDim: 128 });
+    for (const frame of frames) {
+      const item = itemMap.get(frame.id);
+      expect(item).toBeDefined();
+      expect(item!.children.some((child) => child instanceof scope.Raster)).toBe(true);
+    }
+
+    clearSyncSceneCache(sceneLayer);
+    scope.remove();
+  });
+
+  it('rasterizes frame and instance layers with effects and frames nested in effect groups', () => {
+    const frame = makeEffectFrame('frm_fx', 0, 0, { feather: { radius: 4 } });
+    const frameRaster = rasterizeLayerLocalWithEffects(frame, 128);
+    expect(frameRaster).not.toBeNull();
+    const frameCtx = frameRaster!.canvas.getContext('2d')!;
+    expect(frameCtx).not.toBeNull();
+    const frameCenter = frameCtx.getImageData(
+      Math.floor(frameRaster!.canvas.width / 2),
+      Math.floor(frameRaster!.canvas.height / 2),
+      1,
+      1
+    ).data;
+    expect(frameCenter[3]).toBeGreaterThan(0);
+
+    const instance = makeEffectFrame('inst_fx', 0, 0, { blur: 3 }, true) as InstanceLayer;
+    expect(rasterizeLayerLocalWithEffects(instance, 128)).not.toBeNull();
+
+    const group: GroupLayer = {
+      id: 'grp_fx',
+      name: 'Group',
+      type: 'group',
+      visible: true,
+      locked: false,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      children: [makeEffectFrame('frm_in_group', 0, 0, { blur: 2 })],
+      effects: { feather: { radius: 3 } },
+    };
+    const groupRaster = rasterizeLayerLocalWithEffects(group, 128);
+    expect(groupRaster).not.toBeNull();
+    const groupCtx = groupRaster!.canvas.getContext('2d')!;
+    expect(groupCtx).not.toBeNull();
+    const groupCenter = groupCtx.getImageData(
+      Math.floor(groupRaster!.canvas.width / 2),
+      Math.floor(groupRaster!.canvas.height / 2),
+      1,
+      1
+    ).data;
+    expect(groupCenter[3]).toBeGreaterThan(0);
   });
 
   it('updates smart selection gap inside groups and arranges 2D grid in tidyUpLayers', () => {

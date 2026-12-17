@@ -65,6 +65,20 @@ export async function readHttpError(response: Response): Promise<string> {
   return `HTTP ${response.status}: ${text.slice(0, 240)}`;
 }
 
+export const TOOL_ARGS_PARSE_ERROR_KEY = '__aiArgsParseError';
+
+function markBrokenArgs(
+  toolName: string
+): Record<string, unknown> {
+  const args: Record<string, unknown> = {};
+  Object.defineProperty(args, TOOL_ARGS_PARSE_ERROR_KEY, {
+    value: `Модель вернула некорректные аргументы инструмента «${toolName}» (ожидался JSON-объект)`,
+    enumerable: false,
+    configurable: true,
+  });
+  return args;
+}
+
 export function parseArgsObject(
   raw: unknown,
   toolName: string
@@ -78,12 +92,10 @@ export function parseArgsObject(
       const parsed = JSON.parse(text) as unknown;
       if (isRecord(parsed)) return parsed;
     } catch {
-      // Reported as a readable error below.
+      // Вызывающий код обрабатывает битый tool-call как ошибку инструмента, не шага.
     }
   }
-  throw new Error(
-    `Модель вернула некорректные аргументы инструмента «${toolName}» (ожидался JSON-объект)`
-  );
+  return markBrokenArgs(toolName);
 }
 
 export function errorMessage(error: unknown): string {

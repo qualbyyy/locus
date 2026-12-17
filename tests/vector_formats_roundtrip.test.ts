@@ -18,10 +18,15 @@ import {
 } from '../src/export/figKiwi';
 import { importAiBytes } from '../src/export/importAi';
 import { importFigBytes } from '../src/export/importFig';
-import { LOCUS_ROUNDTRIP_FILENAME, extractSvgRoundTripMetadata } from '../src/export/roundTrip';
+import {
+  LOCUS_ROUNDTRIP_FILENAME,
+  extractSvgRoundTripMetadata,
+  parseRoundTripBytes,
+} from '../src/export/roundTrip';
 import { sceneToAiBytes } from '../src/export/toAi';
 import { sceneToFigBytes } from '../src/export/toFig';
 import { sceneToSvg, sceneToSvgZip } from '../src/export/toSvg';
+import { useTaskStore } from '../src/education/taskStore';
 
 function makePath(id: string, name: string, x = 120, y = 100): PathLayer {
   return {
@@ -311,5 +316,113 @@ describe('26.12.3 Block 2: Vector formats (.fig, .ai, .svg) & round-trip', () =>
     expect(names).toHaveLength(2);
     expect(names[0]).toMatch(/^01_.*\.svg$/);
     expect(names[1]).toMatch(/^02_.*\.svg$/);
+  });
+
+  it('validates round-trip bundles strictly and rejects oversized resource lists', () => {
+    const scene = createDefaultScene();
+    const encode = (value: unknown) =>
+      new TextEncoder().encode(JSON.stringify(value));
+
+    expect(
+      parseRoundTripBytes(encode({ format: 'locus-project', version: 1, scene }))
+    ).not.toBeNull();
+
+    const brokenScene = {
+      ...scene,
+      layers: [
+        {
+          id: 'bad',
+          name: 'bad',
+          type: 'path',
+          visible: true,
+          locked: false,
+          x: 'oops',
+          y: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          subpaths: [],
+        },
+      ],
+    };
+    expect(
+      parseRoundTripBytes(encode({ format: 'locus-project', version: 1, scene: brokenScene }))
+    ).toBeNull();
+
+    const tooManyAssets = {
+      format: 'locus-project',
+      version: 1,
+      scene,
+      assets: Array.from({ length: 1001 }, (_, i) => ({
+        id: `a${i}`,
+        name: 'a.png',
+        mimeType: 'image/png',
+        base64: 'AQ==',
+      })),
+    };
+    expect(parseRoundTripBytes(encode(tooManyAssets))).toBeNull();
+  });
+
+  it('guards Kiwi decoder against oversized arrays and excessive nesting depth', () => {
+    const arrayDefs = [
+      {
+        name: 'Root',
+        kind: 2 as const,
+        fields: [{ name: 'items', typeId: -3, isArray: true, value: 1 }],
+      },
+    ];
+    // message tag 1 + array length 200 without any payload bytes
+    expect(() =>
+      decodeKiwiMessage(arrayDefs, 'Root', new Uint8Array([1, 0xc8, 0x01]))
+    ).toThrow();
+
+    const recursiveDefs = [
+      {
+        name: 'Node',
+        kind: 1 as const,
+        fields: [{ name: 'next', typeId: 0, isArray: false, value: 1 }],
+      },
+    ];
+    expect(() =>
+      decodeKiwiMessage(recursiveDefs, 'Node', new Uint8Array(0))
+    ).toThrow(/nesting depth/i);
+  });
+
+  it('rejects .fig ZIP archives with too many entries', async () => {
+    const zip = new JSZip();
+    for (let i = 0; i < 502; i += 1) {
+      zip.file(`f${i}.txt`, 'x');
+    }
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    await expect(importFigBytes(bytes, 'bomb.fig')).rejects.toThrow(
+      /слишком много записей/i
+    );
+  });
+
+  it('rejects oversized PSD canvas before rasterizing', async () => {
+    const { sceneToPsd } = await import('../src/export/toPsd');
+    const scene = createDefaultScene();
+    scene.width = 20000;
+    scene.height = 20000;
+    await expect(sceneToPsd(scene)).rejects.toThrow(/Слишком большой размер холста/);
+  });
+
+  it('closes active Практикум task when opening a new scene', async () => {
+    const scene = createDefaultScene();
+    const zip = new JSZip();
+    zip.file('scene.json', JSON.stringify(scene));
+    const locusBytes = await zip.generateAsync({ type: 'uint8array' });
+
+    useTaskStore.setState({ activeTask: { id: 'task_1' } as never, isPanelOpen: true });
+    await openWorkspaceBytes('doc.locus', locusBytes);
+    expect(useTaskStore.getState().activeTask).toBeNull();
+
+    useTaskStore.setState({ activeTask: { id: 'task_2' } as never, isPanelOpen: true });
+    const svgBytes = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect x="10" y="10" width="20" height="20" fill="#111111"/></svg>'
+    );
+    await openWorkspaceBytes('doc.svg', svgBytes);
+    expect(useTaskStore.getState().activeTask).toBeNull();
   });
 });

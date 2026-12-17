@@ -1,3 +1,4 @@
+import { getParentWorldMatrix } from '../../core/layerTree';
 import type { Layer } from '../../core/types';
 import { zeroCanvas } from '../../export/raster/canvasPool';
 import { rasterizeLayerLocalWithEffects } from '../../export/rasterize';
@@ -64,8 +65,11 @@ export function buildEffectCacheKey(
     const host = layer.pathId && sceneLayers
       ? resolveHostPathLayer(sceneLayers, layer.pathId)
       : null;
+    const hostParent = host && sceneLayers
+      ? getParentWorldMatrix(sceneLayers, host.id)
+      : null;
     const hostSig = host
-      ? `${getObjectId(host.subpaths)}@${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}`
+      ? `${getObjectId(host.subpaths)}@${host.x},${host.y},${host.rotation},${host.scaleX},${host.scaleY}|pm${hostParent?.a},${hostParent?.b},${hostParent?.c},${hostParent?.d},${hostParent?.tx},${hostParent?.ty}`
       : 'none';
     return [
       base,
@@ -85,6 +89,7 @@ export function buildEffectCacheKey(
       `pid${layer.pathId ?? ''}`,
       `po${layer.pathOffset ?? 0}`,
       `pbo${layer.pathBaselineOffset ?? 0}`,
+      `pts${layer.pathStretch ? 1 : 0}`,
       `pf${layer.pathFlip ? 1 : 0}`,
       `h${hostSig}`,
     ].join('|');
@@ -111,11 +116,11 @@ function isKeyPinned(key: string): boolean {
   return false;
 }
 
-function evictIfNeeded(): void {
+function evictIfNeeded(protectedKey?: string): void {
   if (totalBytes <= maxBytes && cache.size <= maxEntries) return;
   for (const [key, entry] of cache.entries()) {
     if (totalBytes <= maxBytes && cache.size <= maxEntries) break;
-    if (isKeyPinned(key)) continue;
+    if (key === protectedKey || isKeyPinned(key)) continue;
     cache.delete(key);
     totalBytes = Math.max(0, totalBytes - entry.bytes);
     zeroCanvas(entry.canvas);
@@ -188,7 +193,7 @@ export function getOrRenderEffectRaster(
   cache.set(key, entry);
   totalBytes += bytes;
   misses += 1;
-  evictIfNeeded();
+  evictIfNeeded(key);
   return entry;
 }
 

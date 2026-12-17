@@ -114,9 +114,11 @@ function startStdioServer(): void {
   });
 
   rl.on('close', () => {
-    void queue.finally(() => {
-      process.exit(0);
-    });
+    void queue
+      .catch(() => {})
+      .finally(() => {
+        process.exitCode = 0;
+      });
   });
 }
 

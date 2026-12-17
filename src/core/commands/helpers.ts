@@ -8,7 +8,7 @@ import {
   isContainerLayer,
   reconcileLayerRefs,
 } from '../layerTree';
-import { useEditorStore } from '../store';
+import { pauseHistory, resumeHistory, useEditorStore } from '../store';
 import { useReviewStore } from '../../education/reviewStore';
 import type { Layer, Scene, StrokeStyle, TextLayer } from '../types';
 
@@ -82,11 +82,24 @@ export function validateSelectionAgainstScene(scene: Scene): void {
       nextSelectedNode = null;
     } else {
       const sp = target.subpaths[nextSelectedNode.subpathIndex];
-      if (!sp || nextSelectedNode.anchorIndex >= sp.anchors.length) {
+      if (
+        !sp ||
+        nextSelectedNode.anchorIndex < 0 ||
+        nextSelectedNode.anchorIndex >= sp.anchors.length
+      ) {
         nextSelectedNode = null;
       }
     }
   }
+
+  let nextCroppingImageId = state.croppingImageId;
+  if (nextCroppingImageId) {
+    const cropTarget = layerMap.get(nextCroppingImageId);
+    if (!cropTarget || cropTarget.type !== 'image') {
+      nextCroppingImageId = null;
+    }
+  }
+  const nextCropAspectRatio = nextCroppingImageId ? state.cropAspectRatio : null;
 
   const artboards = getSceneArtboards(scene);
   const nextActiveArtboardId = artboards.some(
@@ -99,13 +112,17 @@ export function validateSelectionAgainstScene(scene: Scene): void {
     nextSelectedIds.length !== state.selectedIds.length ||
     nextSelectedNode !== state.selectedNode ||
     nextEditingGroupId !== state.editingGroupId ||
-    nextActiveArtboardId !== state.activeArtboardId
+    nextActiveArtboardId !== state.activeArtboardId ||
+    nextCroppingImageId !== state.croppingImageId ||
+    nextCropAspectRatio !== state.cropAspectRatio
   ) {
     useEditorStore.setState({
       selectedIds: nextSelectedIds,
       selectedNode: nextSelectedNode,
       editingGroupId: nextEditingGroupId,
       activeArtboardId: nextActiveArtboardId,
+      croppingImageId: nextCroppingImageId,
+      cropAspectRatio: nextCropAspectRatio,
     });
   }
 }
@@ -221,6 +238,45 @@ export function replaceLayersAtHighestIndex(
     selectedIds: replacementLayers.map((l) => l.id),
     selectedNode: null,
   });
+}
+
+export function runCommandBatch(fn: () => void): void {
+  const startState = useEditorStore.getState();
+  const initialScene = startState.scene;
+  const startSessionId = startState.documentSessionId;
+  const wasIdle = pauseHistory();
+
+  try {
+    fn();
+  } catch (err) {
+    if (useEditorStore.getState().documentSessionId === startSessionId) {
+      useEditorStore.setState({
+        scene: initialScene,
+        selectedIds: startState.selectedIds,
+        selectedNode: startState.selectedNode,
+        editingGroupId: startState.editingGroupId,
+        activeArtboardId: startState.activeArtboardId,
+        isDirty: startState.isDirty,
+      });
+    }
+    resumeHistory();
+    throw err;
+  }
+
+  const curState = useEditorStore.getState();
+  const finalScene = curState.scene;
+  if (
+    wasIdle &&
+    curState.documentSessionId === startSessionId &&
+    finalScene !== initialScene
+  ) {
+    useEditorStore.setState({ scene: initialScene });
+    resumeHistory();
+    useEditorStore.setState({ scene: finalScene, isDirty: true });
+    useEditorStore.getState().recordWorkCommand();
+  } else {
+    resumeHistory();
+  }
 }
 
 export function replacePerIdInList(

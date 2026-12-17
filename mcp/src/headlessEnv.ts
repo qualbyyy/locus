@@ -1,4 +1,77 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 let initialized = false;
+
+function getLocalFontCandidates(urlPath: string): string[] {
+  const clean = urlPath.split(/[?#]/)[0];
+  const rel = clean.replace(/^\.?\//, '');
+  const safeRel = path.posix.normalize(rel);
+  if (!safeRel.startsWith('fonts/') || safeRel.includes('..')) return [];
+
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const roots = [
+    moduleDir,
+    path.resolve(moduleDir, '..', '..', 'public'),
+    path.join(process.cwd(), 'public'),
+    process.cwd(),
+  ];
+  return roots.map((root) => path.join(root, ...safeRel.split('/')));
+}
+
+function installLocalFontFetchShim(): void {
+  const originalFetch = globalThis.fetch;
+  if (typeof originalFetch !== 'function') return;
+  const target = globalThis as { __locusFontFetchShim?: boolean };
+  if (target.__locusFontFetchShim) return;
+
+  const shimmedFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    let rawUrl = '';
+    if (typeof input === 'string') rawUrl = input;
+    else if (input instanceof URL) rawUrl = input.href;
+    else if (typeof Request !== 'undefined' && input instanceof Request) rawUrl = input.url;
+
+    const isRelativeFontPath =
+      rawUrl.startsWith('/fonts/') || rawUrl.startsWith('./fonts/') || rawUrl.startsWith('fonts/');
+    if (isRelativeFontPath) {
+      const candidates = getLocalFontCandidates(rawUrl);
+      for (const candidate of candidates) {
+        try {
+          const bytes = await readFile(candidate);
+          return new Response(new Uint8Array(bytes), {
+            status: 200,
+            headers: { 'content-type': 'font/ttf' },
+          });
+        } catch {
+          // Пробуем следующую возможную директорию со шрифтами.
+        }
+      }
+      return new Response(null, { status: 404, statusText: 'Font Not Found' });
+    }
+    return originalFetch(input, init);
+  };
+
+  try {
+    Object.defineProperty(shimmedFetch, '__locusFontFetchShim', { value: true });
+  } catch {
+    // Не критично: отдельный флаг в target защищает от повторной подмены.
+  }
+  target.__locusFontFetchShim = true;
+  try {
+    globalThis.fetch = shimmedFetch as typeof fetch;
+  } catch {
+    try {
+      Object.defineProperty(globalThis, 'fetch', {
+        value: shimmedFetch,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      // Оставляем исходный fetch, если глобал защищён.
+    }
+  }
+}
 
 function defineGlobalIfMissing(key: string, value: unknown): void {
   if (value === undefined) return;
@@ -26,6 +99,8 @@ function defineGlobalIfMissing(key: string, value: unknown): void {
 export async function ensureHeadlessEnv(): Promise<void> {
   if (initialized) return;
   initialized = true;
+
+  installLocalFontFetchShim();
 
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     return;

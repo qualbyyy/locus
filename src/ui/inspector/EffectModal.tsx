@@ -137,20 +137,27 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
     }
 
     if (session?.needsTextOutline) {
-      void convertTextLayersToOutlines(ids).then((converted) => {
-        if (converted.length > 0) {
-          onApply(
-            converted.map((c) => c.id),
-            finalPatch,
-            target
-          );
-        }
-      });
+      void convertTextLayersToOutlines(ids)
+        .then((converted) => {
+          if (converted.length > 0) {
+            onApply(
+              converted.map((c) => c.id),
+              finalPatch,
+              target
+            );
+          }
+        })
+        .catch((err) => {
+          console.error('[EffectModal] Не удалось преобразовать текст в кривые', err);
+        });
     } else {
       onApply(ids, finalPatch, target);
     }
     onClose();
   }, [layerIds, onApply, onClose, restoreSession, target]);
+
+  const keyHandlersRef = useRef({ handleCancel, handleConfirm });
+  keyHandlersRef.current = { handleCancel, handleConfirm };
 
   useEffect(() => {
     if (!target) return;
@@ -158,18 +165,18 @@ export function EffectModal({ target, layers, onClose, onApply }: EffectModalPro
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        handleCancel();
+        keyHandlersRef.current.handleCancel();
       } else if (e.key === 'Enter' && !e.isComposing) {
         const el = e.target as HTMLElement | null;
         if (el?.closest('button, [role="listbox"], textarea')) return;
         e.preventDefault();
         e.stopPropagation();
-        handleConfirm();
+        keyHandlersRef.current.handleConfirm();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [handleCancel, handleConfirm, target]);
+  }, [target]);
 
   if (!target || layers.length === 0) return null;
 

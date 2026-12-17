@@ -33,6 +33,9 @@ import {
   rasterizeLayer,
 } from './rasterize';
 
+const MAX_PSD_SIDE = 16384;
+const MAX_PSD_PIXELS = 64_000_000;
+
 export interface PsdExportOptions {
   /** Масштаб растра (по умолчанию 1). */
   scale?: number;
@@ -258,9 +261,26 @@ export async function sceneToPsd(scene: Scene, options: PsdExportOptions = {}): 
     ? extractArtboardScene(scene, getActiveArtboard(scene, options.artboardId))
     : scene;
   const scale = options.scale ?? 1;
+  const width = Math.round(targetScene.width * scale);
+  const height = Math.round(targetScene.height * scale);
+  if (
+    !Number.isFinite(scale) ||
+    scale <= 0 ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new Error('Некорректный размер холста для экспорта в PSD');
+  }
+  if (width > MAX_PSD_SIDE || height > MAX_PSD_SIDE || width * height > MAX_PSD_PIXELS) {
+    throw new Error(
+      `Слишком большой размер холста для PSD: ${width}×${height} (максимум ${MAX_PSD_SIDE} px по стороне и ${MAX_PSD_PIXELS / 1_000_000} млн пикселей)`
+    );
+  }
   const psd: Psd = {
-    width: Math.round(targetScene.width * scale),
-    height: Math.round(targetScene.height * scale),
+    width,
+    height,
     channels: 4,
     bitsPerChannel: 8,
     colorMode: 3,

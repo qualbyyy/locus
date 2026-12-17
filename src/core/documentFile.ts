@@ -6,6 +6,7 @@ import type { Scene } from '../core/types';
 import { IS_WEB_DEMO, isTauri, pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
 import { useReviewStore } from '../education/reviewStore';
+import { useTaskStore } from '../education/taskStore';
 import type { LocusTask } from '../education/taskTypes';
 import { parseSvgToLayers } from '../export/importSvg';
 import { openLocusFromBytes, buildLocusArchive } from '../export/projectFile';
@@ -50,6 +51,7 @@ export type OpenedWorkspaceFile =
 
 function commitImportedScene(scene: Scene): Scene {
   useReviewStore.getState().closeReview();
+  useTaskStore.getState().closeTask();
   const loaded = loadScene(scene);
   useEditorStore.setState({
     editingGroupId: null,

@@ -13,7 +13,11 @@ import { useEditorStore } from '../core/store';
 import { buildLocusArchive } from '../export/projectFile';
 import { zeroCanvas } from '../export/raster/canvasPool';
 import { rasterizeSceneToBytes } from '../export/rasterize';
+import { extractSelectionScene } from '../export/selectionScene';
 import { sceneToSvg } from '../export/toSvg';
+
+const MAX_EXPORT_SIDE = 16384;
+const MAX_EXPORT_PIXELS = 64_000_000;
 
 export interface McpBatchStep {
   tool: string;
@@ -389,7 +393,6 @@ export async function dispatchMcpMethod(
     case 'build_locus_bytes': {
       const state = useEditorStore.getState();
       const bytes = await buildLocusArchive(state.scene);
-      useEditorStore.getState().setDirty(false);
       return {
         suggestedFileName: locusFileName(state.scene.name),
         byteLength: bytes.byteLength,
@@ -434,6 +437,25 @@ export async function dispatchMcpMethod(
             ? Math.max(0.1, Math.min(1, params.quality))
             : 0.92;
         const activeAb = getActiveArtboard(state.scene, artboardId);
+        const selectionScene =
+          scope === 'selection' && state.selectedIds.length > 0
+            ? extractSelectionScene(state.scene, state.selectedIds)
+            : null;
+        const baseWidth =
+          scope === 'selection' ? (selectionScene ?? state.scene).width : activeAb.width;
+        const baseHeight =
+          scope === 'selection' ? (selectionScene ?? state.scene).height : activeAb.height;
+        const exportWidth = Math.max(1, Math.round(baseWidth * scale));
+        const exportHeight = Math.max(1, Math.round(baseHeight * scale));
+        if (
+          exportWidth > MAX_EXPORT_SIDE ||
+          exportHeight > MAX_EXPORT_SIDE ||
+          exportWidth * exportHeight > MAX_EXPORT_PIXELS
+        ) {
+          throw new Error(
+            `Слишком большой экспорт ${exportWidth}×${exportHeight}: лимит ${MAX_EXPORT_SIDE}px по стороне и ${MAX_EXPORT_PIXELS.toLocaleString('en-US')} пикселей. Уменьшите scale.`
+          );
+        }
         const rendered = await rasterizeSceneToBytes(state.scene, {
           format,
           scale,

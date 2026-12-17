@@ -3,9 +3,10 @@
  * Однокнопочный релиз Locus (кнопка «Релиз + сайт» в T3 Code):
  * 1. Проверяет ветку master.
  * 2. Если тег v<version> из package.json уже существует — автоматически
- *    поднимает patch-версию (например 26.12.4 → 26.12.5) и синхронизирует все 5 манифестов:
+ *    поднимает patch-версию (например 26.12.4 → 26.12.5) и синхронизирует все 5 манифестов
+ *    и экран загрузки index.html:
  *    package.json, package-lock.json, src-tauri/tauri.conf.json,
- *    src-tauri/Cargo.toml, src-tauri/Cargo.lock.
+ *    src-tauri/Cargo.toml, src-tauri/Cargo.lock, index.html.
  *    Если тега ещё нет — использует текущую версию и при необходимости синхронизирует манифесты.
  * 3. Если есть незакоммиченные изменения — делает commit.
  * 4. Пушит master, создаёт и пушит тег v<version> (GitHub Release: Linux + Windows + Portable).
@@ -27,7 +28,11 @@ const DRY_RUN = process.argv.includes('--dry-run');
 function getExplicitVersionArg() {
   const idx = process.argv.indexOf('--version');
   if (idx !== -1 && process.argv[idx + 1]) {
-    return process.argv[idx + 1].replace(/^v/, '').trim();
+    const version = process.argv[idx + 1].replace(/^v/, '').trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      fail(`Некорректная версия "${version}". Ожидается формат X.Y.Z (например 26.12.11).`);
+    }
+    return version;
   }
   return null;
 }
@@ -73,6 +78,22 @@ function readCargoLockVersion(path, pkgName) {
   return null;
 }
 
+const SPLASH_VERSION_RE = /(<div class="locus-splash-version">)([^<]*)(<\/div>)/;
+const RELEASE_FILES = [
+  'package.json',
+  'package-lock.json',
+  'src-tauri/tauri.conf.json',
+  'src-tauri/Cargo.toml',
+  'src-tauri/Cargo.lock',
+  'index.html',
+];
+
+function readIndexHtmlSplashVersion(path) {
+  const text = readFileSync(path, 'utf8');
+  const match = text.match(SPLASH_VERSION_RE);
+  return match ? match[2] : null;
+}
+
 function readAllManifestVersions() {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'));
   const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8'));
@@ -85,6 +106,7 @@ function readAllManifestVersions() {
     ['src-tauri/tauri.conf.json', tauriConf.version],
     ['src-tauri/Cargo.toml', readCargoTomlVersion(resolve(ROOT, 'src-tauri/Cargo.toml'))],
     ['src-tauri/Cargo.lock (locus)', readCargoLockVersion(resolve(ROOT, 'src-tauri/Cargo.lock'), 'locus')],
+    ['index.html (locus-splash-version)', readIndexHtmlSplashVersion(resolve(ROOT, 'index.html'))],
   ];
 }
 
@@ -128,6 +150,17 @@ function writeAllManifestVersions(nextVersion) {
     fail('Не удалось обновить version для пакета locus в src-tauri/Cargo.lock.');
   }
   writeFileSync(cargoLockPath, updatedCargoLock, 'utf8');
+
+  const indexHtmlPath = resolve(ROOT, 'index.html');
+  const indexHtml = readFileSync(indexHtmlPath, 'utf8');
+  if (!SPLASH_VERSION_RE.test(indexHtml)) {
+    fail('Не удалось найти <div class="locus-splash-version"> в index.html.');
+  }
+  const updatedIndexHtml = indexHtml.replace(SPLASH_VERSION_RE, `$1${nextVersion}$3`);
+  writeFileSync(indexHtmlPath, updatedIndexHtml, 'utf8');
+  if (readIndexHtmlSplashVersion(indexHtmlPath) !== nextVersion) {
+    fail('Не удалось обновить версию экрана загрузки в index.html.');
+  }
 }
 
 function tagExists(tag) {
@@ -206,9 +239,9 @@ if (explicitVersion) {
 const needsManifestSync = versionsBefore.some(([, v]) => v !== targetVersion);
 if (needsManifestSync) {
   if (DRY_RUN) {
-    console.log(`[dry-run] Обновление версии до ${targetVersion} в 5 манифестах`);
+    console.log(`[dry-run] Обновление версии до ${targetVersion} в 5 манифестах и index.html`);
   } else {
-    console.log(`→ Обновляем версию до ${targetVersion} в 5 манифестах...`);
+    console.log(`→ Обновляем версию до ${targetVersion} в 5 манифестах и index.html...`);
     writeAllManifestVersions(targetVersion);
     const versionsAfter = readAllManifestVersions();
     const mismatches = versionsAfter.filter(([, v]) => v !== targetVersion);
@@ -231,13 +264,16 @@ if (hasLocalWeb) {
   }
 }
 
-// 4. Коммит незакоммиченных изменений (только tracked + уже проиндексированные файлы)
-const status = git(['status', '--porcelain']);
-if (status.length > 0 || (DRY_RUN && needsManifestSync)) {
-  runStep('Индексируем изменения отслеживаемых файлов', ['add', '-u']);
+// 4. Коммит незакоммиченных изменений (только отслеживаемые файлы, без untracked)
+const changedTracked = (git(['diff', '--name-only', '-z', 'HEAD'], { allowFailure: true }) || '')
+  .split('\0')
+  .filter(Boolean);
+if (changedTracked.length > 0 || (DRY_RUN && needsManifestSync)) {
+  const filesToStage = Array.from(new Set([...changedTracked, ...RELEASE_FILES]));
+  runStep('Индексируем изменения отслеживаемых файлов', ['add', '--', ...filesToStage]);
   runStep(`Создаём релизный коммит ${tag}`, ['commit', '-m', `feat: release ${targetVersion}`]);
 } else {
-  console.log('→ Рабочее дерево чистое, используем текущий HEAD master.');
+  console.log('→ Нет изменений в отслеживаемых файлах, используем текущий HEAD master.');
 }
 
 // 5. Push master

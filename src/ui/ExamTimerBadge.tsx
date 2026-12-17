@@ -67,9 +67,9 @@ export function ExamTimerBadge({
   const isWarning = !isExpired && !isCritical && remainingSec <= 15 * 60;
 
   const toneClass = isExpired || isCritical
-    ? 'bg-red-500/15 text-red-400 ring-1 ring-inset ring-red-500/35'
+    ? 'bg-red-500/15 text-red-700 dark:text-red-400 ring-1 ring-inset ring-red-500/35'
     : isWarning
-      ? 'bg-amber-500/15 text-amber-400 ring-1 ring-inset ring-amber-500/35'
+      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/35'
       : 'bg-ui-control text-paper-ink';
 
   return (

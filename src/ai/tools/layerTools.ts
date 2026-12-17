@@ -276,16 +276,25 @@ function updateLayersTool(args: Record<string, unknown>): Record<string, unknown
   const ids = resolveLayerIds(args.layerIds);
   const patch = parseLayerPatch(args.patch);
   const idSet = new Set(ids);
-  const targets = flattenLayers(useEditorStore.getState().scene.layers).filter((layer) =>
-    idSet.has(layer.id)
+  const sceneLayers = useEditorStore.getState().scene.layers;
+  const targets = flattenLayers(sceneLayers).filter((layer) => idSet.has(layer.id));
+  const editableTargets = targets.filter(
+    (layer) => !isLayerEffectivelyLocked(sceneLayers, layer.id)
   );
-  if (patch.fill === null && targets.some((layer) => layer.type === 'text')) {
+  const skippedLayerIds = targets
+    .filter((layer) => isLayerEffectivelyLocked(sceneLayers, layer.id))
+    .map((layer) => layer.id);
+  if (editableTargets.length === 0) {
+    fail('Нельзя изменять заблокированные слои: снимите замок вручную');
+  }
+  if (patch.fill === null && editableTargets.some((layer) => layer.type === 'text')) {
     fail('patch.fill: для текстового слоя нельзя задать пустую заливку (null)');
   }
-  updateLayers(ids, (layer) => applyLayerPatch(layer, patch));
+  const editableIds = editableTargets.map((layer) => layer.id);
+  updateLayers(editableIds, (layer) => applyLayerPatch(layer, patch));
   if (patch.width !== undefined || patch.height !== undefined) {
-    for (const target of targets) {
-      if (target.type === 'frame' && !target.locked) {
+    for (const target of editableTargets) {
+      if (target.type === 'frame') {
         resizeFrameLayer(
           target.id,
           patch.width ?? target.width,
@@ -294,26 +303,40 @@ function updateLayersTool(args: Record<string, unknown>): Record<string, unknown
       }
     }
   }
-  const names = flattenLayers(useEditorStore.getState().scene.layers)
-    .filter((layer) => idSet.has(layer.id))
-    .map((layer) => layer.name);
+  const names = editableTargets.map((layer) => layer.name);
   return {
-    summary: `Изменено слоёв: ${ids.length}${names.length ? ` (${names.join(', ')})` : ''}`,
-    layerIds: ids,
+    summary: `Изменено слоёв: ${editableIds.length}${names.length ? ` (${names.join(', ')})` : ''}${
+      skippedLayerIds.length ? `; пропущено заблокированных: ${skippedLayerIds.length}` : ''
+    }`,
+    layerIds: editableIds,
+    ...(skippedLayerIds.length ? { skippedLayerIds } : {}),
   };
 }
 
 function deleteLayersTool(args: Record<string, unknown>): Record<string, unknown> {
   const ids = resolveLayerIds(args.layerIds);
   const scene = useEditorStore.getState().scene;
-  const idSet = new Set(ids);
+  const unlockedIds = ids.filter((id) => {
+    const layer = findLayerById(scene.layers, id);
+    if (!layer) return false;
+    if (isLayerEffectivelyLocked(scene.layers, id)) return false;
+    return !flattenLayers([layer]).some((node) => node.locked);
+  });
+  const skippedLayerIds = ids.filter((id) => !unlockedIds.includes(id));
+  if (unlockedIds.length === 0) {
+    fail('Нельзя удалить заблокированные слои: снимите замок вручную');
+  }
+  const idSet = new Set(unlockedIds);
   const names = flattenLayers(scene.layers)
     .filter((layer) => idSet.has(layer.id))
     .map((layer) => layer.name);
-  deleteLayers(ids);
+  deleteLayers(unlockedIds);
   return {
-    summary: `Удалено слоёв: ${ids.length}${names.length ? ` (${names.join(', ')})` : ''}`,
-    layerIds: ids,
+    summary: `Удалено слоёв: ${unlockedIds.length}${names.length ? ` (${names.join(', ')})` : ''}${
+      skippedLayerIds.length ? `; пропущено заблокированных: ${skippedLayerIds.length}` : ''
+    }`,
+    layerIds: unlockedIds,
+    ...(skippedLayerIds.length ? { skippedLayerIds } : {}),
   };
 }
 
@@ -366,23 +389,40 @@ function setClipMaskTool(args: Record<string, unknown>): Record<string, unknown>
       ? null
       : readStringValue(rawMask, 'maskLayerId', 200);
   const targets = resolveLayerIds(args.targetLayerIds, 'targetLayerIds');
+  const layers = useEditorStore.getState().scene.layers;
 
   if (maskLayerId === null) {
-    setClipMask(null, targets);
-    return { summary: `Маска снята со слоёв: ${targets.length}`, targetLayerIds: targets };
+    const unlockedTargets = targets.filter(
+      (id) => !isLayerEffectivelyLocked(layers, id)
+    );
+    if (unlockedTargets.length === 0) {
+      fail('Нельзя менять маску у заблокированных слоёв: снимите замок вручную');
+    }
+    setClipMask(null, unlockedTargets);
+    return {
+      summary: `Маска снята со слоёв: ${unlockedTargets.length}`,
+      targetLayerIds: unlockedTargets,
+    };
   }
 
-  const layers = useEditorStore.getState().scene.layers;
   const mask = findLayerById(layers, maskLayerId);
   if (!mask || mask.type !== 'path') {
     fail(`Маска «${maskLayerId}» не найдена или не является векторным контуром`);
   }
+  if (isLayerEffectivelyLocked(layers, maskLayerId)) {
+    fail(`Маска «${maskLayerId}» заблокирована: снимите замок вручную`);
+  }
   const maskParent = getParentGroupId(layers, maskLayerId);
   const validTargets = targets.filter(
-    (id) => id !== maskLayerId && getParentGroupId(layers, id) === maskParent
+    (id) =>
+      id !== maskLayerId &&
+      getParentGroupId(layers, id) === maskParent &&
+      !isLayerEffectivelyLocked(layers, id)
   );
   if (validTargets.length === 0) {
-    fail('Маска и маскируемые слои должны находиться в одной группе (на одном уровне)');
+    fail(
+      'Маска и маскируемые слои должны находиться в одной группе (на одном уровне) и быть разблокированы'
+    );
   }
   setClipMask(maskLayerId, validTargets);
   return {

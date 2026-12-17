@@ -14,6 +14,9 @@ import type { TextLayer } from '../src/core/types';
 import { computeDivideOperation } from '../src/engine/booleans';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  createComponentFromSelection,
+  createFrameLayer,
+  createInstance,
   createShapeLayer,
   deleteAnchor,
   deleteLayers,
@@ -32,10 +35,12 @@ import {
   undoCommand,
   updateLayers,
   updatePathSubpaths,
+  wrapSelectionInFrame,
 } from '../src/core/commands';
+import { validateSelectionAgainstScene } from '../src/core/commands/helpers';
 import { computeLayerWorldBBox, localToWorld } from '../src/core/math';
-import { useEditorStore } from '../src/core/store';
-import type { PathLayer } from '../src/core/types';
+import { setUndoLimit, useEditorStore } from '../src/core/store';
+import type { FrameLayer, InstanceLayer, PathLayer } from '../src/core/types';
 
 describe('core/commands & zundo store', () => {
   beforeEach(() => {
@@ -237,6 +242,65 @@ describe('core/commands & zundo store', () => {
 
     redoCommand();
     expect(useEditorStore.getState().scene.layers).toHaveLength(3);
+  });
+
+  it('keeps the nearest redo steps when lowering the undo limit', () => {
+    for (let i = 0; i < 25; i += 1) {
+      createShapeLayer({ preset: 'rect', x: i * 4, y: 0, width: 3, height: 3 });
+    }
+    for (let i = 0; i < 25; i += 1) undoCommand();
+    expect(useEditorStore.temporal.getState().futureStates).toHaveLength(25);
+
+    setUndoLimit(20);
+    expect(useEditorStore.temporal.getState().futureStates).toHaveLength(20);
+    redoCommand();
+    expect(useEditorStore.getState().scene.layers).toHaveLength(1);
+    setUndoLimit(100);
+  });
+
+  it('resets stale crop state and invalid negative anchor selection in validateSelectionAgainstScene', () => {
+    const shape = createShapeLayer({ preset: 'rect', x: 100, y: 100, width: 60, height: 60 });
+    useEditorStore.setState({
+      selectedIds: [shape.id],
+      selectedNode: { layerId: shape.id, subpathIndex: 0, anchorIndex: -1 },
+      croppingImageId: shape.id,
+      cropAspectRatio: 1,
+    });
+    validateSelectionAgainstScene(useEditorStore.getState().scene);
+    expect(useEditorStore.getState().selectedNode).toBeNull();
+    expect(useEditorStore.getState().croppingImageId).toBeNull();
+    expect(useEditorStore.getState().cropAspectRatio).toBeNull();
+
+    useEditorStore.setState({ croppingImageId: 'missing', cropAspectRatio: 2 });
+    validateSelectionAgainstScene(useEditorStore.getState().scene);
+    expect(useEditorStore.getState().croppingImageId).toBeNull();
+    expect(useEditorStore.getState().cropAspectRatio).toBeNull();
+  });
+
+  it('moves a shared clip mask onto wrapped frame and remaps cloned component masters', () => {
+    const mask = createShapeLayer({
+      preset: 'ellipse',
+      x: 100,
+      y: 100,
+      width: 120,
+      height: 120,
+      fill: null,
+      stroke: null,
+    });
+    const target = createShapeLayer({ preset: 'rect', x: 120, y: 120, width: 80, height: 80 });
+    setClipMask(mask.id, [target.id]);
+    const wrapped = wrapSelectionInFrame([target.id])!;
+    expect(wrapped.clipMaskId).toBe(mask.id);
+    expect(wrapped.children[0].clipMaskId).toBeUndefined();
+    expect((findLayerById(useEditorStore.getState().scene.layers, mask.id) as PathLayer).isClipMask).toBe(true);
+
+    const frame = createFrameLayer({ x: 200, y: 200, width: 90, height: 50 });
+    const master = createComponentFromSelection([frame.id])!;
+    const inst = createInstance(master.id, 400, 200)!;
+    const copies = duplicateLayers([master.id, inst.id], 12, 12);
+    const copiedMaster = copies.find((c) => c.type === 'frame') as FrameLayer;
+    const copiedInst = copies.find((c) => c.type === 'instance') as InstanceLayer;
+    expect(copiedInst.masterId).toBe(copiedMaster.id);
   });
 
   it('mirrors, repeats and fits layers with predictable geometry', () => {

@@ -28,6 +28,7 @@ import {
 import {
   defaultPaintLayer,
   drawCroppedImage,
+  paintFrameSync,
   paintGroupLayer,
   paintGroupSync,
   paintImageLayer,
@@ -261,6 +262,8 @@ export function rasterizeLayerLocalWithEffects(
     paintTextLayer(ctx, localLayer, sceneLayers);
   } else if (localLayer.type === 'group') {
     paintGroupSync(ctx, localLayer, sceneLayers);
+  } else if (localLayer.type === 'frame' || localLayer.type === 'instance') {
+    paintFrameSync(ctx, localLayer, sceneLayers);
   } else if (localLayer.type === 'image') {
     const img = getAssetImageElement(localLayer.assetId);
     if (!img) {

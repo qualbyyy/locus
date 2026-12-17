@@ -264,6 +264,9 @@ export function App() {
   const { isSpacePanning } = useGlobalShortcuts({
     canvasRef,
     isStartModalOpen: modals.isHomeOpen,
+    isSettingsModalOpen: modals.isHomeOpen && modals.homeSection === 'settings',
+    isWebWelcomeOpen: modals.isWebWelcomeOpen,
+    lockedFeatureName: modals.lockedFeatureName,
     isAcademyOpen,
     isCommandBarOpen: modals.isCommandBarOpen,
     rasterExportOpen: modals.rasterExportOpen,
@@ -595,7 +598,7 @@ export function App() {
                       createInstance(comp.id);
                       modals.showNotice(`Вставлен экземпляр «${comp.name}»`);
                     }}
-                    className="shrink-0 rounded-md bg-paper-accent px-2 py-1 text-[10px] font-medium text-white hover:bg-paper-accent-hover"
+                    className="shrink-0 rounded-md ui-cta px-2 py-1 text-[10px] font-medium hover:opacity-90"
                   >
                     + Вставить
                   </button>
@@ -649,7 +652,7 @@ export function App() {
           menuState={menuState}
           menuActions={{
             ...menuActions,
-            onOpenHome: () => modals.openHomeSection('home'),
+            onOpenHome: () => guardUnsaved(() => modals.openHomeSection('home')),
             onLockedFeature: modals.setLockedFeatureName,
           }}
           onRenameDocument={(name) => updateArtboard({ name })}
@@ -739,33 +742,41 @@ export function App() {
             useTutorialStore.getState().closeAcademy();
             modals.setIsHomeOpen(false);
           }}
-          onCreateDocument={cmds.handleCreateDocument}
+          onCreateDocument={(opts) =>
+            guardUnsaved(() => cmds.handleCreateDocument(opts))
+          }
           onOpenProject={fileHandlers.requestOpenProject}
           onOpenRecentProject={fileHandlers.handleOpenRecentProject}
-          onRestoreDraft={cmds.handleRestoreDraft}
+          onRestoreDraft={(draftScene) =>
+            guardUnsaved(() => cmds.handleRestoreDraft(draftScene))
+          }
           onOpenTutorial={edu.openTutorial}
           onStartLiveTutorialStep={edu.handleStartLiveTutorialStep}
           onLockedFeature={modals.setLockedFeatureName}
-          onOpenTask={(task: LocusTask) => {
-            useTutorialStore.getState().closeAcademy();
-            activateLoadedTask(task);
-            modals.setIsHomeOpen(false);
-            requestAnimationFrame(() => {
-              canvasRef.current?.fitArtboard();
-            });
-            modals.showNotice(`Задание «${task.title}» открыто`);
-          }}
-          onOpenDemoScene={(demoScene: Scene) => {
-            useTutorialStore.getState().closeAcademy();
-            useTaskStore.getState().closeTask();
-            useReviewStore.getState().closeReview();
-            loadScene(structuredClone(demoScene));
-            modals.setIsHomeOpen(false);
-            requestAnimationFrame(() => {
-              canvasRef.current?.fitArtboard();
-            });
-            modals.showNotice(`Открыта демо-сцена «${demoScene.name}»`);
-          }}
+          onOpenTask={(task: LocusTask) =>
+            guardUnsaved(() => {
+              useTutorialStore.getState().closeAcademy();
+              activateLoadedTask(task);
+              modals.setIsHomeOpen(false);
+              requestAnimationFrame(() => {
+                canvasRef.current?.fitArtboard();
+              });
+              modals.showNotice(`Задание «${task.title}» открыто`);
+            })
+          }
+          onOpenDemoScene={(demoScene: Scene) =>
+            guardUnsaved(() => {
+              useTutorialStore.getState().closeAcademy();
+              useTaskStore.getState().closeTask();
+              useReviewStore.getState().closeReview();
+              loadScene(structuredClone(demoScene));
+              modals.setIsHomeOpen(false);
+              requestAnimationFrame(() => {
+                canvasRef.current?.fitArtboard();
+              });
+              modals.showNotice(`Открыта демо-сцена «${demoScene.name}»`);
+            })
+          }
         />
       )}
 
@@ -1159,7 +1170,9 @@ export function App() {
         setIsWebWelcomeOpen={modals.setIsWebWelcomeOpen}
         openHomeSection={modals.openHomeSection}
         requestOpenProject={fileHandlers.requestOpenProject}
-        onCreateDocument={cmds.handleCreateDocument}
+        onCreateDocument={(opts) =>
+          guardUnsaved(() => cmds.handleCreateDocument(opts))
+        }
         hasTutorialHighlight={hasTutorialHighlight}
         setPanelsCollapsed={modals.setPanelsCollapsed}
         setShowToolbar={modals.setShowToolbar}

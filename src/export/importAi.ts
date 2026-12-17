@@ -60,6 +60,10 @@ export interface ImportedSceneResult {
   isRoundTrip?: boolean;
 }
 
+const MAX_AI_INFLATED_BYTES = 64 * 1024 * 1024;
+const MAX_AI_ARTBOARD_SIZE = 16000;
+const MAX_PDF_TREE_DEPTH = 64;
+
 interface ClipBox {
   x: number;
   y: number;
@@ -1263,7 +1267,11 @@ function inflateZlibBytes(payload: Uint8Array): Uint8Array | null {
     const dict = PDFDict.withContext(ctx);
     dict.set(PDFName.of('Filter'), PDFName.of('FlateDecode'));
     const stream = PDFRawStream.of(dict, payload);
-    return decodePDFRawStream(stream).decode();
+    const out = decodePDFRawStream(stream).decode();
+    if (out.byteLength > MAX_AI_INFLATED_BYTES) {
+      return null;
+    }
+    return out;
   } catch {
     return null;
   }
@@ -1387,7 +1395,13 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
     const efDict = resolvePdf(ctx, efRef);
     if (!(efDict instanceof PDFDict)) return null;
 
-    const searchNameTree = (node: PDFDict): Uint8Array | null => {
+    const visited = new Set<PDFDict>();
+    const searchNameTree = (
+      node: PDFDict,
+      depth: number
+    ): Uint8Array | null => {
+      if (depth > MAX_PDF_TREE_DEPTH || visited.has(node)) return null;
+      visited.add(node);
       const namesArr = resolvePdf(ctx, node.get(PDFName.of('Names')));
       if (namesArr instanceof PDFArray) {
         for (let i = 0; i + 1 < namesArr.size(); i += 2) {
@@ -1416,7 +1430,7 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
         for (let i = 0; i < kidsArr.size(); i += 1) {
           const kid = resolvePdf(ctx, kidsArr.get(i));
           if (kid instanceof PDFDict) {
-            const found = searchNameTree(kid);
+            const found = searchNameTree(kid, depth + 1);
             if (found) return found;
           }
         }
@@ -1424,7 +1438,7 @@ function extractEmbeddedLocusAttachment(pdfDoc: PDFDocument): Uint8Array | null 
       return null;
     };
 
-    return searchNameTree(efDict);
+    return searchNameTree(efDict, 0);
   } catch {
     return null;
   }
@@ -1481,8 +1495,8 @@ export async function importAiBytes(
     for (let idx = 0; idx < pages.length; idx += 1) {
       const page = pages[idx];
       const box = page.getCropBox() ?? page.getMediaBox();
-      const width = Math.max(64, Math.round(box.width));
-      const height = Math.max(64, Math.round(box.height));
+      const width = clamp(Math.round(box.width) || 64, 64, MAX_AI_ARTBOARD_SIZE);
+      const height = clamp(Math.round(box.height) || 64, 64, MAX_AI_ARTBOARD_SIZE);
       const abX = cursorX;
       const abY = 0;
       cursorX += width + ARTBOARD_DEFAULT_GAP;

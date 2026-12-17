@@ -169,6 +169,32 @@ describe('26.12.3 Block 1: Performance profiles, cache, incremental sync & UI', 
     expect(r3!.canvas.width).toBe(0);
   });
 
+  it('protects a freshly rendered raster effect from eviction when older entries are pinned', () => {
+    clearRasterEffectCache();
+    setRasterEffectCacheLimits(2 * 1024 * 1024, 1);
+
+    const effLayer1 = makeRectPath('fresh_1', 'Pinned', 10, 10, { blur: 8 });
+    const effLayer2 = makeRectPath('fresh_2', 'Fresh', 20, 20, { blur: 10 });
+
+    const r1 = getOrRenderEffectRaster(effLayer1, 256);
+    expect(r1).not.toBeNull();
+
+    const scopeToken = {};
+    commitActiveEffectCacheKeys(scopeToken, new Set([r1!.key]));
+
+    const r2 = getOrRenderEffectRaster(effLayer2, 256);
+    expect(r2).not.toBeNull();
+    // Новый ключ защищён от вытеснения, даже если старые записи запинены.
+    expect(r2!.canvas.width).toBeGreaterThan(0);
+    expect(r2!.canvas.height).toBeGreaterThan(0);
+    expect(r1!.canvas.width).toBeGreaterThan(0);
+
+    releaseEffectCacheScope(scopeToken);
+    expect(r1!.canvas.width).toBe(0);
+    expect(r2!.canvas.width).toBeGreaterThan(0);
+    clearRasterEffectCache();
+  });
+
   it('syncSceneToPaper incrementally reuses unchanged paper.Items and patches transforms in place', () => {
     const { scope, sceneLayer } = createHeadlessRig();
     const scene = createDefaultScene();

@@ -342,11 +342,19 @@ function applyRuntimeSideEffects(settings: AppSettings): void {
   setUndoLimit(settings.undoLimit);
 }
 
+let persistQueue: Promise<void> = Promise.resolve();
+let pendingPersistCount = 0;
+
 function persistSettingsAsync(settings: AppSettings): void {
-  void writeAppConfigText(
-    SETTINGS_FILE_PATH,
-    JSON.stringify(settings, null, 2)
-  ).catch(() => {});
+  const payload = JSON.stringify(settings, null, 2);
+  pendingPersistCount += 1;
+  persistQueue = persistQueue
+    .catch(() => {})
+    .then(() => writeAppConfigText(SETTINGS_FILE_PATH, payload))
+    .catch(() => {})
+    .finally(() => {
+      pendingPersistCount = Math.max(0, pendingPersistCount - 1);
+    });
 }
 
 export type SettingsPatch = Partial<Omit<AppSettings, 'ai'>> & {
@@ -381,6 +389,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     inFlightLoadPromise = (async () => {
       let parsed: unknown = null;
       try {
+        if (pendingPersistCount > 0) {
+          await persistQueue;
+        }
         const text = await readAppConfigText(SETTINGS_FILE_PATH);
         if (text) {
           parsed = JSON.parse(text) as unknown;
@@ -391,6 +402,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       const currentSettings = get().settings;
       const loadedSanitized = sanitizeSettings(parsed);
       const next: AppSettings = { ...loadedSanitized };
+      const hadPendingChanges =
+        dirtyKeysBeforeLoad.size > 0 || get().tutorialTouchedBeforeLoad;
       for (const key of dirtyKeysBeforeLoad) {
         if (key === 'ai') {
           next.ai = currentSettings.ai;
@@ -406,6 +419,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       dirtyKeysBeforeLoad.clear();
       set({ settings: next, loaded: true, tutorialTouchedBeforeLoad: false });
       applyRuntimeSideEffects(next);
+      if (hadPendingChanges) {
+        persistSettingsAsync(next);
+      }
       void useCanvasBackdropStore.getState().load();
       return next;
     })();
@@ -430,6 +446,15 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       ai: patch.ai ? { ...current.ai, ...patch.ai } : current.ai,
     };
     const next = sanitizeSettings(merged);
+    if (!isLoaded) {
+      set(
+        patch.tutorial !== undefined
+          ? { settings: next, tutorialTouchedBeforeLoad: true }
+          : { settings: next }
+      );
+      applyRuntimeSideEffects(next);
+      return next;
+    }
     if (patch.tutorial !== undefined) {
       set({ settings: next, loaded: true, tutorialTouchedBeforeLoad: true });
     } else {

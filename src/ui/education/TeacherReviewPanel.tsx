@@ -599,7 +599,7 @@ export function TeacherReviewPanel({
             className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11.5px] font-medium transition-colors ${
               isReviewReadOnly
                 ? 'border-ui-border-soft bg-ui-control/70 text-paper-ink hover:bg-paper-hover'
-                : 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
             }`}
           >
             {isReviewReadOnly ? (
@@ -609,7 +609,7 @@ export function TeacherReviewPanel({
               </>
             ) : (
               <>
-                <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-400" strokeWidth={1.75} />
+                <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" strokeWidth={1.75} />
                 <span>Вернуть защиту просмотра</span>
               </>
             )}
@@ -660,8 +660,8 @@ export function TeacherReviewPanel({
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                     telemetry.importedExternalVector
-                      ? 'bg-amber-500/15 text-amber-400'
-                      : 'bg-emerald-500/15 text-emerald-400'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
                   {telemetry.importedExternalVector ? 'Импорт SVG/AI' : 'Собрано в Locus'}
@@ -767,7 +767,7 @@ export function TeacherReviewPanel({
               <span>Префлайт</span>
             </span>
             {errorCount === 0 && warningCount === 0 ? (
-              <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">
+              <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
                 Ошибок нет
               </span>
             ) : (
@@ -778,7 +778,7 @@ export function TeacherReviewPanel({
                   </span>
                 )}
                 {warningCount > 0 && (
-                  <span className="whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-amber-400">
+                  <span className="whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-amber-700 dark:text-amber-300">
                     Предупреждений: {warningCount}
                   </span>
                 )}
@@ -803,7 +803,7 @@ export function TeacherReviewPanel({
                     {issue.severity === 'error' ? (
                       <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-danger" />
                     ) : (
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
                     )}
                     <div className="min-w-0">
                       <div className="font-medium text-paper-ink">{issue.message}</div>
@@ -1022,7 +1022,7 @@ export function TeacherReviewPanel({
                   className="flex items-start gap-1.5 rounded-lg border border-ui-border-soft bg-paper-bg/50 px-2 py-1.5 text-[11px]"
                 >
                   {r.passed ? (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
                   ) : (
                     <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-muted" />
                   )}

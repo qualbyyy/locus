@@ -150,6 +150,10 @@ export const useEditorStore = create<EditorState>()(
             state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
               ? state.croppingImageId
               : null,
+          cropAspectRatio:
+            state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
+              ? state.cropAspectRatio
+              : null,
         })),
 
       setSelectedNode: (node) => set({ selectedNode: node }),
@@ -182,6 +186,7 @@ export const useEditorStore = create<EditorState>()(
               state.activeTool !== 'hand' ? state.activeTool : state.previousTool,
             selectedNode: tool === 'node' ? state.selectedNode : null,
             croppingImageId: tool === 'select' ? state.croppingImageId : null,
+            cropAspectRatio: tool === 'select' ? state.cropAspectRatio : null,
           };
         }),
 
@@ -196,6 +201,7 @@ export const useEditorStore = create<EditorState>()(
               activeTool: nextTool,
               selectedNode: nextTool === 'node' ? state.selectedNode : null,
               croppingImageId: nextTool === 'select' ? state.croppingImageId : null,
+              cropAspectRatio: nextTool === 'select' ? state.cropAspectRatio : null,
             };
           }
           return {
@@ -203,6 +209,7 @@ export const useEditorStore = create<EditorState>()(
             previousTool: state.activeTool,
             selectedNode: null,
             croppingImageId: null,
+            cropAspectRatio: null,
           };
         }),
 
@@ -320,7 +327,7 @@ export function setUndoLimit(limit: number): void {
     patch.pastStates = past.slice(past.length - clamped);
   }
   if (future.length > clamped) {
-    patch.futureStates = future.slice(0, clamped);
+    patch.futureStates = future.slice(future.length - clamped);
   }
   if (patch.pastStates || patch.futureStates) {
     useEditorStore.temporal.setState(patch);

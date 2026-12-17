@@ -186,6 +186,28 @@ export function createSelectTool(): CanvasToolController {
     }
   };
 
+  const cancelActiveDrag = (ctx: ToolContext) => {
+    const activeDrag = drag;
+    if (!activeDrag) return;
+    if (activeDrag.kind === 'move' && cancelAltDuplicateMove(activeDrag)) {
+      // state restored inside cancelAltDuplicateMove
+    } else if (
+      activeDrag.kind === 'corner-radius' ||
+      activeDrag.kind === 'smart-gap' ||
+      activeDrag.kind === 'line-endpoint'
+    ) {
+      useEditorStore.setState({ scene: activeDrag.baseScene, livePreview: null });
+      resumeHistory();
+    } else if (activeDrag.kind === 'crop') {
+      if (useEditorStore.getState().croppingImageId === activeDrag.layerId) {
+        updateImageCropLive(activeDrag.layerId, activeDrag.startCrop);
+      }
+    } else {
+      restoreDraftToPaper(ctx, draftOverrides);
+    }
+    reset(ctx);
+  };
+
   return {
     onMouseDown(event: ToolPointerEvent, ctx: ToolContext) {
       const state = useEditorStore.getState();
@@ -473,12 +495,16 @@ export function createSelectTool(): CanvasToolController {
       if (!drag) return;
 
       if (drag.kind === 'crop') {
+        const st = useEditorStore.getState();
+        if (st.croppingImageId !== drag.layerId) {
+          reset(ctx);
+          return;
+        }
         const curLocal = applyMatrixToPoint(drag.invWorldM, event.point);
         const deltaLocal = {
           x: curLocal.x - drag.startPointLocal.x,
           y: curLocal.y - drag.startPointLocal.y,
         };
-        const st = useEditorStore.getState();
         const lockedRatio =
           st.cropAspectRatio ??
           (event.shiftKey
@@ -828,7 +854,11 @@ export function createSelectTool(): CanvasToolController {
       }
     },
 
-    finish() {
+    finish(ctx: ToolContext) {
+      if (drag) {
+        cancelActiveDrag(ctx);
+        return true;
+      }
       if (useEditorStore.getState().croppingImageId) {
         return commitImageCrop();
       }
@@ -836,19 +866,8 @@ export function createSelectTool(): CanvasToolController {
     },
 
     cancel(ctx: ToolContext) {
-      if (
-        drag?.kind === 'corner-radius' ||
-        drag?.kind === 'smart-gap' ||
-        drag?.kind === 'line-endpoint'
-      ) {
-        const baseScene = drag.baseScene;
-        useEditorStore.setState({ scene: baseScene, livePreview: null });
-        resumeHistory();
-        reset(ctx);
-        return;
-      }
-      if (drag?.kind === 'move' && cancelAltDuplicateMove(drag)) {
-        reset(ctx);
+      if (drag) {
+        cancelActiveDrag(ctx);
         return;
       }
       restoreDraftToPaper(ctx, draftOverrides);

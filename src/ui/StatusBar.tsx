@@ -104,19 +104,13 @@ export function StatusBar({
           aria-pressed={trimView}
           onClick={onToggleTrimView}
           title="Режим обрезки (Trim View · Shift+W)"
-          className={`ml-1.5 inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-none transition-colors ${
+          className={`pointer-events-auto ml-1.5 inline-flex cursor-pointer items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none transition-colors ${
             trimView
-              ? 'border-[var(--tool-active-bg)] bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
-              : 'border-paper-border bg-paper-bg/80 text-paper-ink/80 hover:border-paper-accent/50 hover:bg-paper-hover hover:text-paper-ink'
+              ? 'bg-[var(--tool-active-bg)] text-[var(--tool-active-fg)]'
+              : 'text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
           }`}
         >
-          <span
-            aria-hidden="true"
-            className={`h-1.5 w-1.5 rounded-full transition-colors ${
-              trimView ? 'bg-[var(--tool-active-fg)]' : 'bg-paper-muted/60'
-            }`}
-          />
-          <span>Trim</span>
+          Trim
         </button>
       </div>
       <CanvasHintBar

@@ -309,12 +309,38 @@ export function reconcileLayerRefs(
       return cur;
     });
 
-    const referencedMasks = new Set<string>();
+    const layersById = new Map(pass1.map((layer) => [layer.id, layer]));
+    const cycleBrokenIds = new Set<string>();
     for (const item of pass1) {
+      if (!item.clipMaskId) continue;
+      const visited = new Set<string>();
+      let cursor: string | undefined = item.id;
+      while (cursor) {
+        if (visited.has(cursor)) {
+          cycleBrokenIds.add(cursor);
+          break;
+        }
+        visited.add(cursor);
+        cursor = layersById.get(cursor)?.clipMaskId;
+      }
+    }
+    const dedupedPass1 =
+      cycleBrokenIds.size > 0
+        ? pass1.map((item) => {
+            if (!cycleBrokenIds.has(item.id) || !item.clipMaskId) return item;
+            changed = true;
+            const copy = { ...item };
+            delete copy.clipMaskId;
+            return copy;
+          })
+        : pass1;
+
+    const referencedMasks = new Set<string>();
+    for (const item of dedupedPass1) {
       if (item.clipMaskId) referencedMasks.add(item.clipMaskId);
     }
 
-    const pass2 = pass1.map((cur) => {
+    const pass2 = dedupedPass1.map((cur) => {
       if (cur.type === 'path' && !cur.isClipMask && referencedMasks.has(cur.id)) {
         changed = true;
         return { ...cur, isClipMask: true };
@@ -428,6 +454,12 @@ export function cloneLayersWithRemappedRefs(
         !requestedIds.has(node.pathId)
       ) {
         node = clearTextPathFields(node);
+      }
+    }
+    if (node.type === 'instance') {
+      const remappedMaster = fullIdMap.get(node.masterId);
+      if (remappedMaster) {
+        node.masterId = remappedMaster;
       }
     }
     if (isContainerLayer(node)) {

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -142,6 +142,27 @@ describe('Locus MCP bridgeDispatch', () => {
     expect(svgExport.mimeType).toBe('image/svg+xml');
     expect(String(svgExport.text)).toContain('<svg');
     expect(String(svgExport.text)).toContain('</svg>');
+  });
+
+  it('keeps document dirty after build_locus_bytes and rejects oversized raster exports', async () => {
+    await dispatchMcpMethod('execute_tool', {
+      tool: 'create_shape',
+      args: { preset: 'rect', x: 100, y: 100, width: 80, height: 60, fill: '#0ea5e9' },
+    });
+    useEditorStore.getState().setDirty(true);
+    const built = await dispatchMcpMethod('build_locus_bytes', {});
+    expect(Number(built.byteLength)).toBeGreaterThan(0);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    await dispatchMcpMethod('new_document', { name: 'Huge Side', width: 9000, height: 100 });
+    await expect(
+      dispatchMcpMethod('export_bytes', { format: 'png', scale: 2 })
+    ).rejects.toThrow(/Слишком большой экспорт/);
+
+    await dispatchMcpMethod('new_document', { name: 'Huge Area', width: 5000, height: 5000 });
+    await expect(
+      dispatchMcpMethod('export_bytes', { format: 'png', scale: 2 })
+    ).rejects.toThrow(/Слишком большой экспорт/);
   });
 });
 
@@ -321,6 +342,65 @@ describe('Locus MCP JSON-RPC protocol handler', () => {
         params: { name: 'locus_nonexistent_tool', arguments: {} },
       });
       expect((errRes?.result as { isError?: boolean }).isError).toBe(true);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects unsupported/oversized files in locus_open_file and empty export payloads in locus_export', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'locus-mcp-guard-'));
+    try {
+      const handler = createMcpHandler({ headlessOnly: true, compact: true });
+
+      const txtPath = path.join(tmpDir, 'notes.txt');
+      await writeFile(txtPath, 'hello');
+      const badExt = await handler.handleMessage({
+        jsonrpc: '2.0',
+        id: 30,
+        method: 'tools/call',
+        params: { name: 'locus_open_file', arguments: { filePath: txtPath } },
+      });
+      expect((badExt?.result as { isError?: boolean }).isError).toBe(true);
+      expect(
+        (badExt?.result as { content: Array<{ text: string }> }).content[0].text
+      ).toContain('Неподдерживаемый формат');
+
+      const bigPath = path.join(tmpDir, 'big.locus');
+      await writeFile(bigPath, '');
+      await truncate(bigPath, 24 * 1024 * 1024 + 1);
+      const tooBig = await handler.handleMessage({
+        jsonrpc: '2.0',
+        id: 31,
+        method: 'tools/call',
+        params: { name: 'locus_open_file', arguments: { filePath: bigPath } },
+      });
+      expect((tooBig?.result as { isError?: boolean }).isError).toBe(true);
+      expect(
+        (tooBig?.result as { content: Array<{ text: string }> }).content[0].text
+      ).toContain('слишком большой');
+
+      const liveHandler = createMcpHandler({
+        probeLive: async () => ({
+          pid: process.pid,
+          port: 49999,
+          token: 'secret-test',
+          version: '26.12.11',
+          discoveryPath: '/tmp/fake.json',
+        }),
+        callLive: async () => ({ base64: '' }),
+      });
+      const outPath = path.join(tmpDir, 'empty.png');
+      const emptyExport = await liveHandler.handleMessage({
+        jsonrpc: '2.0',
+        id: 32,
+        method: 'tools/call',
+        params: { name: 'locus_export', arguments: { format: 'png', filePath: outPath } },
+      });
+      expect((emptyExport?.result as { isError?: boolean }).isError).toBe(true);
+      expect(
+        (emptyExport?.result as { content: Array<{ text: string }> }).content[0].text
+      ).toContain('Не удалось получить данные экспорта');
+      await expect(readFile(outPath)).rejects.toThrow();
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }

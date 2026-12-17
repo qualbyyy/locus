@@ -1,7 +1,14 @@
 import type { AIConfig } from '../core/types';
+import {
+  DEFAULT_RUNTIME_POLICY,
+  isAiDisabled,
+  useRuntimePolicyStore,
+} from '../core/runtimePolicy';
+import { useSettingsStore } from '../core/settings';
 import { pauseHistory, resumeHistory, useEditorStore } from '../core/store';
 import { buildSceneContext, sceneContextToText } from './context';
 import { createSendChat, getAiProviderIssue } from './providers';
+import { TOOL_ARGS_PARSE_ERROR_KEY } from './providers/http';
 import type { ToolExecutionResult } from './registry';
 import type {
   AiConversationMessage,
@@ -139,6 +146,12 @@ export async function runAiCommand(options: AiRunOptions): Promise<AiRunResult> 
   if (!trimmedPrompt) {
     throw new Error('Введите задачу для ИИ');
   }
+  const settings = useSettingsStore.getState().settings;
+  const policyState = useRuntimePolicyStore.getState();
+  const policy = policyState.loaded ? policyState.policy : DEFAULT_RUNTIME_POLICY;
+  if (isAiDisabled(policy, settings.hideAi, settings.aiLockHash)) {
+    throw new Error('ИИ отключён в этом режиме (политика или блокировка настроек)');
+  }
 
   const send = options.sendChat ?? createSendChat(ai);
   if (!options.sendChat) {
@@ -216,7 +229,11 @@ export async function runAiCommand(options: AiRunOptions): Promise<AiRunResult> 
 
       for (const call of reply.toolCalls) {
         throwIfAborted(signal);
-        const execution = executeTool(call.name, call.args);
+        const argsParseError = call.args[TOOL_ARGS_PARSE_ERROR_KEY];
+        const execution: ToolExecutionResult =
+          typeof argsParseError === 'string'
+            ? { ok: false, error: argsParseError }
+            : executeTool(call.name, call.args);
         if (execution.ok && call.name === 'report_plan') {
           const planned = Number(execution.result.plannedSteps);
           if (Number.isFinite(planned)) {

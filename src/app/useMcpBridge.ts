@@ -32,10 +32,9 @@ export function useMcpBridge(): void {
         ]);
         if (disposed) return;
 
-        const stop = await listen<BridgeRequestPayload>('locus://mcp-request', async (event) => {
-          const payload = event.payload;
-          if (!payload || typeof payload.id !== 'string') return;
+        let queue: Promise<void> = Promise.resolve();
 
+        const handleRequest = async (payload: BridgeRequestPayload): Promise<void> => {
           const policy = useRuntimePolicyStore.getState().policy;
           const settings = useSettingsStore.getState().settings;
           if (
@@ -66,6 +65,12 @@ export function useMcpBridge(): void {
               error: message,
             }).catch(() => {});
           }
+        };
+
+        const stop = await listen<BridgeRequestPayload>('locus://mcp-request', (event) => {
+          const payload = event.payload;
+          if (!payload || typeof payload.id !== 'string') return;
+          queue = queue.then(() => handleRequest(payload)).catch(() => {});
         });
 
         if (disposed) {

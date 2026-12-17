@@ -19,6 +19,7 @@ import {
   type ToolSpec,
   asRecord,
   fail,
+  isLayerEffectivelyLocked,
   normalizeHexColor,
   optionalBoolean,
   optionalEnum,
@@ -152,7 +153,12 @@ function parseEffect3D(raw: unknown): Effect3D {
 }
 
 function setEffectsTool(args: Record<string, unknown>): Record<string, unknown> {
-  const ids = selectedOrGivenLayerIds(args);
+  const requestedIds = selectedOrGivenLayerIds(args);
+  const sceneLayers = useEditorStore.getState().scene.layers;
+  const ids = requestedIds.filter((id) => !isLayerEffectivelyLocked(sceneLayers, id));
+  if (ids.length === 0) {
+    fail('Нельзя менять эффекты у заблокированных слоёв: снимите замок вручную');
+  }
   const clear = optionalBoolean(args, 'clear', false);
   if (clear) {
     updateLayerEffects(ids, null);
@@ -387,7 +393,7 @@ function setGradientTool(args: Record<string, unknown>): Record<string, unknown>
   const scene = useEditorStore.getState().scene;
   const supported = ids.filter((id) => {
     const l = findLayerById(scene.layers, id);
-    if (!l || l.locked) return false;
+    if (!l || isLayerEffectivelyLocked(scene.layers, id)) return false;
     if (target === 'stroke') {
       return l.type === 'path' || l.type === 'frame' || l.type === 'text';
     }

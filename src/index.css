@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="obsidian"], [data-theme="obsidian"] *));
+
 @theme {
   --color-ui-shell: #0e0e10;
   --color-paper-bg: #131316;
