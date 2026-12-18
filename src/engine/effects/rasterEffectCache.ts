@@ -58,7 +58,7 @@ export function buildEffectCacheKey(
   const base = `${layer.type}|d${maxDim}|e${effId}`;
 
   if (layer.type === 'path') {
-    return `${base}|sp${getObjectId(layer.subpaths)}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|fs${getObjectId(layer.fills)}|ss${getObjectId(layer.strokes)}|r${layer.fillRule}`;
+    return `${base}|sp${getObjectId(layer.subpaths)}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|fs${getObjectId(layer.fills)}|ss${getObjectId(layer.strokes)}|r${layer.fillRule}|po${layer.paintOrder ?? 'fill'}`;
   }
 
   if (layer.type === 'text') {
@@ -84,6 +84,7 @@ export function buildEffectCacheKey(
       `lh${layer.lineHeight ?? 1.2}`,
       `ls${layer.letterSpacing ?? 0}`,
       `bw${layer.boxWidth ?? 0}`,
+      `spn${getObjectId(layer.spans)}`,
       `f${getObjectId(layer.fill)}`,
       `s${getObjectId(layer.stroke)}`,
       `pid${layer.pathId ?? ''}`,

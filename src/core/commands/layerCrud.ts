@@ -19,12 +19,15 @@ import {
 } from '../layerTree';
 import {
   applyMatrixToPoint,
+  applyMatrixToVector,
   clamp,
   invertMatrix,
   normalizePathLayer,
+  type Matrix2D,
 } from '../math';
 import { clonePaint, cloneStroke } from '../paint';
 import { useEditorStore } from '../store';
+import { adjustSpansForTextEdit } from '../textSpans';
 import type {
   AssetEntry,
   GroupLayer,
@@ -37,6 +40,7 @@ import type {
   SmartShapeOptions,
   SmartShapePreset,
   StrokeStyle,
+  TextLayer,
 } from '../types';
 import {
   clearTextPathProps,
@@ -442,6 +446,28 @@ export function updateLayers(
           ? patch(layer)
           : (() => {
               const merged = { ...layer, ...patch } as Layer;
+              if (merged.type === 'text' && layer.type === 'text') {
+                const textPatch = patch as Partial<TextLayer>;
+                if (
+                  'content' in textPatch &&
+                  !('spans' in textPatch) &&
+                  layer.spans &&
+                  layer.spans.length > 0 &&
+                  typeof textPatch.content === 'string' &&
+                  textPatch.content !== layer.content
+                ) {
+                  const nextSpans = adjustSpansForTextEdit(
+                    layer.spans,
+                    layer.content,
+                    textPatch.content
+                  );
+                  if (nextSpans && nextSpans.length > 0) {
+                    merged.spans = nextSpans;
+                  } else {
+                    delete merged.spans;
+                  }
+                }
+              }
               if (merged.type === 'path' && layer.type === 'path') {
                 const pathPatch = patch as Partial<PathLayer>;
                 if ('fill' in pathPatch && !('fills' in pathPatch)) {
@@ -573,11 +599,17 @@ export function duplicateLayers(
 
   commitScene((scene) => {
     const allSceneIds = new Set(flattenLayers(scene.layers).map((l) => l.id));
-    const duplicateInList = (layers: Layer[]): Layer[] => {
+    const duplicateInList = (
+      layers: Layer[],
+      parentWorldM: Matrix2D | null
+    ): Layer[] => {
       let changed = false;
       const walked = layers.map((raw) => {
         if (isContainerLayer(raw) && !sourceSet.has(raw.id)) {
-          const nextChildren = duplicateInList(raw.children);
+          const nextChildren = duplicateInList(
+            raw.children,
+            getLayerWorldMatrix(scene.layers, raw.id)
+          );
           if (nextChildren !== raw.children) {
             changed = true;
             return { ...raw, children: nextChildren };
@@ -592,13 +624,19 @@ export function duplicateLayers(
       }
 
       changed = true;
+      const localOffset = parentWorldM
+        ? applyMatrixToVector(invertMatrix(parentWorldM), {
+            x: offsetX,
+            y: offsetY,
+          })
+        : { x: offsetX, y: offsetY };
       const { clones, rootIdMap } = cloneLayersWithRemappedRefs(
         listTargets,
         createLayerId,
         {
           nameSuffix: ' копия',
-          offsetX,
-          offsetY,
+          offsetX: localOffset.x,
+          offsetY: localOffset.y,
           existingLayerIds: allSceneIds,
         }
       );
@@ -621,7 +659,7 @@ export function duplicateLayers(
       return next;
     };
 
-    const nextLayers = duplicateInList(scene.layers);
+    const nextLayers = duplicateInList(scene.layers, null);
     return created.length > 0
       ? { ...scene, layers: reconcileLayerRefs(nextLayers, true) }
       : scene;

@@ -53,7 +53,8 @@ import {
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from './textOnPath';
-import { applyTextTransform, layoutTextLayer } from './textLayout';
+import { sliceTextIntoStyledRuns } from '../core/textSpans';
+import { applyTextTransform, layoutTextLayer, measureTextRunWidth } from './textLayout';
 
 export function applyLayerMatrixToItem(
   scope: paper.PaperScope,
@@ -221,10 +222,13 @@ export function applyPathStyleToPaperItem(
     target.strokeJoin = primaryStroke.stroke.lineJoin ?? 'round';
     target.dashArray = sanitizeDashArray(primaryStroke.stroke.dashArray) ?? [];
     target.dashOffset = primaryStroke.stroke.dashOffset ?? 0;
+    (target as unknown as { paintOrder?: string }).paintOrder =
+      layer.paintOrder === 'stroke' ? 'stroke' : 'fill';
   } else {
     target.strokeColor = null;
     target.dashArray = [];
     target.dashOffset = 0;
+    (target as unknown as { paintOrder?: string }).paintOrder = 'fill';
   }
 }
 
@@ -470,18 +474,71 @@ export function buildTextLayerItem(
       ? ((layer.letterSpacing ?? 0) / Math.max(1, layer.fontSize)) * 1000
       : 0;
   const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
+  const hasSpans = Boolean(layer.spans && layer.spans.length > 0);
 
   const strokePass: paper.PointText[] = [];
   const fillPass: paper.PointText[] = [];
   layout.lines.forEach((line) => {
-    const itemsToDraw: Array<{ text: string; x: number; just: TextLayer['align'] }> =
-      line.justified
-        ? line.words.map((w) => ({ text: w.text, x: w.x, just: 'left' }))
-        : hasBox || layer.align === 'justify'
-          ? [{ text: line.text, x: line.x, just: 'left' }]
-          : [{ text: line.text, x: 0, just: layer.align }];
+    const itemsToDraw: Array<{
+      text: string;
+      x: number;
+      just: TextLayer['align'];
+      startOffset: number;
+    }> = line.justified
+      ? line.words.map((w) => ({
+          text: w.text,
+          x: w.x,
+          just: 'left',
+          startOffset: w.startOffset,
+        }))
+      : hasBox || layer.align === 'justify' || hasSpans
+        ? [{ text: line.text, x: line.x, just: 'left', startOffset: line.startOffset }]
+        : [{ text: line.text, x: 0, just: layer.align, startOffset: line.startOffset }];
 
     for (const part of itemsToDraw) {
+      if (hasSpans && part.text.length > 0) {
+        const runs = sliceTextIntoStyledRuns(layer, part.text, part.startOffset);
+        let curX = part.x;
+        for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+          const run = runs[rIdx];
+          const runLayer: TextLayer = {
+            ...layer,
+            fill: run.fill,
+            fontSize: run.fontSize,
+            fontWeight: run.fontWeight,
+            fontStyle: run.fontStyle,
+            fontFamily: run.fontFamily,
+            letterSpacing: run.letterSpacing,
+          };
+          const runTracking =
+            Math.abs(run.letterSpacing) > 1e-4
+              ? (run.letterSpacing / Math.max(1, run.fontSize)) * 1000
+              : 0;
+          const tempGroup = new scope.Group({ applyMatrix: false });
+          appendTextPointPair(scope, tempGroup, runLayer, run.text, {
+            point: new scope.Point(curX, line.baselineY),
+            justification: 'left',
+            localBox,
+            tracking: runTracking,
+          });
+          for (const child of tempGroup.removeChildren()) {
+            if (child instanceof scope.PointText) {
+              if (child.data?.textPass === 'stroke') {
+                strokePass.push(child);
+              } else {
+                fillPass.push(child);
+              }
+            }
+          }
+          tempGroup.remove();
+          curX += measureTextRunWidth(run, run.text);
+          if (rIdx < runs.length - 1) {
+            curX += run.letterSpacing;
+          }
+        }
+        continue;
+      }
+
       const tempGroup = new scope.Group({ applyMatrix: false });
       appendTextPointPair(scope, tempGroup, layer, part.text, {
         point: new scope.Point(part.x, line.baselineY),
@@ -825,6 +882,7 @@ function canPatchLeafInPlace(prev: Layer, next: Layer): boolean {
       prev.fills === next.fills &&
       prev.strokes === next.strokes &&
       prev.fillRule === next.fillRule &&
+      (prev.paintOrder ?? 'fill') === (next.paintOrder ?? 'fill') &&
       Boolean(prev.isClipMask) === Boolean(next.isClipMask)
     );
   }
@@ -841,6 +899,7 @@ function canPatchLeafInPlace(prev: Layer, next: Layer): boolean {
       prev.lineHeight === next.lineHeight &&
       prev.letterSpacing === next.letterSpacing &&
       prev.boxWidth === next.boxWidth &&
+      prev.spans === next.spans &&
       prev.fill === next.fill &&
       prev.stroke === next.stroke
     );

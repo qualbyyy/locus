@@ -5,24 +5,31 @@ import {
   convertTextLayersToOutlines,
   createShapeLayer,
   createTextLayer,
+  deleteAnchor,
+  duplicateLayers,
   flipLayers,
+  groupLayers,
   offsetPathLayers,
   outlineStrokeLayers,
   redoCommand,
   resetDocument,
+  rotateLayersBy,
   simplifyPathLayers,
   splitCompoundPathLayers,
   transformTextCase,
   undoCommand,
+  ungroupLayers,
   updateLayers,
   updatePathSubpaths,
 } from '../src/core/commands';
 import { primeFontBytesCache } from '../src/core/fonts';
 import {
+  computeLayerBBoxWithMatrix,
   computeLayerWorldBBox,
   computeSubPathsBBox,
   localToWorld,
 } from '../src/core/math';
+import { getLayerWorldMatrix } from '../src/core/layerTree';
 import { useEditorStore } from '../src/core/store';
 import type { AnchorPoint, PathLayer, TextLayer } from '../src/core/types';
 
@@ -339,5 +346,184 @@ describe('Stage 3.5: Text-to-Outlines, Typography & Illustrator Vector Ops', () 
       (useEditorStore.getState().scene.layers.find((l) => l.id === caseTxt.id) as TextLayer)
         .content
     ).toBe('Привет, Locus-Мир!');
+  });
+
+  it('optimizes outlined Cyrillic C anchors while preserving bounding box dimensions', async () => {
+    for (const font of [
+      { fontFamily: 'Inter' as const, fontWeight: 700 as const },
+      { fontFamily: 'Unbounded' as const, fontWeight: 400 as const },
+    ]) {
+      resetDocument({ name: 'Outline anchor test', width: 1080, height: 1080 });
+      const text = createTextLayer({
+        x: 300,
+        y: 300,
+        content: 'С',
+        fontFamily: font.fontFamily,
+        fontWeight: font.fontWeight,
+        fontSize: 200,
+        align: 'left',
+      });
+      const [outlined] = await convertTextLayersToOutlines([text.id]);
+      expect(outlined).toBeDefined();
+      expect(outlined.subpaths.length).toBeGreaterThanOrEqual(1);
+      expect(outlined.subpaths[0].anchors.length).toBeGreaterThanOrEqual(4);
+      expect(outlined.subpaths[0].anchors.length).toBeLessThanOrEqual(18);
+
+      const box = computeSubPathsBBox(outlined.subpaths);
+      expect(box.x + box.width / 2).toBeCloseTo(0, 1);
+      expect(box.y + box.height / 2).toBeCloseTo(0, 1);
+      expect(box.width).toBeGreaterThan(100);
+      expect(box.width).toBeLessThan(220);
+      expect(box.height).toBeGreaterThan(110);
+      expect(box.height).toBeLessThan(200);
+      expect(box.height).toBeGreaterThan(box.width * 0.75);
+    }
+  });
+
+  it('ungroups outlined text per letter keeping multi-contour glyphs intact', async () => {
+    const word = createTextLayer({
+      x: 300,
+      y: 300,
+      content: 'Привет',
+      fontFamily: 'Unbounded',
+      fontWeight: 400,
+      fontSize: 80,
+      align: 'left',
+    });
+    const [outlinedWord] = await convertTextLayersToOutlines([word.id]);
+    const letters = ungroupLayers([outlinedWord.id]);
+    expect(letters).toHaveLength(6);
+    expect(letters.map((l) => l.name)).toEqual(['П', 'р', 'и', 'в', 'е', 'т']);
+
+    resetDocument({ name: 'Outline ungroup test', width: 1080, height: 1080 });
+    const punct = createTextLayer({
+      x: 300,
+      y: 300,
+      content: 'й!',
+      fontFamily: 'Inter',
+      fontWeight: 700,
+      fontSize: 100,
+      align: 'left',
+    });
+    const [outlinedPunct] = await convertTextLayersToOutlines([punct.id]);
+    const parts = ungroupLayers([outlinedPunct.id]);
+    expect(parts).toHaveLength(2);
+    expect(parts.map((l) => l.name)).toEqual(['й', '!']);
+    expect(parts.every((l) => l.type === 'path' && l.subpaths.length >= 2)).toBe(true);
+  });
+
+  it('preserves stroke paintOrder when converting stroked text to outlines', async () => {
+    const txt = createTextLayer({
+      x: 300,
+      y: 300,
+      content: 'А',
+      fontFamily: 'Inter',
+      fontWeight: 700,
+      fontSize: 100,
+      stroke: { color: '#1c1b1a', width: 4 },
+    });
+    const [outlined] = await convertTextLayersToOutlines([txt.id]);
+    expect(outlined.stroke).not.toBeNull();
+    expect(outlined.paintOrder).toBe('stroke');
+  });
+
+  it('deletes an anchor on a curved path preserving smooth handles on neighbors', () => {
+    const ellipse = createShapeLayer({
+      preset: 'ellipse',
+      x: 300,
+      y: 300,
+      width: 180,
+      height: 120,
+      fill: '#da7756',
+    });
+    const before = ellipse.subpaths[0].anchors.length;
+    const boxBefore = computeSubPathsBBox(ellipse.subpaths);
+    expect(deleteAnchor(ellipse.id, 0, 2, { preserveCurve: true })).toBe(true);
+
+    const updated = useEditorStore
+      .getState()
+      .scene.layers.find((l) => l.id === ellipse.id) as PathLayer;
+    const anchors = updated.subpaths[0].anchors;
+    expect(anchors).toHaveLength(before - 1);
+    const prev = anchors[1];
+    const next = anchors[2];
+    expect(Math.hypot(prev.handleOut.x, prev.handleOut.y)).toBeGreaterThan(0.5);
+    expect(Math.hypot(next.handleIn.x, next.handleIn.y)).toBeGreaterThan(0.5);
+    const boxAfter = computeSubPathsBBox(updated.subpaths);
+    expect(Math.abs(boxAfter.width - boxBefore.width)).toBeLessThan(2);
+    expect(Math.abs(boxAfter.height - boxBefore.height)).toBeLessThan(2);
+  });
+
+  it('rotates two side-by-side shapes around their combined center', () => {
+    const a = createShapeLayer({
+      preset: 'rect',
+      x: 100,
+      y: 200,
+      width: 40,
+      height: 40,
+      options: { cornerRadius: 0 },
+    });
+    const b = createShapeLayer({
+      preset: 'rect',
+      x: 300,
+      y: 200,
+      width: 40,
+      height: 40,
+      options: { cornerRadius: 0 },
+    });
+    rotateLayersBy([a.id, b.id], 90);
+    const layers = useEditorStore.getState().scene.layers;
+    const aAfter = layers.find((l) => l.id === a.id)!;
+    const bAfter = layers.find((l) => l.id === b.id)!;
+    // Pivot is (200, 200): +90° maps (100, 200) -> (200, 100) and (300, 200) -> (200, 300)
+    expect(aAfter.x).toBeCloseTo(200, 3);
+    expect(aAfter.y).toBeCloseTo(100, 3);
+    expect(bAfter.x).toBeCloseTo(200, 3);
+    expect(bAfter.y).toBeCloseTo(300, 3);
+    expect(aAfter.rotation).toBeCloseTo(90, 4);
+    expect(bAfter.rotation).toBeCloseTo(90, 4);
+  });
+
+  it('duplicates a child inside a 90-degree rotated group by world-space offset', () => {
+    const a = createShapeLayer({
+      preset: 'rect',
+      x: 100,
+      y: 100,
+      width: 40,
+      height: 40,
+      options: { cornerRadius: 0 },
+    });
+    const b = createShapeLayer({
+      preset: 'rect',
+      x: 220,
+      y: 100,
+      width: 40,
+      height: 40,
+      options: { cornerRadius: 0 },
+    });
+    const group = groupLayers([a.id, b.id])!;
+    expect(group).not.toBeNull();
+    updateLayers([group.id], { rotation: 90 });
+    const child = group.children[0];
+    const sceneLayers = useEditorStore.getState().scene.layers;
+    const groupWorldM = getLayerWorldMatrix(sceneLayers, group.id);
+    const boxBefore = computeLayerBBoxWithMatrix(child, groupWorldM, sceneLayers);
+    const [clone] = duplicateLayers([child.id], 16, 16);
+    expect(clone).toBeDefined();
+    const boxAfter = computeLayerBBoxWithMatrix(
+      clone,
+      getLayerWorldMatrix(useEditorStore.getState().scene.layers, group.id),
+      useEditorStore.getState().scene.layers
+    );
+    const beforeCenter = {
+      x: boxBefore.x + boxBefore.width / 2,
+      y: boxBefore.y + boxBefore.height / 2,
+    };
+    const afterCenter = {
+      x: boxAfter.x + boxAfter.width / 2,
+      y: boxAfter.y + boxAfter.height / 2,
+    };
+    expect(afterCenter.x - beforeCenter.x).toBeCloseTo(16, 2);
+    expect(afterCenter.y - beforeCenter.y).toBeCloseTo(16, 2);
   });
 });

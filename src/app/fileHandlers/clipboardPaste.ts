@@ -3,6 +3,7 @@ import {
   extractSvgMarkupFromClipboard,
   isLocusClipboardText,
   pasteLayers,
+  pasteLayersFromJson,
 } from '../../core/clipboard';
 import { useReviewStore } from '../../education/reviewStore';
 import {
@@ -106,7 +107,7 @@ export function useClipboardPaste({
   const pasteClipboardTextContent = useCallback(
     async (text: string): Promise<boolean> => {
       if (isLocusClipboardText(text)) {
-        const created = pasteLayers({ inPlace: false });
+        const created = pasteLayersFromJson(text, { inPlace: false });
         if (created.length === 0) {
           showNotice('Буфер обмена пуст');
         }

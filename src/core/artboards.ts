@@ -1,11 +1,25 @@
 import { getEffectsPadding } from '../engine/effects';
-import { flattenLayers } from './layerTree';
-import { computeLayerWorldBBox } from './math';
+import { findLayerById, flattenLayers } from './layerTree';
+import { computeCombinedWorldBBox, computeLayerWorldBBox } from './math';
 import type { Artboard, BBox, Layer, Point2D, Scene } from './types';
 import { mmToPx } from './units';
 
 export const PRIMARY_ARTBOARD_ID = 'artboard_1';
 export const ARTBOARD_DEFAULT_GAP = 80;
+
+let lastViewportCenter: Point2D | null = null;
+
+export function setLastViewportCenter(pt: Point2D | null): void {
+  if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
+    lastViewportCenter = null;
+    return;
+  }
+  lastViewportCenter = { x: pt.x, y: pt.y };
+}
+
+export function getLastViewportCenter(): Point2D | null {
+  return lastViewportCenter ? { ...lastViewportCenter } : null;
+}
 
 export function computeArtboardFoldLinesPx(
   ab: Artboard,
@@ -113,6 +127,61 @@ export function findArtboardAtPoint(
     }
   }
   return null;
+}
+
+export function findArtboardForBBox(scene: Scene, bbox: BBox): Artboard | null {
+  const cx = bbox.x + bbox.width / 2;
+  const cy = bbox.y + bbox.height / 2;
+  const byCenter = findArtboardAtPoint(scene, { x: cx, y: cy });
+  if (byCenter) return byCenter;
+
+  const artboards = getSceneArtboards(scene);
+  let best: Artboard | null = null;
+  let bestArea = 0;
+  for (const ab of artboards) {
+    const ix1 = Math.max(bbox.x, ab.x);
+    const iy1 = Math.max(bbox.y, ab.y);
+    const ix2 = Math.min(bbox.x + bbox.width, ab.x + ab.width);
+    const iy2 = Math.min(bbox.y + bbox.height, ab.y + ab.height);
+    if (ix2 > ix1 && iy2 > iy1) {
+      const area = (ix2 - ix1) * (iy2 - iy1);
+      if (area > bestArea) {
+        bestArea = area;
+        best = ab;
+      }
+    }
+  }
+  return best;
+}
+
+export function findArtboardForLayer(
+  scene: Scene,
+  layerId: string
+): Artboard | null {
+  const layer = findLayerById(scene.layers, layerId);
+  if (!layer) return null;
+  const box = computeLayerWorldBBox(layer, scene.layers);
+  return findArtboardForBBox(scene, box);
+}
+
+export function findArtboardForSelection(
+  scene: Scene,
+  layerIds: string[]
+): Artboard | null {
+  if (layerIds.length === 0) return null;
+  const layers = layerIds
+    .map((id) => findLayerById(scene.layers, id))
+    .filter((l): l is Layer => l !== null);
+  if (layers.length === 0) return null;
+  if (layers.length === 1) {
+    return findArtboardForBBox(scene, computeLayerWorldBBox(layers[0], scene.layers));
+  }
+  // Prefer the most recently selected layer's artboard if it belongs cleanly to one,
+  // otherwise fall back to the combined selection bounding box.
+  const latest = layers[layers.length - 1];
+  const latestAb = findArtboardForBBox(scene, computeLayerWorldBBox(latest, scene.layers));
+  if (latestAb) return latestAb;
+  return findArtboardForBBox(scene, computeCombinedWorldBBox(layers, scene.layers));
 }
 
 export function getArtboardsCombinedBBox(artboards: Artboard[]): BBox {

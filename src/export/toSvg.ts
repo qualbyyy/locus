@@ -18,6 +18,7 @@ import {
 import {
   clonePaint,
   cloneStroke,
+  getPrimaryColor,
   isGradientPaint,
   normalizeGradientStops,
   resolveGradientEndpoints,
@@ -25,12 +26,14 @@ import {
   resolveLayerStrokes,
   sanitizeDashArray,
 } from '../core/paint';
+import { sliceTextIntoStyledRuns } from '../core/textSpans';
 import type {
   FrameLayer,
   GradientPaint,
   GroupLayer,
   InstanceLayer,
   Layer,
+  Paint,
   PathLayer,
   Scene,
   TextLayer,
@@ -260,22 +263,65 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
   }
 
   const layout = layoutTextLayer(layer);
-  if (!hasBox && layout.lines.length === 1 && !layout.lines[0].justified) {
+  const hasTextSpans = Boolean(layer.spans && layer.spans.length > 0);
+  if (!hasBox && layout.lines.length === 1 && !layout.lines[0].justified && !hasTextSpans) {
     return `<text ${attrs.join(' ')} x="0" y="${formatNumber(layout.lines[0].baselineY)}">${escapeXml(layout.lines[0].text)}</text>`;
   }
+
+  const samePaint = (a: Paint, b: Paint): boolean => {
+    if (a === b) return true;
+    if (typeof a === 'string' && typeof b === 'string') {
+      return a.toLowerCase() === b.toLowerCase();
+    }
+    return JSON.stringify(a) === JSON.stringify(b);
+  };
+  const renderStyledRuns = (text: string, startOffset: number): string =>
+    sliceTextIntoStyledRuns(layer, text, startOffset)
+      .map((run) => {
+        const runAttrs: string[] = [];
+        if (!samePaint(run.fill, layer.fill)) {
+          const fillVal = isGradientPaint(run.fill)
+            ? colorToCssRgb(getPrimaryColor(run.fill))
+            : colorToCssRgb(run.fill);
+          runAttrs.push(`fill="${fillVal}"`);
+        }
+        if (run.fontFamily !== layer.fontFamily) {
+          runAttrs.push(`font-family="${escapeXml(run.fontFamily)}"`);
+        }
+        if (run.fontWeight !== layer.fontWeight) {
+          runAttrs.push(`font-weight="${run.fontWeight}"`);
+        }
+        if (run.fontStyle !== fontStyle) {
+          runAttrs.push(`font-style="${run.fontStyle}"`);
+        }
+        if (Math.abs(run.fontSize - layer.fontSize) > 1e-4) {
+          runAttrs.push(`font-size="${formatNumber(run.fontSize)}"`);
+        }
+        if (Math.abs(run.letterSpacing - effectiveTracking) > 1e-4) {
+          runAttrs.push(`letter-spacing="${formatNumber(run.letterSpacing)}"`);
+        }
+        const attrStr = runAttrs.length > 0 ? ` ${runAttrs.join(' ')}` : '';
+        return `<tspan${attrStr}>${escapeXml(run.text)}</tspan>`;
+      })
+      .join('');
 
   const spans = layout.lines
     .map((line) => {
       if (line.justified) {
         return line.words
-          .map(
-            (w) =>
-              `<tspan x="${formatNumber(w.x)}" y="${formatNumber(line.baselineY)}">${escapeXml(w.text)}</tspan>`
-          )
+          .map((w) => {
+            const inner = hasTextSpans
+              ? renderStyledRuns(w.text, w.startOffset)
+              : escapeXml(w.text);
+            return `<tspan x="${formatNumber(w.x)}" y="${formatNumber(line.baselineY)}">${inner}</tspan>`;
+          })
           .join('');
       }
       const xPos = hasBox || layer.align === 'justify' ? line.x : 0;
-      return `<tspan x="${formatNumber(xPos)}" y="${formatNumber(line.baselineY)}">${escapeXml(line.text)}</tspan>`;
+      const inner = hasTextSpans
+        ? renderStyledRuns(line.text, line.startOffset)
+        : escapeXml(line.text);
+      return `<tspan x="${formatNumber(xPos)}" y="${formatNumber(line.baselineY)}">${inner}</tspan>`;
     })
     .join('');
   return `<text ${attrs.join(' ')}>${spans}</text>`;
@@ -329,6 +375,9 @@ function buildPathSvg(layer: PathLayer, precision = 3): string {
         if (st.dashOffset) {
           attrs.push(`stroke-dashoffset="${formatNumber(st.dashOffset)}"`);
         }
+      }
+      if (layer.paintOrder === 'stroke') {
+        attrs.push(`paint-order="stroke fill"`);
       }
     } else {
       attrs.push(`stroke="none"`);

@@ -29,6 +29,7 @@ struct ParsedFontMeta {
     raw_weight: u16,
     weight_bucket: u16,
     style: String,
+    is_variable: bool,
 }
 
 fn fnv1a_hex(text: &str) -> String {
@@ -195,6 +196,7 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
 
     let mut name_table_loc: Option<(u32, u32)> = None;
     let mut os2_table_loc: Option<(u32, u32)> = None;
+    let mut has_fvar = false;
 
     for i in 0..num_tables {
         let base = i * 16;
@@ -205,6 +207,8 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
             name_table_loc = Some((offset, length));
         } else if tag == b"OS/2" {
             os2_table_loc = Some((offset, length));
+        } else if tag == b"fvar" && length >= 16 {
+            has_fvar = true;
         }
     }
 
@@ -273,6 +277,7 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
         raw_weight,
         weight_bucket,
         style,
+        is_variable: has_fvar,
     })
 }
 
@@ -407,26 +412,36 @@ pub fn scan_system_fonts() -> (Vec<SystemFontRecord>, HashMap<String, PathBuf>) 
             };
 
             let id = fnv1a_hex(&path.to_string_lossy());
-            let key = (
-                parsed.family.to_lowercase(),
-                parsed.weight_bucket,
-                parsed.style.clone(),
-            );
-            let dist = (parsed.raw_weight as i32 - parsed.weight_bucket as i32).abs();
-            let record = SystemFontRecord {
-                id,
-                family: parsed.family,
-                file_name,
-                weight: parsed.weight_bucket,
-                style: parsed.style,
+            let buckets: &[(u16, i32)] = if parsed.is_variable {
+                &[(400, 10), (700, 10)]
+            } else {
+                &[(
+                    parsed.weight_bucket,
+                    (parsed.raw_weight as i32 - parsed.weight_bucket as i32).abs(),
+                )]
             };
 
-            let replace = match best_by_variant.get(&key) {
-                Some((best_dist, _, _)) => dist < *best_dist,
-                None => true,
-            };
-            if replace {
-                best_by_variant.insert(key, (dist, record, path));
+            for &(bucket, dist) in buckets {
+                let key = (
+                    parsed.family.to_lowercase(),
+                    bucket,
+                    parsed.style.clone(),
+                );
+                let record = SystemFontRecord {
+                    id: id.clone(),
+                    family: parsed.family.clone(),
+                    file_name: file_name.clone(),
+                    weight: bucket,
+                    style: parsed.style.clone(),
+                };
+
+                let replace = match best_by_variant.get(&key) {
+                    Some((best_dist, _, _)) => dist < *best_dist,
+                    None => true,
+                };
+                if replace {
+                    best_by_variant.insert(key, (dist, record, path.clone()));
+                }
             }
         }
     }

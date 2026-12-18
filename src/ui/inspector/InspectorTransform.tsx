@@ -48,10 +48,11 @@ export function InspectorTransform({
   const [lockAspect, setLockAspect] = useState(false);
   const sceneUnit = useEditorStore((s) => s.scene.unit ?? 'px');
   const sceneDpi = useEditorStore((s) => s.scene.dpi);
+  const sceneLayers = useEditorStore((s) => s.scene.layers);
   const unitLabel = getUnitLabel(sceneUnit);
   const dimDecimals = sceneUnit === 'cm' ? 2 : 1;
   const dimStep = sceneUnit === 'px' ? 1 : 0.5;
-  const localBox = computeLayerLocalBBox(layer);
+  const localBox = computeLayerLocalBBox(layer, sceneLayers);
   const canEditW = localBox.width > 1e-4;
   const canEditH = localBox.height > 1e-4;
   const baseW = canEditW ? localBox.width : 1;
@@ -85,14 +86,80 @@ export function InspectorTransform({
     const ratio = Math.max(1e-4, aspectRatioRef.current);
 
     if (layer.type === 'frame') {
+      const scaleX = Math.max(1e-4, Math.abs(layer.scaleX));
+      const scaleY = Math.max(1e-4, Math.abs(layer.scaleY));
       if (axis === 'w') {
         const safeW = Math.max(1, nextValue);
-        const nextH = lockAspect ? Math.max(1, safeW / ratio) : layer.height;
-        resizeFrameLayer(layer.id, safeW, nextH);
+        const visualH = lockAspect ? Math.max(1, safeW / ratio) : curH;
+        resizeFrameLayer(layer.id, safeW / scaleX, visualH / scaleY);
       } else {
         const safeH = Math.max(1, nextValue);
-        const nextW = lockAspect ? Math.max(1, safeH * ratio) : layer.width;
-        resizeFrameLayer(layer.id, nextW, safeH);
+        const visualW = lockAspect ? Math.max(1, safeH * ratio) : curW;
+        resizeFrameLayer(layer.id, visualW / scaleX, safeH / scaleY);
+      }
+      return;
+    }
+
+    if (layer.type === 'text' && !layer.pathId) {
+      if (axis === 'w') {
+        const absSx = Math.max(0.05, Math.abs(layer.scaleX));
+        if (lockAspect && curW > 1e-4) {
+          const factor = Math.max(0.1, Math.min(20, nextValue / curW));
+          const nextFontSize = Math.max(6, Math.min(1000, Math.round(layer.fontSize * factor * 10) / 10));
+          const appliedRatio = nextFontSize / Math.max(1, layer.fontSize);
+          onUpdateLayers([layer.id], {
+            fontSize: nextFontSize,
+            ...(layer.boxWidth && layer.boxWidth > 0
+              ? { boxWidth: Math.max(24, Math.round(layer.boxWidth * appliedRatio)) }
+              : {}),
+            ...(layer.spans
+              ? {
+                  spans: layer.spans.map((sp) =>
+                    sp.fontSize !== undefined
+                      ? {
+                          ...sp,
+                          fontSize: Math.max(
+                            6,
+                            Math.min(1000, Math.round(sp.fontSize * appliedRatio * 10) / 10)
+                          ),
+                        }
+                      : sp
+                  ),
+                }
+              : {}),
+          });
+        } else {
+          onUpdateLayers([layer.id], {
+            boxWidth: Math.max(24, Math.round(nextValue / absSx)),
+          });
+        }
+        return;
+      }
+      if (curH > 1e-4) {
+        const factor = Math.max(0.1, Math.min(20, nextValue / curH));
+        const nextFontSize = Math.max(6, Math.min(1000, Math.round(layer.fontSize * factor * 10) / 10));
+        const appliedRatio = nextFontSize / Math.max(1, layer.fontSize);
+        onUpdateLayers([layer.id], {
+          fontSize: nextFontSize,
+          ...(layer.boxWidth && layer.boxWidth > 0
+            ? { boxWidth: Math.max(24, Math.round(layer.boxWidth * appliedRatio)) }
+            : {}),
+          ...(layer.spans
+            ? {
+                spans: layer.spans.map((sp) =>
+                  sp.fontSize !== undefined
+                    ? {
+                        ...sp,
+                        fontSize: Math.max(
+                          6,
+                          Math.min(1000, Math.round(sp.fontSize * appliedRatio * 10) / 10)
+                        ),
+                      }
+                    : sp
+                ),
+              }
+            : {}),
+        });
       }
       return;
     }
@@ -189,8 +256,8 @@ export function InspectorTransform({
         <ScrubPill
           label="Угол"
           value={layer.rotation}
-          min={-180}
-          max={180}
+          min={-3600}
+          max={3600}
           step={1}
           decimals={1}
           unit="°"

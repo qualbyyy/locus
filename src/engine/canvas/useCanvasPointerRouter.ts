@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { findArtboardAtPoint, findArtboardForLayer } from '../../core/artboards';
 import { commitImageCrop } from '../../core/commands';
 import { resolvePerformanceConfig } from '../../core/performance';
 import { useSettingsStore } from '../../core/settings';
@@ -473,12 +474,21 @@ export function useCanvasPointerRouter({
     const handleContextMenu = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
+      const worldPt = toWorldPoint(event);
       const hit = findTopLayerAtPoint(
         buildToolContext(rig),
-        toWorldPoint(event),
+        worldPt,
         undefined,
         { includeLocked: true }
       );
+      const state = useEditorStore.getState();
+      const artboard = hit
+        ? findArtboardForLayer(state.scene, hit.id) ??
+          findArtboardAtPoint(state.scene, worldPt)
+        : findArtboardAtPoint(state.scene, worldPt);
+      if (artboard && artboard.id !== state.activeArtboardId) {
+        state.setActiveArtboardId(artboard.id);
+      }
       onOpenContextMenuRef.current?.({
         x: event.clientX,
         y: event.clientY,

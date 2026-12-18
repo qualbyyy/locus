@@ -311,6 +311,14 @@ export function Inspector({
             <span className="truncate text-[12px] font-semibold text-paper-ink">
               {contextMeta.title}
             </span>
+            {selectedLayers.length > 0 && artboards.length > 1 && (
+              <span
+                title={`Активный артборд: ${activeArtboard.name}`}
+                className="shrink-0 rounded-md border border-paper-border bg-paper-bg px-1.5 py-0.5 text-[10px] font-medium text-paper-muted"
+              >
+                {activeArtboard.name}
+              </span>
+            )}
           </div>
           {onOpenRecolor && (
             <button

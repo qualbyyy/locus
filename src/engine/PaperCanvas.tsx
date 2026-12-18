@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { Check, ChevronRight, Crop, FolderOpen, X } from 'lucide-react';
 import { useCanvasBackdropStore } from '../core/canvasBackdrop';
+import { findArtboardAtPoint } from '../core/artboards';
 import { addGuide, cancelImageCrop, commitImageCrop } from '../core/commands';
 import {
   findLayerPath,
@@ -172,8 +173,15 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
     );
 
     const handleCreateGuide = useCallback(
-      (orientation: 'horizontal' | 'vertical', position: number) => {
-        addGuide(orientation, position);
+      (
+        orientation: 'horizontal' | 'vertical',
+        position: number,
+        dropPoint?: { x: number; y: number }
+      ) => {
+        const dropAb = dropPoint
+          ? findArtboardAtPoint(useEditorStore.getState().scene, dropPoint)
+          : null;
+        addGuide(orientation, position, dropAb?.id);
       },
       []
     );

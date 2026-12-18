@@ -223,20 +223,31 @@ export function renderManualGuidesOverlay(
   const right = (vb?.right ?? 2000) + pad;
   const top = (vb?.top ?? -2000) - pad;
   const bottom = (vb?.bottom ?? 2000) + pad;
+  const artboards = getSceneArtboards(state.scene);
+  const artboardOverhang = 18 / zoom;
 
   const drawGuide = (
     orientation: 'horizontal' | 'vertical',
     position: number,
-    isPreview: boolean
+    isPreview: boolean,
+    artboardId?: string
   ) => {
+    const owner =
+      artboards.length > 1 && artboardId
+        ? artboards.find((ab) => ab.id === artboardId)
+        : undefined;
+    const x1 = owner ? owner.x - artboardOverhang : left;
+    const x2 = owner ? owner.x + owner.width + artboardOverhang : right;
+    const y1 = owner ? owner.y - artboardOverhang : top;
+    const y2 = owner ? owner.y + owner.height + artboardOverhang : bottom;
     const p1 =
       orientation === 'vertical'
-        ? new scope.Point(position, top)
-        : new scope.Point(left, position);
+        ? new scope.Point(position, y1)
+        : new scope.Point(x1, position);
     const p2 =
       orientation === 'vertical'
-        ? new scope.Point(position, bottom)
-        : new scope.Point(right, position);
+        ? new scope.Point(position, y2)
+        : new scope.Point(x2, position);
     const line = new scope.Path.Line(p1, p2);
     line.strokeColor = new scope.Color(MANUAL_GUIDE_HEX);
     line.strokeWidth = (isPreview ? 1.5 : 1) / zoom;
@@ -249,7 +260,7 @@ export function renderManualGuidesOverlay(
 
   for (const guide of saved) {
     if (dragging?.id && dragging.id === guide.id) continue;
-    drawGuide(guide.orientation, guide.position, false);
+    drawGuide(guide.orientation, guide.position, false, guide.artboardId);
   }
   if (dragging) {
     drawGuide(dragging.orientation, dragging.position, true);

@@ -191,7 +191,10 @@ export function updateArtboard(
       : scene.layers;
     const scaledGuides =
       shouldRescalePhysicalDpi && scene.guides
-        ? scene.guides.map((g) => ({ ...g, position: g.position * dpiRatio }))
+        ? scene.guides.map((g) => ({
+            ...g,
+            position: Math.round(g.position * dpiRatio),
+          }))
         : scene.guides;
 
     const metaChanged =
@@ -214,6 +217,16 @@ export function updateArtboard(
             y: Math.round(ab.y * dpiRatio),
             width: clamp(Math.round(ab.width * dpiRatio), 64, 16000),
             height: clamp(Math.round(ab.height * dpiRatio), 64, 16000),
+            ...(ab.layoutGrid
+              ? {
+                  layoutGrid: {
+                    ...ab.layoutGrid,
+                    gutter: Math.round(ab.layoutGrid.gutter * dpiRatio),
+                    marginX: Math.round(ab.layoutGrid.marginX * dpiRatio),
+                    marginY: Math.round(ab.layoutGrid.marginY * dpiRatio),
+                  },
+                }
+              : {}),
             ...(ab.id === targetId && patch.background ? { background: patch.background } : {}),
           };
         }
@@ -386,6 +399,29 @@ export function duplicateArtboard(
       }
     }
 
+    let nextGuides = scene.guides;
+    if (scene.guides && scene.guides.length > 0) {
+      const sourceGuides = scene.guides.filter(
+        (g) =>
+          g.artboardId === source.id ||
+          (!g.artboardId &&
+            (g.orientation === 'vertical'
+              ? g.position >= source.x && g.position <= source.x + source.width
+              : g.position >= source.y && g.position <= source.y + source.height))
+      );
+      if (sourceGuides.length > 0) {
+        const clonedGuides: Guide[] = sourceGuides.map((g) => ({
+          id: createLayerId('guide'),
+          orientation: g.orientation,
+          position: Math.round(
+            g.position + (g.orientation === 'vertical' ? dx : dy)
+          ),
+          artboardId: created!.id,
+        }));
+        nextGuides = [...scene.guides, ...clonedGuides];
+      }
+    }
+
     const nextArtboards = [...base, created];
     return {
       ...scene,
@@ -394,6 +430,7 @@ export function duplicateArtboard(
       background: nextArtboards[0].background,
       artboards: nextArtboards,
       layers: nextLayers,
+      ...(nextGuides ? { guides: nextGuides } : {}),
     };
   });
 
@@ -488,6 +525,21 @@ export function updateArtboardById(
       return scene;
     }
 
+    const dx = nextAb.x - target.x;
+    const dy = nextAb.y - target.y;
+    let nextGuides = scene.guides;
+    if ((dx !== 0 || dy !== 0) && scene.guides && scene.guides.length > 0) {
+      let guidesChanged = false;
+      const mapped = scene.guides.map((g) => {
+        if (g.artboardId !== target.id) return g;
+        const delta = g.orientation === 'vertical' ? dx : dy;
+        if (delta === 0) return g;
+        guidesChanged = true;
+        return { ...g, position: g.position + delta };
+      });
+      if (guidesChanged) nextGuides = mapped;
+    }
+
     const nextArtboards = base.map((ab, i) => (i === idx ? nextAb : ab));
     const first = nextArtboards[0];
     const shouldStoreArray =
@@ -506,6 +558,7 @@ export function updateArtboardById(
       height: first.height,
       background: first.background,
       ...(shouldStoreArray ? { artboards: nextArtboards } : {}),
+      ...(nextGuides !== scene.guides ? { guides: nextGuides } : {}),
     };
   });
 }
@@ -607,6 +660,46 @@ export function arrangeArtboards(options: {
       };
     });
 
+    let guidesChanged = false;
+    const activeIdForGuides = useEditorStore.getState().activeArtboardId;
+    const nextGuides =
+      scene.guides && scene.guides.length > 0
+        ? scene.guides.map((g) => {
+            let ownerId =
+              g.artboardId && base.some((ab) => ab.id === g.artboardId)
+                ? g.artboardId
+                : undefined;
+            if (!ownerId) {
+              const matching = base.filter((ab) =>
+                g.orientation === 'vertical'
+                  ? g.position >= ab.x && g.position <= ab.x + ab.width
+                  : g.position >= ab.y && g.position <= ab.y + ab.height
+              );
+              if (matching.length === 1) {
+                ownerId = matching[0].id;
+              } else if (matching.length > 1) {
+                ownerId =
+                  matching.find((ab) => ab.id === activeIdForGuides)?.id ??
+                  matching[0].id;
+              }
+            }
+            if (!ownerId) return g;
+            const delta = deltas.get(ownerId);
+            const shift = delta
+              ? g.orientation === 'vertical'
+                ? delta.dx
+                : delta.dy
+              : 0;
+            if (shift === 0 && g.artboardId === ownerId) return g;
+            guidesChanged = true;
+            return {
+              ...g,
+              position: g.position + shift,
+              artboardId: ownerId,
+            };
+          })
+        : scene.guides;
+
     const first = nextArtboards[0];
     return {
       ...scene,
@@ -615,6 +708,7 @@ export function arrangeArtboards(options: {
       background: first.background,
       artboards: nextArtboards,
       layers: layersChanged ? nextLayers : scene.layers,
+      ...(guidesChanged && nextGuides ? { guides: nextGuides } : {}),
     };
   });
 
@@ -653,6 +747,14 @@ export function deleteArtboard(artboardId: string): boolean {
       height: first.height,
       background: first.background,
     };
+    if (scene.guides && scene.guides.length > 0) {
+      const remainingGuides = scene.guides.filter((g) => g.artboardId !== artboardId);
+      if (remainingGuides.length === 0) {
+        delete result.guides;
+      } else if (remainingGuides.length !== scene.guides.length) {
+        result.guides = remainingGuides;
+      }
+    }
     if (keepArray) {
       result.artboards = next;
     } else {
@@ -673,11 +775,19 @@ export function deleteArtboard(artboardId: string): boolean {
   return deleted;
 }
 
-export function addGuide(orientation: 'horizontal' | 'vertical', position: number): Guide {
+export function addGuide(
+  orientation: 'horizontal' | 'vertical',
+  position: number,
+  artboardId?: string
+): Guide {
+  const st = useEditorStore.getState();
+  const resolvedArtboardId =
+    artboardId ?? getActiveArtboard(st.scene, st.activeArtboardId).id;
   const guide: Guide = {
     id: createLayerId('guide'),
     orientation,
     position: Number.isFinite(position) ? position : 0,
+    ...(resolvedArtboardId ? { artboardId: resolvedArtboardId } : {}),
   };
   commitScene((scene) => ({
     ...scene,
@@ -686,7 +796,11 @@ export function addGuide(orientation: 'horizontal' | 'vertical', position: numbe
   return guide;
 }
 
-export function updateGuide(id: string, position: number): boolean {
+export function updateGuide(
+  id: string,
+  position: number,
+  artboardId?: string
+): boolean {
   let updated = false;
   commitScene((scene) => {
     const existing = scene.guides;
@@ -694,14 +808,99 @@ export function updateGuide(id: string, position: number): boolean {
     let changed = false;
     const next = existing.map((g) => {
       if (g.id !== id) return g;
+      const nextPos = Number.isFinite(position) ? position : g.position;
+      const nextAbId = artboardId !== undefined ? artboardId : g.artboardId;
+      if (nextPos === g.position && nextAbId === g.artboardId) return g;
       changed = true;
-      return { ...g, position: Number.isFinite(position) ? position : g.position };
+      return {
+        ...g,
+        position: nextPos,
+        ...(nextAbId ? { artboardId: nextAbId } : {}),
+      };
     });
     if (!changed) return scene;
     updated = true;
     return { ...scene, guides: next };
   });
   return updated;
+}
+
+export function copyGuidesToAllArtboards(
+  sourceArtboardId?: string
+): { copiedCount: number; targetArtboardCount: number } {
+  const st = useEditorStore.getState();
+  let copiedCount = 0;
+  let targetArtboardCount = 0;
+
+  commitScene((scene) => {
+    const artboards = getSceneArtboards(scene);
+    const existing = scene.guides ?? [];
+    if (artboards.length <= 1 || existing.length === 0) {
+      return scene;
+    }
+
+    const sourceAb = getActiveArtboard(scene, sourceArtboardId ?? st.activeArtboardId);
+    const sourceGuides = existing.filter(
+      (g) =>
+        g.artboardId === sourceAb.id ||
+        (!g.artboardId &&
+          (g.orientation === 'vertical'
+            ? g.position >= sourceAb.x && g.position <= sourceAb.x + sourceAb.width
+            : g.position >= sourceAb.y && g.position <= sourceAb.y + sourceAb.height))
+    );
+    if (sourceGuides.length === 0) {
+      return scene;
+    }
+
+    const sourceGuideIds = new Set(sourceGuides.map((g) => g.id));
+    const nextGuides: Guide[] = existing.map((g) =>
+      sourceGuideIds.has(g.id) && !g.artboardId
+        ? { ...g, artboardId: sourceAb.id }
+        : g
+    );
+
+    const targets = artboards.filter((ab) => ab.id !== sourceAb.id);
+    const touchedTargets = new Set<string>();
+
+    for (const targetAb of targets) {
+      for (const sg of sourceGuides) {
+        const rel =
+          sg.orientation === 'vertical'
+            ? sg.position - sourceAb.x
+            : sg.position - sourceAb.y;
+        const nextPos = Math.round(
+          (sg.orientation === 'vertical' ? targetAb.x : targetAb.y) + rel
+        );
+        const alreadyExists = nextGuides.some(
+          (g) =>
+            g.artboardId === targetAb.id &&
+            g.orientation === sg.orientation &&
+            Math.abs(g.position - nextPos) < 0.5
+        );
+        if (alreadyExists) continue;
+        nextGuides.push({
+          id: createLayerId('guide'),
+          orientation: sg.orientation,
+          position: nextPos,
+          artboardId: targetAb.id,
+        });
+        copiedCount += 1;
+        touchedTargets.add(targetAb.id);
+      }
+    }
+
+    targetArtboardCount = touchedTargets.size;
+    if (copiedCount === 0 && nextGuides.every((g, i) => g === existing[i])) {
+      return scene;
+    }
+
+    return {
+      ...scene,
+      guides: nextGuides,
+    };
+  });
+
+  return { copiedCount, targetArtboardCount };
 }
 
 export function deleteGuide(id: string): boolean {

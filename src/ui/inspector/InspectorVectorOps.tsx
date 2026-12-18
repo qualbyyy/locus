@@ -47,9 +47,25 @@ export function InspectorVectorOps({
     (sum, sp) => sum + sp.anchors.length,
     0
   );
+  const isOutlinedText = Boolean(layer.glyphGroups && layer.glyphGroups.length > 1);
 
   return (
-    <div data-tour="inspector.vectorOps">
+    <div data-tour="inspector.vectorOps" className="flex flex-col gap-1.5">
+      {layer.subpaths.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onSplitCompound([layer.id])}
+          title="Разгруппировать по буквам / разбить составной контур (Ctrl+Shift+G / Ctrl+Shift+8)"
+          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 text-[12px] font-medium text-paper-ink hover:bg-paper-accent/20"
+        >
+          <Split className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
+          <span>
+            {isOutlinedText
+              ? `Разгруппировать по буквам (${layer.glyphGroups!.length})`
+              : 'Разбить на части / буквы'}
+          </span>
+        </button>
+      )}
       <CollapsibleSection
         title="Работа с формой"
         badge={`Узлов: ${anchorCount}`}
@@ -144,18 +160,6 @@ export function InspectorVectorOps({
         >
           <Expand className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
           <span>Обводку в контур</span>
-        </button>
-      )}
-
-      {layer.subpaths.length > 1 && (
-        <button
-          type="button"
-          onClick={() => onSplitCompound([layer.id])}
-          title="Разбить составной контур (Ctrl+Shift+8)"
-          className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg text-[12px] text-paper-ink hover:bg-paper-hover"
-        >
-          <Split className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-          <span>Разбить на части / буквы</span>
         </button>
       )}
 

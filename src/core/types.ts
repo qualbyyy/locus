@@ -308,6 +308,10 @@ export interface PathLayer extends BaseLayer {
   strokes?: StrokeEntry[];
   isClipMask?: boolean;
   cornerRadius?: CornerRadius;
+  /** Optional stroke/fill paint order (e.g. 'stroke' for outlined text with stroke so stroke stays behind fill). */
+  paintOrder?: 'fill' | 'stroke';
+  /** Optional glyph-to-subpath boundary metadata for outlined text so per-letter ungrouping keeps multi-part glyphs (й, ё, i, !, ?) intact. */
+  glyphGroups?: Array<{ char: string; count: number }>;
 }
 
 export type BuiltinFontFamily =
@@ -324,6 +328,17 @@ export type FontStyle = 'normal' | 'italic';
 
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 export type TextTransform = 'none' | 'uppercase' | 'lowercase';
+
+export interface TextStyleSpan {
+  start: number;
+  end: number;
+  fill?: Paint;
+  fontSize?: number;
+  fontWeight?: 400 | 700;
+  fontStyle?: FontStyle;
+  fontFamily?: FontFamily;
+  letterSpacing?: number;
+}
 
 export interface TextLayer extends BaseLayer {
   type: 'text';
@@ -342,6 +357,7 @@ export interface TextLayer extends BaseLayer {
   align: TextAlign;
   textTransform?: TextTransform;
   boxWidth?: number;      // Если задано — автоперенос слов внутри ширины блока
+  spans?: TextStyleSpan[]; // Локальные переопределения стиля (цвет, кегль, начертание) для фрагментов текста
   pathId?: string;
   pathOffset?: number;         // 0..100%
   pathFlip?: boolean;
@@ -440,6 +456,8 @@ export interface Guide {
   id: string;
   orientation: 'horizontal' | 'vertical';
   position: number;
+  /** Optional owning artboard ID so guides move with artboards in grid arrange & can be copied per artboard. */
+  artboardId?: string;
 }
 
 export type DocumentUnit = 'px' | 'mm' | 'cm';

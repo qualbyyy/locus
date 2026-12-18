@@ -1,18 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   addArtboard,
+  addGuide,
   applyRecolorMap,
   arrangeArtboards,
   collectUniqueColors,
+  copyGuidesToAllArtboards,
   createFrameLayer,
   createPaletteCardOnArtboard,
   createShapeLayer,
   createTextLayer,
+  deleteArtboard,
+  duplicateArtboard,
   groupLayers,
   invertHexLightness,
   moveLayerTo,
   resetDocument,
   undoCommand,
+  updateArtboard,
   updateArtboardById,
   updateLayerEffects,
 } from '../src/core/commands';
@@ -127,6 +132,162 @@ describe('Locus 26.12.6 — presets, grid drop, arrangeArtboards, recolor, palet
     expect(revertedAb3.y).toBe(ab3.y);
     expect(revertedShape.x).toBe(ab3.x + 300);
     expect(revertedShape.y).toBe(ab3.y + 400);
+  });
+
+
+  it('arrangeArtboards shifts guides by the exact delta of their owning artboards', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    addGuide('vertical', ab1.x + 180, ab1.id);
+    addGuide('horizontal', ab1.y + 420, ab1.id);
+    const ab2 = addArtboard({ width: 800, height: 600 });
+    addGuide('vertical', ab2.x + 240, ab2.id);
+    addGuide('horizontal', ab2.y + 310, ab2.id);
+    const ab3 = addArtboard({ width: 800, height: 600 });
+    addGuide('vertical', ab3.x + 155, ab3.id);
+    addGuide('horizontal', ab3.y + 190, ab3.id);
+
+    const beforeArtboards = new Map(
+      getSceneArtboards(useEditorStore.getState().scene).map((ab) => [ab.id, ab] as const)
+    );
+    const beforeGuides = (useEditorStore.getState().scene.guides ?? []).map((g) => ({ ...g }));
+
+    arrangeArtboards({ columns: 2, gapX: 100, gapY: 120 });
+
+    const afterArtboards = new Map(
+      getSceneArtboards(useEditorStore.getState().scene).map((ab) => [ab.id, ab] as const)
+    );
+    const afterGuides = useEditorStore.getState().scene.guides ?? [];
+    expect(afterGuides).toHaveLength(beforeGuides.length);
+
+    for (const g of beforeGuides) {
+      const ownerId = g.artboardId!;
+      const oldAb = beforeArtboards.get(ownerId)!;
+      const newAb = afterArtboards.get(ownerId)!;
+      const dx = newAb.x - oldAb.x;
+      const dy = newAb.y - oldAb.y;
+      const moved = afterGuides.find(
+        (candidate) =>
+          candidate.artboardId === ownerId && candidate.orientation === g.orientation
+      )!;
+      expect(moved).toBeDefined();
+      const axisOld = g.orientation === 'vertical' ? oldAb.x : oldAb.y;
+      const axisNew = g.orientation === 'vertical' ? newAb.x : newAb.y;
+      expect(moved.position).toBeCloseTo(
+        g.position + (g.orientation === 'vertical' ? dx : dy),
+        5
+      );
+      expect(moved.position - axisNew).toBeCloseTo(g.position - axisOld, 5);
+    }
+  });
+
+  it('copyGuidesToAllArtboards clones guides with identical relative offsets, avoids duplicates, and undoes in one step', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    const sourceGuides = [
+      addGuide('vertical', ab1.x + 160, ab1.id),
+      addGuide('horizontal', ab1.y + 260, ab1.id),
+    ];
+    const ab2 = addArtboard({ width: 1080, height: 1350 });
+    const ab3 = addArtboard({ width: 1080, height: 1350 });
+
+    const pastBefore = useEditorStore.temporal.getState().pastStates.length;
+    const first = copyGuidesToAllArtboards(ab1.id);
+    expect(first).toEqual({ copiedCount: 4, targetArtboardCount: 2 });
+    expect(useEditorStore.temporal.getState().pastStates.length).toBe(pastBefore + 1);
+
+    const guides = useEditorStore.getState().scene.guides ?? [];
+    expect(guides).toHaveLength(6);
+    for (const target of [ab2, ab3]) {
+      const targetGuides = guides.filter((g) => g.artboardId === target.id);
+      expect(targetGuides).toHaveLength(2);
+      for (const sg of sourceGuides) {
+        const clone = targetGuides.find((g) => g.orientation === sg.orientation)!;
+        expect(clone).toBeDefined();
+        const sourceRel =
+          sg.position - (sg.orientation === 'vertical' ? ab1.x : ab1.y);
+        const targetRel =
+          clone.position - (clone.orientation === 'vertical' ? target.x : target.y);
+        expect(targetRel).toBeCloseTo(sourceRel, 5);
+      }
+    }
+
+    const second = copyGuidesToAllArtboards(ab1.id);
+    expect(second).toEqual({ copiedCount: 0, targetArtboardCount: 0 });
+    expect(useEditorStore.getState().scene.guides ?? []).toHaveLength(6);
+
+    undoCommand();
+    const reverted = useEditorStore.getState().scene.guides ?? [];
+    expect(reverted).toHaveLength(2);
+    expect(reverted.every((g) => g.artboardId === ab1.id)).toBe(true);
+  });
+
+  it('duplicateArtboard clones guides shifted to the copy and deleteArtboard removes owned guides', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    addGuide('vertical', ab1.x + 180, ab1.id);
+    addGuide('horizontal', ab1.y + 300, ab1.id);
+
+    const dup = duplicateArtboard(ab1.id);
+    expect(dup).not.toBeNull();
+    const dx = dup!.x - ab1.x;
+    const dy = dup!.y - ab1.y;
+
+    const guidesAfterDup = useEditorStore.getState().scene.guides ?? [];
+    expect(guidesAfterDup).toHaveLength(4);
+    const sourceGuides = guidesAfterDup.filter((g) => g.artboardId === ab1.id);
+    const dupGuides = guidesAfterDup.filter((g) => g.artboardId === dup!.id);
+    expect(dupGuides).toHaveLength(2);
+    for (const sg of sourceGuides) {
+      const clone = dupGuides.find((g) => g.orientation === sg.orientation)!;
+      expect(clone).toBeDefined();
+      expect(clone.position).toBe(
+        Math.round(sg.position + (sg.orientation === 'vertical' ? dx : dy))
+      );
+    }
+
+    expect(deleteArtboard(dup!.id)).toBe(true);
+    const guidesAfterDelete = useEditorStore.getState().scene.guides ?? [];
+    expect(guidesAfterDelete).toHaveLength(2);
+    expect(guidesAfterDelete.every((g) => g.artboardId === ab1.id)).toBe(true);
+  });
+
+  it('updateArtboard scales layoutGrid and rounds guides when changing DPI on an mm document', () => {
+    resetDocument({
+      name: 'MM DPI Test',
+      width: 600,
+      height: 800,
+      dpi: 72,
+      unit: 'mm',
+      background: '#ffffff',
+    });
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    updateArtboardById(ab1.id, {
+      layoutGrid: {
+        enabled: true,
+        columns: 12,
+        gutter: 10,
+        marginX: 12,
+        marginY: 16,
+        color: '#ef4444',
+      },
+    });
+    addGuide('vertical', 101.3, ab1.id);
+    addGuide('horizontal', 54.7, ab1.id);
+
+    updateArtboard({ dpi: 144 });
+
+    const scene = useEditorStore.getState().scene;
+    expect(scene.dpi).toBe(144);
+    const updatedAb = getSceneArtboards(scene)[0];
+    expect(updatedAb.layoutGrid).toMatchObject({
+      enabled: true,
+      columns: 12,
+      gutter: 20,
+      marginX: 24,
+      marginY: 32,
+      color: '#ef4444',
+    });
+    const guides = scene.guides ?? [];
+    expect(guides.find((g) => g.orientation === 'vertical')?.position).toBe(203);
+    expect(guides.find((g) => g.orientation === 'horizontal')?.position).toBe(109);
   });
 
   it('stores and clears artboard compositionOverlay', () => {

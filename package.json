@@ -1,7 +1,7 @@
 {
   "name": "locus",
   "private": true,
-  "version": "26.12.11",
+  "version": "26.12.12",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {

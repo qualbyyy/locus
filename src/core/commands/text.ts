@@ -37,6 +37,11 @@ import type {
   TextStyle,
   TextTransform,
 } from '../types';
+import {
+  applyTextSpanPatch,
+  clearTextSpanRange,
+  type TextSpanStylePatch,
+} from '../textSpans';
 import { runCommandBatch } from './document';
 import { clearTextPathProps, commitScene, createLayerId } from './helpers';
 import { addLayer, createShapeLayer } from './layerCrud';
@@ -307,9 +312,24 @@ export function detachTextFromPath(textLayerId: string): TextLayer | null {
 
     const nextLayers = mapLayerTree(scene.layers, (layer) => {
       if (layer.id !== textLayerId || layer.type !== 'text') return layer;
+      let nextPos: { x: number; y: number } | undefined;
+      if (box) {
+        const strokePad = layer.stroke && layer.stroke.width > 0 ? layer.stroke.width / 2 : 0;
+        const pad = Math.max(4, layer.fontSize * 0.85) + strokePad;
+        const innerX = box.x + pad;
+        const innerW = Math.max(0, box.width - pad * 2);
+        const anchorX =
+          layer.align === 'center'
+            ? innerX + innerW / 2
+            : layer.align === 'right'
+              ? innerX + innerW
+              : innerX;
+        const anchorY = box.y + Math.min(pad * 0.5, box.height * 0.25);
+        nextPos = { x: Math.round(anchorX), y: Math.round(anchorY) };
+      }
       const copy = clearTextPathProps({
         ...layer,
-        ...(box ? { x: Math.round(box.x), y: Math.round(box.y) } : {}),
+        ...(nextPos ?? {}),
       });
       updated = copy;
       return copy;
@@ -515,6 +535,53 @@ export function splitTextLayers(
   return createdGroups;
 }
 
+export function updateTextSpanStyle(
+  layerId: string,
+  start: number,
+  end: number,
+  patch: TextSpanStylePatch
+): TextLayer | null {
+  let updated: TextLayer | null = null;
+  commitScene((scene) => {
+    let changed = false;
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.id !== layerId || layer.type !== 'text' || layer.locked) {
+        return layer;
+      }
+      const next = applyTextSpanPatch(layer, start, end, patch);
+      if (next === layer) return layer;
+      changed = true;
+      updated = next;
+      return next;
+    });
+    return changed ? { ...scene, layers: nextLayers } : scene;
+  });
+  return updated;
+}
+
+export function clearTextSpanStyle(
+  layerId: string,
+  start: number,
+  end: number
+): TextLayer | null {
+  let updated: TextLayer | null = null;
+  commitScene((scene) => {
+    let changed = false;
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (layer.id !== layerId || layer.type !== 'text' || layer.locked) {
+        return layer;
+      }
+      const next = clearTextSpanRange(layer, start, end);
+      if (next === layer) return layer;
+      changed = true;
+      updated = next;
+      return next;
+    });
+    return changed ? { ...scene, layers: nextLayers } : scene;
+  });
+  return updated;
+}
+
 export function transformTextCase(layerIds: string[], mode: TextCaseMode): Scene {
   if (layerIds.length === 0) {
     return useEditorStore.getState().scene;
@@ -595,6 +662,10 @@ export async function convertTextLayersToOutlines(
       fillRule: outline.fillRule,
       fill: clonePaint(layer.fill),
       stroke: cloneStroke(layer.stroke ?? null),
+      ...(layer.stroke && layer.stroke.width > 0 ? { paintOrder: 'stroke' as const } : {}),
+      ...(outline.glyphGroups.length > 1
+        ? { glyphGroups: outline.glyphGroups }
+        : {}),
       ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
       ...(layer.effects ? { effects: cloneEffectsValue(layer.effects) } : {}),
     };

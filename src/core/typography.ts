@@ -49,6 +49,69 @@ export const FONT_PRESETS: FontPreset[] = [
   },
 ];
 
+const PLACEHOLDER_SENTENCES = [
+  'Дизайн начинается с внимания к деталям и ясной структуры.',
+  'Хороший макет ведёт взгляд читателя от главного к второстепенному.',
+  'Типографика задаёт ритм и настроение всей композиции.',
+  'Пространство между элементами говорит не меньше самих слов.',
+  'Цвет помогает расставить акценты и удержать внимание.',
+  'Каждая строка здесь занимает своё место в сетке и в истории.',
+  'Продуманная иерархия превращает набор текста в понятный рассказ.',
+  'Ритм строк и полей создаёт ощущение порядка и лёгкости.',
+  'Заголовок приглашает к чтению, а основной текст удерживает интерес.',
+  'Проверьте выравнивание, переносы и ширину колонки перед печатью.',
+  'Форма следует за смыслом, а детали раскрываются при близком взгляде.',
+  'Чистый холст — это приглашение к эксперименту и точному решению.',
+  'Хорошо собранный разворот читается легко даже на бегу.',
+  'Баланс массы и воздуха делает страницу спокойной и уверенной.',
+  'Текст-рыба помогает оценить объём, плотность и характер блока.',
+  'Обратите внимание на интерлиньяж и длину строки в этом абзаце.',
+];
+
+export function generatePlaceholderText(
+  boxWidth: number,
+  boxHeight: number,
+  fontSize: number,
+  lineHeight = 1.2
+): string {
+  const safeFont = Math.max(4, Number.isFinite(fontSize) ? fontSize : 32);
+  const safeLineHeight = Math.max(
+    0.5,
+    Number.isFinite(lineHeight) ? lineHeight : 1.2
+  );
+  const safeWidth = Math.max(0, Number.isFinite(boxWidth) ? boxWidth : 320);
+  const safeHeight = Math.max(
+    0,
+    Number.isFinite(boxHeight) ? boxHeight : safeFont * safeLineHeight
+  );
+  const charsPerLine = Math.max(10, Math.floor(safeWidth / (safeFont * 0.54)));
+  const lines = Math.max(
+    1,
+    Math.min(24, Math.floor(safeHeight / Math.max(8, safeFont * safeLineHeight)))
+  );
+  const targetChars = Math.max(10, charsPerLine * lines);
+
+  let text = '';
+  let index = 0;
+  while (text.length < targetChars) {
+    const sentence = PLACEHOLDER_SENTENCES[index % PLACEHOLDER_SENTENCES.length];
+    text += (text ? ' ' : '') + sentence;
+    index += 1;
+  }
+
+  if (text.length > targetChars) {
+    const cut = text.slice(0, targetChars + 1);
+    const boundary = cut.lastIndexOf(' ');
+    const trimmed =
+      boundary > targetChars * 0.4 ? cut.slice(0, boundary) : cut.slice(0, targetChars);
+    text = trimmed.trim().replace(/[,;:—–-]+$/, '').replace(/[.!?]+$/, '');
+  }
+  if (!text) {
+    text = PLACEHOLDER_SENTENCES[0].replace(/[.!?]+$/, '');
+  }
+  return `${text}.`;
+}
+
 export const FONT_PRESET_IDS: FontPresetId[] = [
   ...FONT_PRESETS.map((preset) => preset.id),
   'custom',

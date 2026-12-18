@@ -1,6 +1,6 @@
 import { getAssetImageElement } from '../core/assets';
 import { clamp } from '../core/math';
-import type { AnchorPoint, Point2D, SubPath } from '../core/types';
+import type { AnchorPoint, ImageCrop, Point2D, SubPath } from '../core/types';
 import { extractSubPath, withHeadlessProject } from './booleans';
 
 export type ImageTraceQuality = 'fast' | 'high';
@@ -1326,15 +1326,22 @@ export function traceRgbaToVectorPaths(
 
 export function rasterizeImageAssetToRgba(
   assetId: string,
-  maxDim = 512
+  maxDim = 512,
+  crop?: ImageCrop
 ): { data: Uint8ClampedArray; width: number; height: number } | null {
   const img = getAssetImageElement(assetId);
   if (!img || typeof document === 'undefined') return null;
   const nw = Math.max(1, img.naturalWidth || img.width || 1);
   const nh = Math.max(1, img.naturalHeight || img.height || 1);
-  const scale = Math.min(1, maxDim / Math.max(nw, nh));
-  const w = Math.max(1, Math.round(nw * scale));
-  const h = Math.max(1, Math.round(nh * scale));
+
+  const sx = crop ? clamp(crop.x, 0, 1) * nw : 0;
+  const sy = crop ? clamp(crop.y, 0, 1) * nh : 0;
+  const sw = crop ? Math.max(1, clamp(crop.width, 1e-4, 1) * nw) : nw;
+  const sh = crop ? Math.max(1, clamp(crop.height, 1e-4, 1) * nh) : nh;
+
+  const scale = Math.min(1, maxDim / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -1343,7 +1350,7 @@ export function rasterizeImageAssetToRgba(
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, w, h);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
   const imgData = ctx.getImageData(0, 0, w, h);
   return { data: imgData.data, width: w, height: h };
 }

@@ -69,6 +69,7 @@ export interface AppSettings {
   showRulers: boolean;
   showGuides: boolean;
   showPrintMarks: boolean;
+  areaTextPlaceholder: boolean;
   snapToGuides: boolean;
   snapToGrid: boolean;
   snapToObjects: boolean;
@@ -120,6 +121,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showRulers: false,
   showGuides: true,
   showPrintMarks: true,
+  areaTextPlaceholder: true,
   snapToGuides: true,
   snapToGrid: false,
   snapToObjects: true,
@@ -260,6 +262,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     showRulers: readBool(src.showRulers, DEFAULT_SETTINGS.showRulers),
     showGuides: readBool(src.showGuides, DEFAULT_SETTINGS.showGuides),
     showPrintMarks: readBool(src.showPrintMarks, DEFAULT_SETTINGS.showPrintMarks),
+    areaTextPlaceholder:
+      typeof src.areaTextPlaceholder === 'boolean'
+        ? src.areaTextPlaceholder
+        : DEFAULT_SETTINGS.areaTextPlaceholder,
     snapToGuides: readBool(src.snapToGuides, DEFAULT_SETTINGS.snapToGuides),
     snapToGrid: readBool(src.snapToGrid, DEFAULT_SETTINGS.snapToGrid),
     snapToObjects: readBool(src.snapToObjects, DEFAULT_SETTINGS.snapToObjects),

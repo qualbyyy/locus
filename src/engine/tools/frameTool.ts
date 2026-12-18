@@ -1,6 +1,11 @@
-import { createFrameLayer } from '../../core/commands';
+import { createFrameLayer, updateLayers } from '../../core/commands';
 import { getScopeWorldMatrix } from '../../core/layerTree';
-import { applyMatrixToPoint, invertMatrix } from '../../core/math';
+import {
+  applyMatrixToPoint,
+  applyMatrixToVector,
+  decomposeMatrix,
+  invertMatrix,
+} from '../../core/math';
 import { useEditorStore } from '../../core/store';
 import { buildRoundedRectSubPath } from '../geometry';
 import type { CanvasToolController, ToolContext, ToolPointerEvent } from './types';
@@ -79,23 +84,38 @@ export function createFrameTool(): CanvasToolController {
       const scopeInv = invertMatrix(
         getScopeWorldMatrix(state.scene.layers, state.editingGroupId)
       );
+      const localRotation = decomposeMatrix(scopeInv).rotation;
+      const localSize = (worldWidth: number, worldHeight: number) => {
+        const vx = applyMatrixToVector(scopeInv, { x: worldWidth, y: 0 });
+        const vy = applyMatrixToVector(scopeInv, { x: 0, y: worldHeight });
+        return {
+          width: Math.max(8, Math.round(Math.hypot(vx.x, vx.y))),
+          height: Math.max(8, Math.round(Math.hypot(vy.x, vy.y))),
+        };
+      };
 
+      let created;
       if (box.width < 6 && box.height < 6) {
         const local = applyMatrixToPoint(scopeInv, event.point);
-        createFrameLayer({
+        const size = localSize(320, 240);
+        created = createFrameLayer({
           x: local.x,
           y: local.y,
-          width: 320,
-          height: 240,
+          width: size.width,
+          height: size.height,
         });
       } else {
         const local = applyMatrixToPoint(scopeInv, { x: box.cx, y: box.cy });
-        createFrameLayer({
+        const size = localSize(box.width, box.height);
+        created = createFrameLayer({
           x: local.x,
           y: local.y,
-          width: Math.max(8, Math.round(box.width)),
-          height: Math.max(8, Math.round(box.height)),
+          width: size.width,
+          height: size.height,
         });
+      }
+      if (Math.abs(localRotation) > 1e-4) {
+        updateLayers([created.id], { rotation: localRotation });
       }
 
       state.setActiveTool('select');

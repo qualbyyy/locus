@@ -3,6 +3,7 @@ import {
   getActiveArtboard,
   getArtboardsCombinedBBox,
   getSceneArtboards,
+  setLastViewportCenter,
 } from '../../core/artboards';
 import { findLayerById, getParentWorldMatrix } from '../../core/layerTree';
 import { resolvePerformanceConfig } from '../../core/performance';
@@ -109,6 +110,7 @@ export function useCanvasViewport({
       scope.view.zoom = nextZoom;
       const after = scope.view.viewToProject(viewPoint);
       scope.view.center = scope.view.center.add(before.subtract(after));
+      setLastViewportCenter({ x: scope.view.center.x, y: scope.view.center.y });
 
       updateArtboardBorderWidth(rig);
       redrawOverlayFromRefs(rig);
@@ -186,6 +188,7 @@ export function useCanvasViewport({
     }
 
     if (changed) {
+      setLastViewportCenter({ x: scope.view.center.x, y: scope.view.center.y });
       redrawOverlayFromRefs(rig);
       scope.view.update();
       if (zoomChanged) {
@@ -250,6 +253,7 @@ export function useCanvasViewport({
         box.x + box.width / 2,
         box.y + box.height / 2
       );
+      setLastViewportCenter({ x: scope.view.center.x, y: scope.view.center.y });
       updateArtboardBorderWidth(rig);
       redrawOverlayFromRefs(rig);
       scope.view.update();
@@ -275,6 +279,7 @@ export function useCanvasViewport({
       const rig = rigRef.current;
       if (!rig) return;
       rig.scope.view.center = new rig.scope.Point(x, y);
+      setLastViewportCenter({ x, y });
       rig.scope.view.update();
       setViewTick((t) => t + 1);
     },
@@ -357,6 +362,7 @@ export function useCanvasViewport({
       ab.x + ab.width / 2,
       ab.y + ab.height / 2
     );
+    setLastViewportCenter({ x: scope.view.center.x, y: scope.view.center.y });
     updateArtboardBorderWidth(rig);
     redrawOverlayFromRefs(rig);
     scope.view.update();
@@ -505,6 +511,7 @@ export function useCanvasViewport({
         fitArtboard();
       } else {
         rig.scope.view.center = prevCenter;
+        setLastViewportCenter({ x: prevCenter.x, y: prevCenter.y });
         redrawOverlayFromRefs(rig);
         rig.scope.view.update();
         setViewTick((t) => t + 1);
@@ -601,6 +608,7 @@ export function useCanvasViewport({
       const rig = rigRef.current;
       if (!rig) return;
       rig.scope.view.center = new rig.scope.Point(x, y);
+      setLastViewportCenter({ x, y });
       redrawOverlayFromRefs(rig);
       rig.scope.view.update();
       setViewTick((t) => t + 1);

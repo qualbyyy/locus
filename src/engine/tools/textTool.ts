@@ -10,7 +10,9 @@ import {
   getScopeWorldMatrix,
 } from '../../core/layerTree';
 import { applyMatrixToPoint, invertMatrix } from '../../core/math';
+import { useSettingsStore } from '../../core/settings';
 import { useEditorStore } from '../../core/store';
+import { generatePlaceholderText } from '../../core/typography';
 import type { Layer, Point2D, TextLayer } from '../../core/types';
 import {
   beginTextPathHandleDrag,
@@ -181,7 +183,9 @@ export function createTextTool(): CanvasToolController {
       if (frameDragStart) {
         const dx = event.point.x - frameDragStart.x;
         const dy = event.point.y - frameDragStart.y;
-        if (Math.hypot(dx, dy) > 6) {
+        const zoom = Math.max(0.1, ctx.scope.view.zoom);
+        const minMarquee = Math.max(3, 6 / zoom);
+        if (Math.hypot(dx, dy) > minMarquee) {
           frameDragActive = true;
           ctx.redrawOverlay({
             marquee: {
@@ -243,13 +247,29 @@ export function createTextTool(): CanvasToolController {
         const localStart = applyMatrixToPoint(invScope, startWorld);
         const localEnd = applyMatrixToPoint(invScope, event.point);
         const dragW = Math.abs(localEnd.x - localStart.x);
+        const dragH = Math.abs(localEnd.y - localStart.y);
+        const zoom = Math.max(0.1, ctx.scope.view.zoom);
+        const minBoxW = Math.max(12, 24 / zoom);
+        const fontSize = 48;
+        const lineHeight = 1.2;
 
-        if (wasDrag && dragW >= 24) {
+        if (wasDrag && dragW >= minBoxW) {
+          const usePlaceholder =
+            useSettingsStore.getState().settings.areaTextPlaceholder;
           const created = createTextLayer({
             x: Math.round(Math.min(localStart.x, localEnd.x)),
             y: Math.round(Math.min(localStart.y, localEnd.y)),
             boxWidth: Math.round(dragW),
-            content: 'Текстовый блок',
+            fontSize,
+            lineHeight,
+            content: usePlaceholder
+              ? generatePlaceholderText(
+                  dragW,
+                  Math.max(dragH, fontSize * lineHeight),
+                  fontSize,
+                  lineHeight
+                )
+              : 'Текстовый блок',
             parentGroupId: state.editingGroupId,
           });
           ctx.startTextEditing(created.id, true);

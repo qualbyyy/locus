@@ -557,12 +557,68 @@ export function rotateLayersBy(layerIds: string[], deltaDeg: number): Scene {
   if (layerIds.length === 0) return useEditorStore.getState().scene;
   const idSet = new Set(layerIds);
   return commitScene((scene) => {
-    let changed = false;
+    const targets: Layer[] = [];
+    const collectTargets = (layers: Layer[], underTarget: boolean) => {
+      for (const layer of layers) {
+        const isTarget = idSet.has(layer.id) && !layer.locked;
+        if (isTarget && !underTarget) targets.push(layer);
+        if (isContainerLayer(layer)) {
+          collectTargets(layer.children, underTarget || isTarget);
+        }
+      }
+    };
+    collectTargets(scene.layers, false);
+    if (targets.length === 0) return scene;
+
+    if (targets.length === 1) {
+      const targetId = targets[0].id;
+      const nextLayers = mapLayerTree(scene.layers, (layer) =>
+        layer.id === targetId
+          ? { ...layer, rotation: layer.rotation + deltaDeg }
+          : layer
+      );
+      return { ...scene, layers: nextLayers };
+    }
+
+    const targetIds = new Set(targets.map((t) => t.id));
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const t of targets) {
+      const b = computeLayerBBoxWithMatrix(
+        t,
+        getParentWorldMatrix(scene.layers, t.id),
+        scene.layers
+      );
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    const pivotWorld = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    const rad = (deltaDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+
     const nextLayers = mapLayerTree(scene.layers, (layer) => {
-      if (!idSet.has(layer.id) || layer.locked) return layer;
-      changed = true;
-      return { ...layer, rotation: layer.rotation + deltaDeg };
+      if (!targetIds.has(layer.id)) return layer;
+      const parentM = getParentWorldMatrix(scene.layers, layer.id);
+      const worldPos = applyMatrixToPoint(parentM, { x: layer.x, y: layer.y });
+      const rx = worldPos.x - pivotWorld.x;
+      const ry = worldPos.y - pivotWorld.y;
+      const rotatedWorld = {
+        x: pivotWorld.x + rx * cos - ry * sin,
+        y: pivotWorld.y + rx * sin + ry * cos,
+      };
+      const localPos = applyMatrixToPoint(invertMatrix(parentM), rotatedWorld);
+      return {
+        ...layer,
+        x: localPos.x,
+        y: localPos.y,
+        rotation: layer.rotation + deltaDeg,
+      };
     });
-    return changed ? { ...scene, layers: nextLayers } : scene;
+    return { ...scene, layers: nextLayers };
   });
 }

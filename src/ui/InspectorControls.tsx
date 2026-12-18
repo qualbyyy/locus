@@ -11,8 +11,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  FlipHorizontal2,
-  FlipVertical2,
+  FlipHorizontal,
+  FlipVertical,
   Search,
   Trash2,
   Upload,
@@ -539,9 +539,11 @@ export function FontFamilySelect({
 export function TextContentField({
   value,
   onCommit,
+  onSelectionChange,
 }: {
   value: string;
   onCommit: (nextContent: string) => void;
+  onSelectionChange?: (range: { start: number; end: number } | null) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
@@ -562,6 +564,16 @@ export function TextContentField({
     }
   };
 
+  const emitSelection = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (end > start) {
+      onSelectionChange?.({ start, end });
+    } else {
+      onSelectionChange?.(null);
+    }
+  };
+
   return (
     <textarea
       rows={3}
@@ -572,6 +584,9 @@ export function TextContentField({
         setFocused(true);
       }}
       onChange={(e) => setDraft(e.target.value)}
+      onSelect={(e) => emitSelection(e.currentTarget)}
+      onKeyUp={(e) => emitSelection(e.currentTarget)}
+      onMouseUp={(e) => emitSelection(e.currentTarget)}
       onBlur={() => {
         setFocused(false);
         if (cancelledRef.current) {
@@ -678,7 +693,7 @@ export function AlignSection({
           onClick={() => onFlip(layerIds, 'horizontal')}
           className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
         >
-          <FlipHorizontal2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <FlipHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
         <button
           type="button"
@@ -686,7 +701,7 @@ export function AlignSection({
           onClick={() => onFlip(layerIds, 'vertical')}
           className="flex h-6 w-7 items-center justify-center rounded-lg border border-paper-border bg-paper-bg text-paper-ink hover:bg-paper-hover"
         >
-          <FlipVertical2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <FlipVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
       </div>
     </div>

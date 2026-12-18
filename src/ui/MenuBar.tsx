@@ -29,6 +29,7 @@ export interface MenuBarState {
   snapEnabled: boolean;
   snapToGuides: boolean;
   hasGuides: boolean;
+  canCopyGuidesToAllArtboards?: boolean;
   outlineMode: boolean;
   trimView?: boolean;
   presentationMode?: boolean;
@@ -111,6 +112,7 @@ export interface MenuBarActions {
   onToggleSnap: () => void;
   onToggleSnapToGuides: () => void;
   onClearGuides: () => void;
+  onCopyGuidesToAllArtboards?: () => void;
   onToggleOutline: () => void;
   onToggleTrimView?: () => void;
   onTogglePresentationMode?: () => void;
@@ -628,6 +630,11 @@ export function MenuBar({
           { label: 'Линии вылетов и охранной зоны', checked: state.showPrintMarks, onClick: actions.onTogglePrintMarks },
           { label: 'Привязка к направляющим', checked: state.snapToGuides, onClick: actions.onToggleSnapToGuides },
           { label: 'Очистить направляющие', disabled: !state.hasGuides, onClick: actions.onClearGuides },
+          {
+            label: 'Копировать направляющие на все артборды',
+            disabled: !state.canCopyGuidesToAllArtboards,
+            onClick: () => actions.onCopyGuidesToAllArtboards?.(),
+          },
           { type: 'sep' },
           { label: 'Показать сетку', checked: state.showGrid, onClick: actions.onToggleGrid },
           { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },

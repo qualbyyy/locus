@@ -197,6 +197,8 @@ export function applyDraftToPaper(
     } else if (
       merged.type === 'text' &&
       ('boxWidth' in patch ||
+        'fontSize' in patch ||
+        'spans' in patch ||
         (merged.pathId &&
           ('pathOffset' in patch ||
             'pathBaselineOffset' in patch ||

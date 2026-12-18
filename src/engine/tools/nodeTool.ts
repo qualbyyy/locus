@@ -1,4 +1,5 @@
 import {
+  deleteAnchor,
   insertAnchorOnSegment,
   toggleAnchorSmooth,
   updatePathSubpaths,
@@ -204,11 +205,20 @@ export function createNodeTool(): CanvasToolController {
           const anchor = sp?.anchors[hitNode.anchorIndex];
           if (sp && anchor) {
             if (hitNode.kind === 'anchor' && event.detail >= 2) {
-              toggleAnchorSmooth(
-                targetLayer.id,
-                hitNode.subpathIndex,
-                hitNode.anchorIndex
-              );
+              if (event.altKey) {
+                toggleAnchorSmooth(
+                  targetLayer.id,
+                  hitNode.subpathIndex,
+                  hitNode.anchorIndex
+                );
+              } else {
+                deleteAnchor(
+                  targetLayer.id,
+                  hitNode.subpathIndex,
+                  hitNode.anchorIndex,
+                  { preserveCurve: true }
+                );
+              }
               drag = null;
               return;
             }

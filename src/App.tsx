@@ -387,6 +387,7 @@ export function App() {
     handleToggleSnap: cmds.handleToggleSnap,
     handleToggleSnapToGuides: cmds.handleToggleSnapToGuides,
     handleClearGuides: cmds.handleClearGuides,
+    handleCopyGuidesToAllArtboards: cmds.handleCopyGuidesToAllArtboards,
     setOutlineMode: modals.setOutlineMode,
     onToggleTrimView: () => setTrimView(!trimView),
     onTogglePresentationMode: modals.togglePresentationMode,
@@ -424,7 +425,9 @@ export function App() {
     showRightCard,
   });
 
-  const hasGroupSel = selectedLayers.some((l) => l.type === 'group');
+  const hasGroupSel = selectedLayers.some(
+    (l) => l.type === 'group' || (l.type === 'path' && !l.locked && l.subpaths.length > 1)
+  );
   const hasTextSel = selectedLayers.some((l) => l.type === 'text');
   const pathCountSel = selectedLayers.filter((l) => l.type === 'path').length;
   const singleSelectedLayer = selectedLayers.length === 1 ? selectedLayers[0] : null;

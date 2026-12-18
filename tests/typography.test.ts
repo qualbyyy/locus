@@ -2,7 +2,22 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTextLayer, resetDocument } from '../src/core/commands';
+import {
+  clearTextSpanStyle,
+  createShapeLayer,
+  createTextLayer,
+  createTextOnPathFromShape,
+  detachTextFromPath,
+  resetDocument,
+  undoCommand,
+  updateLayers,
+  updateTextSpanStyle,
+} from '../src/core/commands';
+import {
+  adjustSpansForTextEdit,
+  resolveRangeTextStyle,
+  sliceTextIntoStyledRuns,
+} from '../src/core/textSpans';
 import {
   clearProjectFonts,
   getFontUrl,
@@ -20,8 +35,13 @@ import {
   useSettingsStore,
 } from '../src/core/settings';
 import { useEditorStore } from '../src/core/store';
+import type { TextLayer } from '../src/core/types';
 import { applyThemeToDom } from '../src/core/themes';
-import { FONT_PRESETS, getFontStacks } from '../src/core/typography';
+import {
+  FONT_PRESETS,
+  generatePlaceholderText,
+  getFontStacks,
+} from '../src/core/typography';
 import { convertTextLayerToOutlines } from '../src/engine/textOutlines';
 import { buildLocusArchive, parseLocusArchive } from '../src/export/projectFile';
 import { sceneToAiBytes } from '../src/export/toAi';
@@ -196,5 +216,129 @@ describe('Honest Italic font support', () => {
     expect(JSON.stringify(italicOutlines!.subpaths)).not.toBe(
       JSON.stringify(uprightOutlines!.subpaths)
     );
+  });
+});
+
+describe('Placeholder text and text-on-path detach', () => {
+  it('generates non-empty Russian editorial placeholder text ending with punctuation', () => {
+    const text = generatePlaceholderText(480, 320, 20, 1.4);
+    expect(text.trim().length).toBeGreaterThan(0);
+    expect(text).toMatch(/[А-Яа-яЁё]/);
+    expect(text).toMatch(/[.!?…]$/);
+  });
+
+  it('produces longer placeholder text for larger boxes', () => {
+    const small = generatePlaceholderText(200, 100, 16, 1.4);
+    const wider = generatePlaceholderText(600, 100, 16, 1.4);
+    const taller = generatePlaceholderText(200, 600, 16, 1.4);
+    const large = generatePlaceholderText(600, 600, 16, 1.4);
+    expect(wider.length).toBeGreaterThan(small.length);
+    expect(taller.length).toBeGreaterThan(small.length);
+    expect(large.length).toBeGreaterThan(small.length);
+  });
+
+  it('returns a valid short phrase for tiny boxes', () => {
+    const tiny = generatePlaceholderText(10, 5, 24, 1.2);
+    expect(tiny).toMatch(/[А-Яа-яЁё]/);
+    expect(tiny).toMatch(/[.!?…]$/);
+    expect(tiny.length).toBeLessThanOrEqual(20);
+  });
+
+  it('keeps detached centered text-on-path near the host path horizontal center', () => {
+    resetDocument({ name: 'Detach Test', width: 800, height: 800 });
+    const host = createShapeLayer({
+      preset: 'ellipse',
+      x: 400,
+      y: 400,
+      width: 240,
+      height: 240,
+      fill: null,
+      stroke: { color: '#1c1b1a', width: 2 },
+    });
+    const onPath = createTextOnPathFromShape(host.id, {
+      content: 'AROUND CIRCLE',
+      fontSize: 24,
+      baselineOffset: 16,
+      arc: 'top',
+    })!;
+    expect(onPath.pathId).toBe(host.id);
+
+    const detached = detachTextFromPath(onPath.id);
+    expect(detached).not.toBeNull();
+    expect(detached!.pathId).toBeUndefined();
+    expect(Math.abs(detached!.x - host.x)).toBeLessThanOrEqual(30);
+    expect(detached!.x).toBeGreaterThan(host.x - 120 + 60);
+  });
+});
+
+describe('Per-selection rich text styling (TextLayer.spans)', () => {
+  it('styles individual substring color/fontSize/weight, adjusts indices on text edit, exports <tspan> to SVG, and undoes in 1 step', async () => {
+    resetDocument({ name: 'Spans Test', width: 800, height: 600 });
+    const layer = createTextLayer({
+      x: 100,
+      y: 120,
+      content: 'Привет мир сегодня',
+      fontFamily: 'Inter',
+      fontSize: 32,
+      fontWeight: 400,
+      fill: '#1c1b1a',
+    });
+
+    // Style just "мир" (indices 7..10) with red color, larger fontSize, and Bold 700
+    const styled = updateTextSpanStyle(layer.id, 7, 10, {
+      fill: '#ef4444',
+      fontSize: 52,
+      fontWeight: 700,
+    });
+    expect(styled).not.toBeNull();
+    expect(styled!.spans).toHaveLength(1);
+    expect(styled!.spans![0]).toMatchObject({
+      start: 7,
+      end: 10,
+      fill: '#ef4444',
+      fontSize: 52,
+      fontWeight: 700,
+    });
+
+    // Resolve style for selected range vs unstyled prefix
+    const midStyle = resolveRangeTextStyle(styled!, 7, 10);
+    expect(midStyle.fill).toBe('#ef4444');
+    expect(midStyle.fontSize).toBe(52);
+    expect(midStyle.fontWeight).toBe(700);
+    expect(midStyle.hasCustomStyle).toBe(true);
+
+    const runs = sliceTextIntoStyledRuns(styled!, styled!.content, 0);
+    expect(runs.map((r) => r.text)).toEqual(['Привет ', 'мир', ' сегодня']);
+    expect(runs[0].fontSize).toBe(32);
+    expect(runs[1].fontSize).toBe(52);
+    expect(runs[1].fill).toBe('#ef4444');
+
+    // SVG export emits styled <tspan>
+    const svg = await sceneToSvg(useEditorStore.getState().scene);
+    expect(svg).toContain('<tspan');
+    expect(svg).toContain('font-size="52"');
+    expect(svg).toContain('font-weight="700"');
+
+    // Editing content shifts span offsets automatically
+    updateLayers([layer.id], { content: 'Эй! Привет мир сегодня' });
+    const afterEdit = useEditorStore
+      .getState()
+      .scene.layers.find((l) => l.id === layer.id) as TextLayer;
+    expect(afterEdit.spans).toHaveLength(1);
+    expect(afterEdit.content.slice(afterEdit.spans![0].start, afterEdit.spans![0].end)).toBe('мир');
+
+    // Pure diff helper handles deletion inside styled text cleanly
+    const shrunk = adjustSpansForTextEdit(afterEdit.spans, afterEdit.content, 'Эй! Привет  сегодня');
+    expect(shrunk).toBeUndefined();
+
+    // Clear span style & undo
+    undoCommand(); // revert content edit
+    const cleared = clearTextSpanStyle(layer.id, 7, 10);
+    expect(cleared!.spans).toBeUndefined();
+    undoCommand(); // restore span
+    const restored = useEditorStore
+      .getState()
+      .scene.layers.find((l) => l.id === layer.id) as TextLayer;
+    expect(restored.spans).toHaveLength(1);
   });
 });

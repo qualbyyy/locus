@@ -16,6 +16,7 @@ import {
   applyMatrixToPoint,
   applyMatrixToVector,
   centerSubPathsAtOrigin,
+  getLayerMatrix,
   invertMatrix,
   type Matrix2D,
 } from '../math';
@@ -182,6 +183,51 @@ export function booleanLayers(
   return newLayer;
 }
 
+function splitPathLayerByGlyphGroups(
+  layer: PathLayer
+): Array<{ result: BooleanResult; label: string }> | null {
+  const groups = layer.glyphGroups;
+  if (!groups || groups.length < 2) return null;
+  const totalCount = groups.reduce((sum, g) => sum + g.count, 0);
+  if (totalCount !== layer.subpaths.length) return null;
+
+  const layerM = getLayerMatrix(layer);
+  const out: Array<{ result: BooleanResult; label: string }> = [];
+  let cursor = 0;
+
+  for (const g of groups) {
+    const slice = layer.subpaths.slice(cursor, cursor + g.count);
+    cursor += g.count;
+    if (slice.length === 0) continue;
+
+    const localSubpaths: SubPath[] = slice.map((sp) => ({
+      closed: sp.closed,
+      anchors: sp.anchors.map((a) => {
+        const pt = applyMatrixToPoint(layerM, { x: a.x, y: a.y });
+        return {
+          x: pt.x,
+          y: pt.y,
+          handleIn: applyMatrixToVector(layerM, a.handleIn),
+          handleOut: applyMatrixToVector(layerM, a.handleOut),
+          smooth: a.smooth,
+        };
+      }),
+    }));
+    const { subpaths, offset } = centerSubPathsAtOrigin(localSubpaths);
+    out.push({
+      label: g.char.trim() || 'Буква',
+      result: {
+        x: offset.x,
+        y: offset.y,
+        subpaths,
+        fillRule: subpaths.length > 1 ? 'evenodd' : layer.fillRule,
+      },
+    });
+  }
+
+  return out.length >= 2 ? out : null;
+}
+
 export function splitCompoundPathLayers(layerIds: string[]): PathLayer[] {
   if (layerIds.length === 0) return [];
   const state = useEditorStore.getState();
@@ -197,13 +243,20 @@ export function splitCompoundPathLayers(layerIds: string[]): PathLayer[] {
   const createdAll: PathLayer[] = [];
 
   for (const layer of targets) {
-    const parts = computeSplitCompoundPath(layer);
-    if (parts.length < 2) continue;
+    const byGlyphs = splitPathLayerByGlyphGroups(layer);
+    const items: Array<{ part: BooleanResult; name: string }> = byGlyphs
+      ? byGlyphs.map((g) => ({ part: g.result, name: g.label }))
+      : computeSplitCompoundPath(layer).map((part, idx) => ({
+          part,
+          name: `${layer.name} · ${idx + 1}`,
+        }));
+
+    if (items.length < 2) continue;
 
     splitSourceIds.add(layer.id);
-    const createdForLayer = parts.map((part, idx): PathLayer => ({
+    const createdForLayer = items.map(({ part, name }): PathLayer => ({
       id: createLayerId('path'),
-      name: `${layer.name} · ${idx + 1}`,
+      name,
       type: 'path',
       visible: layer.visible,
       locked: false,
@@ -213,10 +266,12 @@ export function splitCompoundPathLayers(layerIds: string[]): PathLayer[] {
       scaleX: 1,
       scaleY: 1,
       opacity: layer.opacity,
+      ...(layer.blendMode ? { blendMode: layer.blendMode } : {}),
       subpaths: part.subpaths,
       fillRule: part.fillRule,
       fill: clonePaint(layer.fill),
       stroke: cloneStroke(layer.stroke),
+      ...(layer.paintOrder ? { paintOrder: layer.paintOrder } : {}),
       ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
     }));
     splitMap.set(layer.id, createdForLayer);

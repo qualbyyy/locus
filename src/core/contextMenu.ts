@@ -37,6 +37,8 @@ export interface ContextMenuTarget {
   layerIds: string[];
   hasCopiedLayers: boolean;
   hasGroupSelected?: boolean;
+  hasCompoundPathSelected?: boolean;
+  hasOutlinedTextSelected?: boolean;
   aiDisabled?: boolean;
   toolbarPosition?: 'left' | 'right' | 'floating';
   toolbarOrientation?: 'vertical' | 'horizontal';
@@ -172,7 +174,13 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
       { id: 'duplicate', label: 'Дублировать' },
       { id: 'delete', label: 'Удалить', separatorBefore: true },
       { id: 'group', label: 'Сгруппировать', separatorBefore: true },
-      ...(target.hasGroupSelected ? [{ id: 'ungroup' as const, label: 'Разгруппировать' }] : []),
+      ...(target.hasGroupSelected
+        ? [{ id: 'ungroup' as const, label: 'Разгруппировать' }]
+        : target.hasOutlinedTextSelected
+          ? [{ id: 'ungroup' as const, label: 'Разгруппировать по буквам' }]
+          : target.hasCompoundPathSelected
+            ? [{ id: 'ungroup' as const, label: 'Разгруппировать контуры' }]
+            : []),
       { id: 'bringForward', label: 'Переместить вперёд', separatorBefore: true },
       { id: 'sendBackward', label: 'Переместить назад' },
       { id: 'recolor', label: 'Перекрасить…', separatorBefore: true },

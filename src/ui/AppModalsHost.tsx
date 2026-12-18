@@ -261,6 +261,18 @@ export function AppModalsHost({
             hasGroupSelected: contextMenu.layerIds.some(
               (id) => findLayerById(scene.layers, id)?.type === 'group'
             ),
+            hasOutlinedTextSelected: contextMenu.layerIds.some((id) => {
+              const l = findLayerById(scene.layers, id);
+              return (
+                l?.type === 'path' &&
+                !l.locked &&
+                Boolean(l.glyphGroups && l.glyphGroups.length > 1)
+              );
+            }),
+            hasCompoundPathSelected: contextMenu.layerIds.some((id) => {
+              const l = findLayerById(scene.layers, id);
+              return l?.type === 'path' && !l.locked && l.subpaths.length > 1;
+            }),
             aiDisabled,
             toolbarPosition,
             toolbarOrientation,

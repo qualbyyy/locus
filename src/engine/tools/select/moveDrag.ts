@@ -1,4 +1,4 @@
-import { getActiveArtboard } from '../../../core/artboards';
+import { getActiveArtboard, getSceneArtboards } from '../../../core/artboards';
 import { duplicateLayers } from '../../../core/commands';
 import { getScopeLayers, getScopeWorldMatrix } from '../../../core/layerTree';
 import {
@@ -90,6 +90,22 @@ export function updateMoveDrag(
       width: drag.initialWorldBBox.width,
       height: drag.initialWorldBBox.height,
     };
+    const artboards = getSceneArtboards(state.scene);
+    const allGuides = state.scene.guides ?? [];
+    const manualGuides =
+      artboards.length > 1
+        ? allGuides.filter((g) => {
+            if (!g.artboardId || g.artboardId === ab.id) return true;
+            const owner = artboards.find((a) => a.id === g.artboardId);
+            if (!owner) return true;
+            return (
+              movingBox.x <= owner.x + owner.width &&
+              movingBox.x + movingBox.width >= owner.x &&
+              movingBox.y <= owner.y + owner.height &&
+              movingBox.y + movingBox.height >= owner.y
+            );
+          })
+        : allGuides;
     const snap = snapBoundsMove(
       movingBox,
       drag.otherWorldBoxes,
@@ -100,7 +116,7 @@ export function updateMoveDrag(
         snapToObjects: settings.snapToObjects,
         snapToArtboard: settings.snapToArtboard,
         snapToGuides: settings.snapToGuides && settings.showGuides,
-        manualGuides: state.scene.guides,
+        manualGuides,
         layoutGrid: ab.layoutGrid,
         thresholdWorld:
           settings.snapThreshold / Math.max(0.05, ctx.scope.view.zoom),

@@ -1,6 +1,6 @@
 [package]
 name = "locus"
-version = "26.12.11"
+version = "26.12.12"
 description = "Locus — automated vector editor"
 authors = ["qualbyy"]
 license-file = "../LICENSE"

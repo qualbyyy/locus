@@ -1,12 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   clearClipboard,
   copyLayerStyle,
   copySelectedLayers,
   pasteLayers,
+  pasteLayersFromJson,
   pasteLayerStyle,
 } from '../src/core/clipboard';
 import {
+  addArtboard,
   booleanLayers,
   convertTextLayersToOutlines,
   createShapeLayer,
@@ -18,6 +20,12 @@ import {
   undoCommand,
   updateLayers,
 } from '../src/core/commands';
+import {
+  findArtboardForLayer,
+  getSceneArtboards,
+  setLastViewportCenter,
+} from '../src/core/artboards';
+import { buildContextMenuModel } from '../src/core/contextMenu';
 import {
   DEFAULT_SETTINGS,
   loadSceneDraft,
@@ -47,6 +55,10 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
     resetDocument({ name: 'Stage 3.6 Test', width: 1080, height: 1080 });
     useEditorStore.getState().setActiveTool('select');
     useEditorStore.getState().setSelectedIds([]);
+  });
+
+  afterEach(() => {
+    setLastViewportCenter(null);
   });
 
   it('applies 4 theme presets, custom accent hover and custom canvas background to DOM', () => {
@@ -325,5 +337,128 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
 
     expect(typeof booleanLayers).toBe('function');
     expect(typeof convertTextLayersToOutlines).toBe('function');
+  });
+
+  it('syncs activeArtboardId to the artboard containing newly selected layers', () => {
+    const ab2 = addArtboard({ name: 'Artboard 2' });
+    const ab3 = addArtboard({ name: 'Artboard 3' });
+    const layerOnAb3 = createShapeLayer({
+      preset: 'rect',
+      x: ab3.x + ab3.width / 2,
+      y: ab3.y + ab3.height / 2,
+      width: 60,
+      height: 60,
+    });
+    expect(useEditorStore.getState().scene.artboards).toHaveLength(3);
+    useEditorStore.getState().setActiveArtboardId(ab2.id);
+    expect(useEditorStore.getState().activeArtboardId).toBe(ab2.id);
+
+    useEditorStore.getState().setSelectedIds([layerOnAb3.id]);
+    expect(useEditorStore.getState().activeArtboardId).toBe(ab3.id);
+  });
+
+  it('pastes a shape onto the active artboard at the corresponding position', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    const ab2 = addArtboard({ name: 'Artboard 2' });
+    useEditorStore.getState().setActiveArtboardId(ab1.id);
+    const shape = createShapeLayer({
+      preset: 'rect',
+      x: ab1.x + 120,
+      y: ab1.y + 80,
+      width: 40,
+      height: 40,
+    });
+    expect(copySelectedLayers([shape.id])).toBe(1);
+    useEditorStore.getState().setActiveArtboardId(ab2.id);
+    const [pasted] = pasteLayers();
+    expect(pasted).toBeDefined();
+    expect(pasted.x).toBe(ab2.x + 120);
+    expect(pasted.y).toBe(ab2.y + 80);
+    expect(useEditorStore.getState().activeArtboardId).toBe(ab2.id);
+    expect(findArtboardForLayer(useEditorStore.getState().scene, pasted.id)?.id).toBe(ab2.id);
+  });
+
+  it('pastes onto the artboard under the viewport when panning away from the source', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    const ab2 = addArtboard({ name: 'Artboard 2' });
+    useEditorStore.getState().setActiveArtboardId(ab1.id);
+    const shape = createShapeLayer({
+      preset: 'rect',
+      x: ab1.x + 120,
+      y: ab1.y + 80,
+      width: 40,
+      height: 40,
+    });
+    expect(copySelectedLayers([shape.id])).toBe(1);
+    expect(useEditorStore.getState().activeArtboardId).toBe(ab1.id);
+
+    setLastViewportCenter({ x: ab2.x + ab2.width / 2, y: ab2.y + ab2.height / 2 });
+    try {
+      const [pasted] = pasteLayers();
+      expect(pasted).toBeDefined();
+      expect(pasted.x).toBe(ab2.x + 120);
+      expect(pasted.y).toBe(ab2.y + 80);
+      expect(useEditorStore.getState().activeArtboardId).toBe(ab2.id);
+      expect(findArtboardForLayer(useEditorStore.getState().scene, pasted.id)?.id).toBe(ab2.id);
+    } finally {
+      setLastViewportCenter(null);
+    }
+  });
+
+  it('restores and pastes valid locus/layers JSON even after clearing clipboard', () => {
+    const ab1 = getSceneArtboards(useEditorStore.getState().scene)[0];
+    const shape = createShapeLayer({
+      preset: 'rect',
+      x: 100,
+      y: 100,
+      width: 40,
+      height: 40,
+    });
+    const payload = JSON.stringify({
+      kind: 'locus/layers',
+      version: 1,
+      layers: [shape],
+      sourceArtboard: {
+        id: ab1.id,
+        x: ab1.x,
+        y: ab1.y,
+        width: ab1.width,
+        height: ab1.height,
+      },
+    });
+    expect(copySelectedLayers([shape.id])).toBe(1);
+    clearClipboard();
+    const pasted = pasteLayersFromJson(payload);
+    expect(pasted).toHaveLength(1);
+    expect(pasted[0].id).not.toBe(shape.id);
+    expect(pasted[0].x).toBe(116);
+    expect(pasted[0].y).toBe(116);
+    const layers = useEditorStore.getState().scene.layers;
+    expect(layers).toHaveLength(2);
+    expect(layers[1].id).toBe(pasted[0].id);
+  });
+
+  it('exposes per-letter and compound-contour ungroup labels in context menu model', () => {
+    const outlinedItems = buildContextMenuModel({
+      area: 'layer',
+      layerIds: ['outlined'],
+      hasCopiedLayers: false,
+      hasOutlinedTextSelected: true,
+    });
+    expect(outlinedItems.find((item) => item.id === 'ungroup')).toMatchObject({
+      id: 'ungroup',
+      label: 'Разгруппировать по буквам',
+    });
+
+    const compoundItems = buildContextMenuModel({
+      area: 'layer',
+      layerIds: ['compound'],
+      hasCopiedLayers: false,
+      hasCompoundPathSelected: true,
+    });
+    expect(compoundItems.find((item) => item.id === 'ungroup')).toMatchObject({
+      id: 'ungroup',
+      label: 'Разгруппировать контуры',
+    });
   });
 });

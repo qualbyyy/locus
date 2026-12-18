@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { copySelectedLayers } from '../core/clipboard';
+import { getActiveArtboard } from '../core/artboards';
 import {
   addArtboard,
   attachTextToPath,
@@ -13,6 +14,7 @@ import {
   clearGuides,
   combineCompoundPathLayers,
   convertTextLayersToOutlines,
+  copyGuidesToAllArtboards,
   createCircleTextPreset,
   createClipMaskFromSelection,
   createTextOnPathFromShape,
@@ -66,6 +68,42 @@ import { useTutorialStore } from '../tutorial/store';
 import { isVectorEffectKind, type EffectTarget } from '../ui/inspector/EffectControls';
 import type { SettingsTabId } from '../ui/SettingsModal';
 import type { AppContextMenuState } from './useAppModals';
+
+function formatArtboardCount(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} артборд`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} артборда`;
+  }
+  return `${count} артбордов`;
+}
+
+export function copyActiveArtboardGuides(showNotice: (message: string) => void): void {
+  const st = useEditorStore.getState();
+  const activeAb = getActiveArtboard(st.scene, st.activeArtboardId);
+  const guides = st.scene.guides ?? [];
+  const sourceGuides = guides.filter(
+    (g) =>
+      g.artboardId === activeAb.id ||
+      (!g.artboardId &&
+        (g.orientation === 'vertical'
+          ? g.position >= activeAb.x && g.position <= activeAb.x + activeAb.width
+          : g.position >= activeAb.y && g.position <= activeAb.y + activeAb.height))
+  );
+  if (sourceGuides.length === 0) {
+    showNotice('На активном артборде нет направляющих');
+    return;
+  }
+  const result = copyGuidesToAllArtboards(activeAb.id);
+  if (result.copiedCount === 0) {
+    showNotice('Направляющие уже скопированы на все артборды');
+    return;
+  }
+  showNotice(
+    `Направляющие скопированы на ${formatArtboardCount(result.targetArtboardCount)}`
+  );
+}
 
 function findEditableElement(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof HTMLElement)) return null;
@@ -244,6 +282,10 @@ export function useCanvasCommands({
   const handleClearGuides = useCallback(() => {
     clearGuides();
     showNotice('Направляющие очищены');
+  }, [showNotice]);
+
+  const handleCopyGuidesToAllArtboards = useCallback(() => {
+    copyActiveArtboardGuides(showNotice);
   }, [showNotice]);
 
   const handleToggleSnap = useCallback(() => {
@@ -899,6 +941,7 @@ export function useCanvasCommands({
     handleTogglePrintMarks,
     handleToggleSnapToGuides,
     handleClearGuides,
+    handleCopyGuidesToAllArtboards,
     handleToggleSnap,
     handleRestoreDraft,
     handleToggleLock,

@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTextLayer, resetDocument } from '../src/core/commands';
 import { computeLayerLocalBBox } from '../src/core/math';
+import { useEditorStore } from '../src/core/store';
 import type { TextLayer } from '../src/core/types';
 import { applyTextTransform, layoutTextLayer } from '../src/engine/textLayout';
+import {
+  startTransformDrag,
+  updateResizeSingleDrag,
+  type ResizeSingleDragMode,
+} from '../src/engine/tools/select/transformDrag';
 
 function makeLayer(overrides: Partial<TextLayer> = {}): TextLayer {
   return createTextLayer({
@@ -87,5 +93,56 @@ describe('Text layout engine (Area Type, soft hyphen, justify, textTransform)', 
     expect(box.x).toBeCloseTo(-80, 4);
     expect(box.width).toBeCloseTo(160, 4);
     expect(layer.content).toBe('короткий текст для блока');
+  });
+
+  it('resizes free text by corner or side handle via boxWidth without stretching scaleX/scaleY, and scales fontSize on Shift', () => {
+    const layer = makeLayer({
+      x: 100,
+      y: 100,
+      content: 'Длинный заголовок для переноса на несколько строк',
+      fontSize: 24,
+      align: 'left',
+    });
+    const scene = useEditorStore.getState().scene;
+
+    // Corner handle (se) without Shift should change boxWidth (reflow wrapping), NOT stretch scaleX/scaleY
+    const cornerDrag = startTransformDrag(
+      'se',
+      { x: 400, y: 130 },
+      scene,
+      null,
+      [layer],
+      [layer]
+    ) as ResizeSingleDragMode;
+    const cornerRes = updateResizeSingleDrag(cornerDrag, {
+      point: { x: 260, y: 180 },
+      startPoint: { x: 400, y: 130 },
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      detail: 1,
+    });
+    const cornerPatch = cornerRes.get(layer.id) as Partial<TextLayer> | undefined;
+    expect(cornerPatch).toBeDefined();
+    expect(cornerPatch!.boxWidth).toBe(160);
+    expect(cornerPatch!.scaleX).toBeUndefined();
+    expect(cornerPatch!.scaleY).toBeUndefined();
+
+    // Corner handle (se) WITH Shift scales fontSize proportionally instead of distorting scaleX/scaleY
+    const shiftRes = updateResizeSingleDrag(cornerDrag, {
+      point: { x: 700, y: 200 },
+      startPoint: { x: 400, y: 130 },
+      shiftKey: true,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      detail: 1,
+    });
+    const shiftPatch = shiftRes.get(layer.id) as Partial<TextLayer> | undefined;
+    expect(shiftPatch).toBeDefined();
+    expect(shiftPatch!.fontSize).toBeGreaterThan(24);
+    expect(shiftPatch!.scaleX).toBeUndefined();
+    expect(shiftPatch!.scaleY).toBeUndefined();
   });
 });

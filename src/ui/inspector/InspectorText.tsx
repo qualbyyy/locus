@@ -11,13 +11,17 @@ import {
 } from 'lucide-react';
 import {
   applyTextStyle,
+  clearTextSpanStyle,
   createTextStyle,
   detachTextStyle,
+  updateTextSpanStyle,
   type TextCaseMode,
   type TextSplitMode,
 } from '../../core/commands';
 import { hasItalicFont, subscribeFonts } from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
+import { resolveRangeTextStyle } from '../../core/textSpans';
+import { generatePlaceholderText } from '../../core/typography';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
 import { Checkbox, ScrubPill, Select, Slider } from '../controls';
 import { HintTooltip } from '../HintTooltip';
@@ -99,8 +103,38 @@ export function InspectorText({
   const canSplitChars = Array.from(layer.content || '').filter((c) => c.trim().length > 0).length >= 2;
   const textStroke = layer.stroke ?? null;
   const textStyles = useEditorStore((s) => s.scene.textStyles);
-  const italicAvailable = hasItalicFont(layer.fontFamily);
-  const isItalic = italicAvailable && layer.fontStyle === 'italic';
+  const textSelection = useEditorStore((s) => s.textSelection);
+  const setTextSelection = useEditorStore((s) => s.setTextSelection);
+  const activeRange = Boolean(
+    textSelection &&
+      textSelection.layerId === layer.id &&
+      textSelection.end > textSelection.start &&
+      textSelection.start < layer.content.length
+  );
+  const rangeStart = activeRange
+    ? Math.max(0, Math.min(textSelection!.start, layer.content.length))
+    : 0;
+  const rangeEnd = activeRange
+    ? Math.max(rangeStart, Math.min(textSelection!.end, layer.content.length))
+    : 0;
+  const rangeStyle = activeRange
+    ? resolveRangeTextStyle(layer, rangeStart, rangeEnd)
+    : null;
+  const rangeSnippet = activeRange
+    ? layer.content
+        .slice(rangeStart, rangeEnd)
+        .replace(/\r?\n/g, ' ')
+        .slice(0, 20) + (rangeEnd - rangeStart > 20 ? '…' : '')
+    : '';
+  const effectiveFontFamily = rangeStyle ? rangeStyle.fontFamily : layer.fontFamily;
+  const effectiveFontWeight = rangeStyle ? rangeStyle.fontWeight : layer.fontWeight;
+  const effectiveFontStyle = rangeStyle ? rangeStyle.fontStyle : layer.fontStyle;
+  const effectiveFontSize = rangeStyle ? rangeStyle.fontSize : layer.fontSize;
+  const effectiveLetterSpacing = rangeStyle
+    ? rangeStyle.letterSpacing
+    : layer.letterSpacing ?? 0;
+  const italicAvailable = hasItalicFont(effectiveFontFamily);
+  const isItalic = italicAvailable && effectiveFontStyle === 'italic';
 
   return (
     <div
@@ -147,25 +181,84 @@ export function InspectorText({
         <span className="text-[11px] font-medium text-paper-muted">
           Типографика
         </span>
-        <button
-          type="button"
-          onClick={() => onEditTextOnCanvas(layer.id)}
-          className="text-[11px] text-paper-accent hover:underline"
-        >
-          Редактировать на холсте
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            title="Заполнить блок осмысленным текстом-заглушкой под его ширину"
+            onClick={() =>
+              onUpdateLayers([layer.id], {
+                content: generatePlaceholderText(
+                  layer.boxWidth ?? 320,
+                  Math.max(120, layer.fontSize * layer.lineHeight * 3),
+                  layer.fontSize,
+                  layer.lineHeight
+                ),
+              })
+            }
+            className="text-[11px] text-paper-muted hover:text-paper-accent hover:underline"
+          >
+            Рыба-текст
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditTextOnCanvas(layer.id)}
+            className="text-[11px] text-paper-accent hover:underline"
+          >
+            Редактировать на холсте
+          </button>
+        </div>
       </div>
 
       <TextContentField
         value={layer.content}
         onCommit={(content) => onUpdateLayers([layer.id], { content })}
+        onSelectionChange={(range) =>
+          setTextSelection(range ? { layerId: layer.id, ...range } : null)
+        }
       />
+
+      {activeRange ? (
+        <div className="flex items-center gap-1.5 rounded-lg border border-paper-accent/40 bg-paper-accent/10 px-2 py-1.5 text-[11px]">
+          <span className="min-w-0 flex-1 truncate text-paper-ink">
+            «{rangeSnippet}»
+          </span>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => clearTextSpanStyle(layer.id, rangeStart, rangeEnd)}
+            className="shrink-0 text-paper-accent hover:underline"
+          >
+            Сбросить
+          </button>
+          <button
+            type="button"
+            title="Снять выделение"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setTextSelection(null)}
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
+          >
+            ×
+          </button>
+        </div>
+      ) : layer.spans && layer.spans.length > 0 ? (
+        <div className="flex items-center justify-between gap-1.5 text-[10.5px] text-paper-muted">
+          <span>Фрагментов со стилем: {layer.spans.length}</span>
+          <button
+            type="button"
+            onClick={() => clearTextSpanStyle(layer.id, 0, layer.content.length)}
+            className="shrink-0 text-paper-accent hover:underline"
+          >
+            Сбросить стили
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Шрифт</span>
         <FontFamilySelect
-          value={layer.fontFamily}
+          value={effectiveFontFamily}
           onHoverFamily={(family) => {
+            if (activeRange) return;
             useEditorStore
               .getState()
               .setLivePreview(
@@ -184,12 +277,23 @@ export function InspectorText({
           }}
           onChange={(fontFamily) => {
             useEditorStore.getState().setLivePreview(null);
-            onUpdateLayers([layer.id], {
-              fontFamily,
-              ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily)
-                ? { fontStyle: 'normal' }
-                : {}),
-            });
+            const nextFontStyle =
+              effectiveFontStyle === 'italic' && !hasItalicFont(fontFamily)
+                ? 'normal'
+                : undefined;
+            if (activeRange) {
+              updateTextSpanStyle(layer.id, rangeStart, rangeEnd, {
+                fontFamily,
+                ...(nextFontStyle ? { fontStyle: nextFontStyle } : {}),
+              });
+            } else {
+              onUpdateLayers([layer.id], {
+                fontFamily,
+                ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily)
+                  ? { fontStyle: 'normal' }
+                  : {}),
+              });
+            }
           }}
           onUploadFont={onUploadFont}
         />
@@ -199,14 +303,22 @@ export function InspectorText({
         <span className="text-[11px] text-paper-muted">Начертание</span>
         <div className="flex gap-1">
           <SegmentedButton
-            active={layer.fontWeight === 400}
+            active={effectiveFontWeight === 400}
             label="Regular 400"
-            onClick={() => onUpdateLayers([layer.id], { fontWeight: 400 })}
+            onClick={() =>
+              activeRange
+                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fontWeight: 400 })
+                : onUpdateLayers([layer.id], { fontWeight: 400 })
+            }
           />
           <SegmentedButton
-            active={layer.fontWeight === 700}
+            active={effectiveFontWeight === 700}
             label="Bold 700"
-            onClick={() => onUpdateLayers([layer.id], { fontWeight: 700 })}
+            onClick={() =>
+              activeRange
+                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fontWeight: 700 })
+                : onUpdateLayers([layer.id], { fontWeight: 700 })
+            }
           />
           <button
             type="button"
@@ -219,9 +331,13 @@ export function InspectorText({
                 : 'У этого шрифта нет курсивного начертания (выберите Inter, Playfair Display, JetBrains Mono или загрузите Italic .ttf)'
             }
             onClick={() =>
-              onUpdateLayers([layer.id], {
-                fontStyle: isItalic ? 'normal' : 'italic',
-              })
+              activeRange
+                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, {
+                    fontStyle: isItalic ? 'normal' : 'italic',
+                  })
+                : onUpdateLayers([layer.id], {
+                    fontStyle: isItalic ? 'normal' : 'italic',
+                  })
             }
             className={`flex h-7 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
               !italicAvailable
@@ -239,13 +355,17 @@ export function InspectorText({
       <div className="flex flex-col gap-1.5">
         <ScrubPill
           label="Кегль"
-          value={layer.fontSize}
+          value={effectiveFontSize}
           min={6}
           max={300}
           step={1}
           unit="px"
           defaultValue={32}
-          onChange={(fontSize) => onUpdateLayers([layer.id], { fontSize })}
+          onChange={(fontSize) =>
+            activeRange
+              ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fontSize })
+              : onUpdateLayers([layer.id], { fontSize })
+          }
         />
         <ScrubPill
           label="Интерлиньяж"
@@ -259,7 +379,7 @@ export function InspectorText({
         />
         <ScrubPill
           label="Трекинг"
-          value={layer.letterSpacing ?? 0}
+          value={effectiveLetterSpacing}
           min={-20}
           max={100}
           step={0.5}
@@ -267,7 +387,9 @@ export function InspectorText({
           unit="px"
           defaultValue={0}
           onChange={(letterSpacing) =>
-            onUpdateLayers([layer.id], { letterSpacing })
+            activeRange
+              ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { letterSpacing })
+              : onUpdateLayers([layer.id], { letterSpacing })
           }
         />
       </div>
@@ -359,12 +481,16 @@ export function InspectorText({
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Цвет текста</span>
         <PaintEditor
-          value={layer.fill}
+          value={rangeStyle ? rangeStyle.fill : layer.fill}
           documentColors={documentColors}
           onFocusGradient={() =>
             useEditorStore.getState().setActiveGradientTarget('fill')
           }
-          onChange={(fill) => onUpdateLayers([layer.id], { fill })}
+          onChange={(fill) =>
+            activeRange
+              ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fill })
+              : onUpdateLayers([layer.id], { fill })
+          }
         />
       </div>
 

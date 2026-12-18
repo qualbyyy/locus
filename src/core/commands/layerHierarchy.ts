@@ -32,6 +32,7 @@ import {
   findSharedClipMaskId,
   runCommandBatch,
 } from './helpers';
+import { splitCompoundPathLayers } from './vectorBoolean';
 
 export function groupLayers(layerIds: string[]): GroupLayer | null {
   if (layerIds.length === 0) return null;
@@ -188,8 +189,24 @@ export function ungroupLayers(layerIds: string[]): Layer[] {
       selectedNode: null,
       editingGroupId: nextEditingId,
     });
-  } else if (nextEditingId !== prevEditingId) {
-    useEditorStore.setState({ editingGroupId: nextEditingId });
+  } else {
+    if (nextEditingId !== prevEditingId) {
+      useEditorStore.setState({ editingGroupId: nextEditingId });
+    }
+    // Если среди выделенных нет GroupLayer, но есть составной контур (например, текст в кривых) —
+    // Ctrl+Shift+G / «Разгруппировать» разбивает его на отдельные буквы / фигуры.
+    const compoundPathIds = flattenLayers(useEditorStore.getState().scene.layers)
+      .filter(
+        (l): l is PathLayer =>
+          idSet.has(l.id) &&
+          l.type === 'path' &&
+          !l.locked &&
+          l.subpaths.length > 1
+      )
+      .map((l) => l.id);
+    if (compoundPathIds.length > 0) {
+      return splitCompoundPathLayers(compoundPathIds);
+    }
   }
   return released;
 }

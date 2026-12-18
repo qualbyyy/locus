@@ -33,7 +33,11 @@ export interface CanvasRulersProps {
   onPreviewGuide: (
     preview: { orientation: 'horizontal' | 'vertical'; position: number } | null
   ) => void;
-  onCreateGuide: (orientation: 'horizontal' | 'vertical', position: number) => void;
+  onCreateGuide: (
+    orientation: 'horizontal' | 'vertical',
+    position: number,
+    dropPoint?: Point2D
+  ) => void;
 }
 
 export function CanvasRulers({
@@ -51,6 +55,7 @@ export function CanvasRulers({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const topCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const guideDragCleanupRef = useRef<(() => void) | null>(null);
   const resolvedDpi = safeDpi(dpi);
   const performanceMode = useSettingsStore((s) => s.settings.performanceMode);
 
@@ -239,6 +244,13 @@ export function CanvasRulers({
     return () => ro.disconnect();
   }, [drawRulers]);
 
+  useEffect(() => {
+    return () => {
+      guideDragCleanupRef.current?.();
+      guideDragCleanupRef.current = null;
+    };
+  }, []);
+
   const startGuideDrag = (
     orientation: 'horizontal' | 'vertical',
     e: React.PointerEvent<HTMLCanvasElement>
@@ -246,6 +258,7 @@ export function CanvasRulers({
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    guideDragCleanupRef.current?.();
 
     const computePos = (clientX: number, clientY: number) => {
       const rect = rootRef.current?.getBoundingClientRect();
@@ -259,8 +272,16 @@ export function CanvasRulers({
         orientation === 'vertical'
           ? vx >= RULER_SIZE && vx <= rect.width && vy >= 0 && vy <= rect.height
           : vy >= RULER_SIZE && vy <= rect.height && vx >= 0 && vx <= rect.width;
-      return { position, insideCanvas };
+      return { position, insideCanvas, projectPt: pt };
     };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      guideDragCleanupRef.current = null;
+    };
+    guideDragCleanupRef.current = cleanup;
 
     const onMove = (ev: PointerEvent) => {
       const res = computePos(ev.clientX, ev.clientY);
@@ -270,13 +291,14 @@ export function CanvasRulers({
     };
 
     const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      cleanup();
       onPreviewGuide(null);
       const res = computePos(ev.clientX, ev.clientY);
       if (res?.insideCanvas) {
-        onCreateGuide(orientation, res.position);
+        onCreateGuide(orientation, res.position, {
+          x: res.projectPt.x,
+          y: res.projectPt.y,
+        });
       }
     };
 

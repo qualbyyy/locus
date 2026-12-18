@@ -285,8 +285,22 @@ export async function prepareProjectFontEntry(params: {
   copy.set(params.bytes);
 
   const font = await createFontkitFont(copy);
+  const nameRecords = (
+    font as unknown as {
+      name?: {
+        records?: {
+          preferredFamily?: Record<string, string>;
+          fontFamily?: Record<string, string>;
+        };
+      };
+    }
+  ).name?.records;
+  const preferredFamily =
+    nameRecords?.preferredFamily?.en?.trim() ||
+    Object.values(nameRecords?.preferredFamily ?? {}).find((v) => typeof v === 'string' && v.trim())?.trim();
   const family =
     params.family?.trim() ||
+    preferredFamily ||
     font.familyName?.trim() ||
     fallbackFamilyFromFileName(params.fileName);
   const os2 = font['OS/2'] as
@@ -426,27 +440,36 @@ async function registerSystemFontFace(
   variant: SystemFontVariant,
   bytes: Uint8Array
 ): Promise<void> {
-  if (!isBrowserFontLoadingSupported() || loadedSystemFontFaces.has(variant.id)) {
+  const familyVariants = systemFonts.filter(
+    (v) => v.family.toLowerCase() === variant.family.toLowerCase() && v.style === variant.style
+  );
+  const uniqueIdsForStyle = new Set(familyVariants.map((v) => v.id));
+  const isSingleFileForStyle = uniqueIdsForStyle.size <= 1;
+  const faceKey = isSingleFileForStyle
+    ? `${variant.id}:${variant.style}:all`
+    : `${variant.id}:${variant.weight}:${variant.style}`;
+
+  if (!isBrowserFontLoadingSupported() || loadedSystemFontFaces.has(faceKey)) {
     return;
   }
-  loadedSystemFontFaces.add(variant.id);
+  loadedSystemFontFaces.add(faceKey);
   try {
-    const familyVariants = systemFonts.filter(
-      (v) => v.family.toLowerCase() === variant.family.toLowerCase() && v.style === variant.style
-    );
     const weightsForStyle = new Set(familyVariants.map((v) => v.weight));
     const bufferCopy = bytes.buffer.slice(
       bytes.byteOffset,
       bytes.byteOffset + bytes.byteLength
     ) as ArrayBuffer;
     const face = new FontFace(variant.family, bufferCopy, {
-      weight: weightsForStyle.size > 1 ? String(variant.weight) : '100 900',
+      weight:
+        !isSingleFileForStyle && weightsForStyle.size > 1
+          ? String(variant.weight)
+          : '100 900',
       style: variant.style,
     });
     await face.load();
     document.fonts.add(face);
   } catch {
-    loadedSystemFontFaces.delete(variant.id);
+    loadedSystemFontFaces.delete(faceKey);
   }
 }
 
@@ -666,6 +689,15 @@ export async function loadFontBytes(
   const cached = fontBytesCache.get(key);
   if (cached) {
     return cached;
+  }
+
+  if (isTauri() && systemFonts.length === 0) {
+    const isBuiltin = BUILTIN_FONTS.some(
+      (f) => f.family.toLowerCase() === family.trim().toLowerCase()
+    );
+    if (!isBuiltin) {
+      await loadSystemFonts();
+    }
   }
 
   const systemVariant = findSystemFontVariant(family, weight, effectiveStyle);

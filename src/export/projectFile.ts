@@ -351,7 +351,9 @@ export function isValidScene(value: unknown): value is Scene {
           g.id.length > 0 &&
           (g.orientation === 'horizontal' || g.orientation === 'vertical') &&
           typeof g.position === 'number' &&
-          Number.isFinite(g.position)
+          Number.isFinite(g.position) &&
+          (g.artboardId === undefined ||
+            (typeof g.artboardId === 'string' && g.artboardId.length > 0))
       ))
   ) {
     return false;

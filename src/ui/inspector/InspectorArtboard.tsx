@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -9,14 +9,16 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { arrangeArtboards } from '../../core/commands';
+import { arrangeArtboards, copyGuidesToAllArtboards } from '../../core/commands';
 import type { ExportKind } from '../../core/documentFile';
+import { useEditorStore } from '../../core/store';
 import {
   DOCUMENT_PRESETS,
   type Artboard,
   type CompositionOverlay,
   type DocumentUnit,
   type FoldLine,
+  type Guide,
   type LayoutGrid,
   type PrintSettings,
   type Scene,
@@ -207,6 +209,8 @@ function ArtboardNameField({
   );
 }
 
+const EMPTY_GUIDES: Guide[] = [];
+
 export interface InspectorArtboardProps {
   artboards: Artboard[];
   activeArtboard: Artboard;
@@ -274,10 +278,48 @@ export function InspectorArtboard({
   const [printOpen, setPrintOpen] = useState(hasActivePrint);
   const [arrangeCols, setArrangeCols] = useState(3);
   const [arrangeGap, setArrangeGap] = useState(80);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const guides = useEditorStore((s) => s.scene.guides ?? EMPTY_GUIDES);
+  const activeGuideCount = useMemo(
+    () =>
+      guides.filter(
+        (g) =>
+          g.artboardId === activeArtboard.id ||
+          (!g.artboardId &&
+            (g.orientation === 'vertical'
+              ? g.position >= activeArtboard.x &&
+                g.position <= activeArtboard.x + activeArtboard.width
+              : g.position >= activeArtboard.y &&
+                g.position <= activeArtboard.y + activeArtboard.height))
+      ).length,
+    [guides, activeArtboard]
+  );
 
   useEffect(() => {
     if (hasActivePrint) setPrintOpen(true);
   }, [hasActivePrint]);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const handleCopyGuidesToAll = () => {
+    const result = copyGuidesToAllArtboards(activeArtboard.id);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    setCopyFeedback(`Скопировано: ${result.copiedCount}`);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyFeedback(null);
+      copyTimerRef.current = null;
+    }, 2000);
+  };
 
   const updatePrint = (patch: Partial<PrintSettings>) => {
     onUpdateArtboard({
@@ -419,6 +461,33 @@ export function InspectorArtboard({
                 Применить
               </button>
             </div>
+          </div>
+        )}
+        {artboards.length > 1 && (
+          <div className="mt-1 flex flex-col gap-1 rounded-lg border border-paper-border bg-paper-bg/60 p-2">
+            <button
+              type="button"
+              disabled={activeGuideCount === 0}
+              onClick={handleCopyGuidesToAll}
+              title={
+                activeGuideCount === 0
+                  ? 'Сначала вытяните направляющие с линеек на активный артборд'
+                  : 'Продублировать направляющие активного артборда на остальные'
+              }
+              className="flex h-7 items-center justify-center gap-1.5 rounded-lg border border-paper-border bg-paper-bg px-2 text-[11px] font-medium text-paper-ink hover:bg-paper-hover disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Copy className="h-3 w-3 text-paper-muted" strokeWidth={1.75} />
+              <span>Направляющие → на все артборды</span>
+            </button>
+            {copyFeedback ? (
+              <span className="text-[10.5px] font-medium text-paper-accent">
+                {copyFeedback}
+              </span>
+            ) : (
+              <span className="text-[10px] text-paper-muted tabular-nums">
+                На активном артборде направляющих: {activeGuideCount}
+              </span>
+            )}
           </div>
         )}
       </div>

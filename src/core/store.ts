@@ -1,5 +1,6 @@
 import { create, useStore } from 'zustand';
 import { temporal, type ZundoOptions } from 'zundo';
+import { findArtboardForSelection, getSceneArtboards } from './artboards';
 import {
   createDefaultScene,
   type Layer,
@@ -40,11 +41,18 @@ export interface CameraFocusRequest {
   seq: number;
 }
 
+export interface TextSelectionRange {
+  layerId: string;
+  start: number;
+  end: number;
+}
+
 export interface EditorState {
   scene: Scene;
   documentSessionId: number;
   selectedIds: string[];
   selectedNode: SelectedNodeRef | null;
+  textSelection: TextSelectionRange | null;
   editingGroupId: string | null;
   croppingImageId: string | null;
   cropAspectRatio: number | null;
@@ -68,6 +76,7 @@ export interface EditorState {
 
   setSelectedIds: (ids: string[]) => void;
   setSelectedNode: (node: SelectedNodeRef | null) => void;
+  setTextSelection: (sel: TextSelectionRange | null) => void;
   setEditingGroupId: (id: string | null) => void;
   setCroppingImageId: (id: string | null) => void;
   setCropAspectRatio: (ratio: number | null) => void;
@@ -118,6 +127,7 @@ export const useEditorStore = create<EditorState>()(
       documentSessionId: 1,
       selectedIds: [],
       selectedNode: null,
+      textSelection: null,
       editingGroupId: null,
       croppingImageId: null,
       cropAspectRatio: null,
@@ -140,23 +150,51 @@ export const useEditorStore = create<EditorState>()(
       workTelemetry: createEmptyWorkTelemetry(),
 
       setSelectedIds: (ids) =>
-        set((state) => ({
-          selectedIds: ids,
-          selectedNode:
-            state.selectedNode && ids.includes(state.selectedNode.layerId)
-              ? state.selectedNode
-              : null,
-          croppingImageId:
-            state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
-              ? state.croppingImageId
-              : null,
-          cropAspectRatio:
-            state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
-              ? state.cropAspectRatio
-              : null,
-        })),
+        set((state) => {
+          let nextActiveArtboardId = state.activeArtboardId;
+          if (ids.length > 0 && getSceneArtboards(state.scene).length > 1) {
+            const matchedAb = findArtboardForSelection(state.scene, ids);
+            if (matchedAb && matchedAb.id !== state.activeArtboardId) {
+              nextActiveArtboardId = matchedAb.id;
+            }
+          }
+          return {
+            selectedIds: ids,
+            ...(nextActiveArtboardId !== state.activeArtboardId
+              ? { activeArtboardId: nextActiveArtboardId }
+              : {}),
+            selectedNode:
+              state.selectedNode && ids.includes(state.selectedNode.layerId)
+                ? state.selectedNode
+                : null,
+            textSelection:
+              state.textSelection && ids.includes(state.textSelection.layerId)
+                ? state.textSelection
+                : null,
+            croppingImageId:
+              state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
+                ? state.croppingImageId
+                : null,
+            cropAspectRatio:
+              state.croppingImageId && ids.length === 1 && ids[0] === state.croppingImageId
+                ? state.cropAspectRatio
+                : null,
+          };
+        }),
 
       setSelectedNode: (node) => set({ selectedNode: node }),
+
+      setTextSelection: (textSelection) =>
+        set((state) => {
+          if (
+            state.textSelection?.layerId === textSelection?.layerId &&
+            state.textSelection?.start === textSelection?.start &&
+            state.textSelection?.end === textSelection?.end
+          ) {
+            return state;
+          }
+          return { textSelection };
+        }),
 
       setEditingGroupId: (editingGroupId) => set({ editingGroupId }),
 

@@ -17,6 +17,7 @@ import {
   resolveLayerStrokes,
   sanitizeDashArray,
 } from '../../core/paint';
+import { sliceTextIntoStyledRuns } from '../../core/textSpans';
 import type {
   BBox,
   BlendMode,
@@ -104,25 +105,36 @@ export function paintPathLayer(ctx: CanvasRenderingContext2D, layer: PathLayer):
     }
 
     buildPath(targetCtx, subpaths);
-    for (const entry of fills) {
-      targetCtx.save();
-      targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
-      targetCtx.fillStyle = toCanvasPaint(targetCtx, entry.paint, localBox);
-      targetCtx.fill(layer.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
-      targetCtx.restore();
-    }
-    for (const entry of strokes) {
-      targetCtx.save();
-      targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
-      targetCtx.strokeStyle = toCanvasPaint(targetCtx, entry.stroke.color, localBox);
-      targetCtx.lineWidth = entry.stroke.width;
-      targetCtx.lineCap = entry.stroke.lineCap ?? 'round';
-      targetCtx.lineJoin = entry.stroke.lineJoin ?? 'round';
-      const dash = sanitizeDashArray(entry.stroke.dashArray);
-      targetCtx.setLineDash(dash ?? []);
-      targetCtx.lineDashOffset = entry.stroke.dashOffset ?? 0;
-      targetCtx.stroke();
-      targetCtx.restore();
+    const drawFills = () => {
+      for (const entry of fills) {
+        targetCtx.save();
+        targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
+        targetCtx.fillStyle = toCanvasPaint(targetCtx, entry.paint, localBox);
+        targetCtx.fill(layer.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+        targetCtx.restore();
+      }
+    };
+    const drawStrokes = () => {
+      for (const entry of strokes) {
+        targetCtx.save();
+        targetCtx.globalAlpha *= clamp(entry.opacity, 0, 1);
+        targetCtx.strokeStyle = toCanvasPaint(targetCtx, entry.stroke.color, localBox);
+        targetCtx.lineWidth = entry.stroke.width;
+        targetCtx.lineCap = entry.stroke.lineCap ?? 'round';
+        targetCtx.lineJoin = entry.stroke.lineJoin ?? 'round';
+        const dash = sanitizeDashArray(entry.stroke.dashArray);
+        targetCtx.setLineDash(dash ?? []);
+        targetCtx.lineDashOffset = entry.stroke.dashOffset ?? 0;
+        targetCtx.stroke();
+        targetCtx.restore();
+      }
+    };
+    if (layer.paintOrder === 'stroke') {
+      drawStrokes();
+      drawFills();
+    } else {
+      drawFills();
+      drawStrokes();
     }
   };
 
@@ -220,13 +232,58 @@ export function paintTextLayer(
         : 0;
     const layout = layoutTextLayer(layer, ctxMeasure);
     const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
+    const hasTextSpans = Boolean(layer.spans && layer.spans.length > 0);
+
+    const renderStyledRunLine = (
+      text: string,
+      startOffset: number,
+      startX: number,
+      baselineY: number,
+      mode: 'stroke' | 'fill'
+    ) => {
+      const runs = sliceTextIntoStyledRuns(layer, text, startOffset);
+      let curX = startX;
+      targetCtx.textAlign = 'left';
+      for (let i = 0; i < runs.length; i += 1) {
+        const run = runs[i];
+        targetCtx.font = buildCanvasFontString(run);
+        targetCtx.fillStyle = toCanvasPaint(targetCtx, run.fill, localBox);
+        if (Math.abs(run.letterSpacing) > 1e-4) {
+          drawTrackedText(
+            targetCtx,
+            run.text,
+            curX,
+            baselineY,
+            run.letterSpacing,
+            'left',
+            mode
+          );
+        } else if (mode === 'stroke') {
+          targetCtx.strokeText(run.text, curX, baselineY);
+        } else {
+          targetCtx.fillText(run.text, curX, baselineY);
+        }
+        curX +=
+          targetCtx.measureText(run.text).width +
+          Math.max(0, run.text.length - 1) * run.letterSpacing +
+          (i < runs.length - 1 ? run.letterSpacing : 0);
+      }
+    };
 
     const renderFreePass = (mode: 'stroke' | 'fill') => {
       for (const line of layout.lines) {
         if (line.justified) {
           targetCtx.textAlign = 'left';
           for (const word of line.words) {
-            if (tracking && Math.abs(tracking) > 1e-4) {
+            if (hasTextSpans) {
+              renderStyledRunLine(
+                word.text,
+                word.startOffset,
+                word.x,
+                line.baselineY,
+                mode
+              );
+            } else if (tracking && Math.abs(tracking) > 1e-4) {
               drawTrackedText(targetCtx, word.text, word.x, line.baselineY, tracking, 'left', mode);
             } else if (mode === 'stroke') {
               targetCtx.strokeText(word.text, word.x, line.baselineY);
@@ -234,6 +291,14 @@ export function paintTextLayer(
               targetCtx.fillText(word.text, word.x, line.baselineY);
             }
           }
+        } else if (hasTextSpans) {
+          renderStyledRunLine(
+            line.text,
+            line.startOffset,
+            line.x,
+            line.baselineY,
+            mode
+          );
         } else {
           const alignMode: 'left' | 'center' | 'right' =
             hasBox || layer.align === 'justify' ? 'left' : layer.align;

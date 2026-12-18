@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { deleteLayers, updateLayers } from '../../core/commands';
-import { buildCanvasFontString, resolveEffectiveFontStyle } from '../../core/fonts';
+import {
+  clearTextSpanStyle,
+  deleteLayers,
+  updateLayers,
+  updateTextSpanStyle,
+} from '../../core/commands';
+import {
+  buildCanvasFontString,
+  hasItalicFont,
+  resolveEffectiveFontStyle,
+} from '../../core/fonts';
 import { findLayerById, getLayerWorldMatrix } from '../../core/layerTree';
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
 import { getPrimaryColor } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
+import {
+  resolveRangeTextStyle,
+  type TextSpanStylePatch,
+} from '../../core/textSpans';
 import type { Scene, TextLayer } from '../../core/types';
 import { layoutTextLayer } from '../textLayout';
 import { computeTextOnPathLocalBBox, resolveHostPathLayer } from '../textOnPath';
@@ -14,7 +27,18 @@ export interface EditingTextState {
   draft: string;
   selectAll: boolean;
   caretIndex: number;
+  selectionStart: number;
+  selectionEnd: number;
 }
+
+const INLINE_QUICK_COLORS = [
+  '#1c1b1a',
+  '#ffffff',
+  '#ef4444',
+  '#f59e0b',
+  '#10b981',
+  '#3b82f6',
+] as const;
 
 let textMeasureCtx: CanvasRenderingContext2D | null | undefined;
 
@@ -79,8 +103,23 @@ export function useInlineTextEditing(scene: Scene) {
       if (!layer) return;
       if (current.draft.trim().length === 0) {
         deleteLayers([layer.id]);
-      } else if (current.draft !== layer.content) {
-        updateLayers([layer.id], { content: current.draft });
+        useEditorStore.getState().setTextSelection(null);
+      } else {
+        if (current.draft !== layer.content) {
+          updateLayers([layer.id], { content: current.draft });
+        }
+        if (
+          current.selectionEnd > current.selectionStart &&
+          current.selectionEnd < current.draft.length
+        ) {
+          useEditorStore.getState().setTextSelection({
+            layerId: layer.id,
+            start: current.selectionStart,
+            end: current.selectionEnd,
+          });
+        } else {
+          useEditorStore.getState().setTextSelection(null);
+        }
       }
     } finally {
       committingTextRef.current = false;
@@ -101,11 +140,14 @@ export function useInlineTextEditing(scene: Scene) {
       );
       const layer = found?.type === 'text' ? found : null;
       if (!layer || layer.locked) return;
+      const len = layer.content.length;
       const nextState: EditingTextState = {
         layerId: layer.id,
         draft: layer.content,
         selectAll,
-        caretIndex: layer.content.length,
+        caretIndex: len,
+        selectionStart: selectAll ? 0 : len,
+        selectionEnd: len,
       };
       editingTextRef.current = nextState;
       setEditingText(nextState);
@@ -220,79 +262,276 @@ export function InlineTextEditor({
 
   const isPathText = Boolean(hostPath);
   const syncCaretFromInput = (el: HTMLTextAreaElement) => {
-    const nextIdx = el.selectionStart ?? el.value.length;
+    const selStart = el.selectionStart ?? el.value.length;
+    const selEnd = el.selectionEnd ?? selStart;
     setEditingText((prev) =>
-      prev && prev.caretIndex !== nextIdx
-        ? { ...prev, caretIndex: nextIdx, selectAll: false }
+      prev &&
+      (prev.caretIndex !== selStart ||
+        prev.selectionStart !== selStart ||
+        prev.selectionEnd !== selEnd ||
+        prev.selectAll)
+        ? {
+            ...prev,
+            caretIndex: selStart,
+            selectionStart: selStart,
+            selectionEnd: selEnd,
+            selectAll: false,
+          }
         : prev
+    );
+    useEditorStore.getState().setTextSelection(
+      selEnd > selStart
+        ? { layerId: editingText.layerId, start: selStart, end: selEnd }
+        : null
     );
   };
 
+  const hasSelection = editingText.selectionEnd > editingText.selectionStart;
+  const curRangeStyle = hasSelection
+    ? resolveRangeTextStyle(
+        draftLayer,
+        editingText.selectionStart,
+        editingText.selectionEnd
+      )
+    : null;
+
+  const syncDraftToLayer = () => {
+    if (editingText.draft !== editingLayer.content) {
+      updateLayers([editingLayer.id], { content: editingText.draft });
+    }
+  };
+
+  const applyInlineSpan = (patch: TextSpanStylePatch) => {
+    syncDraftToLayer();
+    updateTextSpanStyle(
+      editingLayer.id,
+      editingText.selectionStart,
+      editingText.selectionEnd,
+      patch
+    );
+  };
+
+  const resetInlineSpan = () => {
+    syncDraftToLayer();
+    clearTextSpanStyle(
+      editingLayer.id,
+      editingText.selectionStart,
+      editingText.selectionEnd
+    );
+  };
+
+  const curFillHexRaw = curRangeStyle
+    ? getPrimaryColor(curRangeStyle.fill, '#1c1b1a')
+    : '#1c1b1a';
+  const curFillHex = /^#[0-9a-fA-F]{6}$/.test(curFillHexRaw)
+    ? curFillHexRaw
+    : '#1c1b1a';
+  const curItalicAvailable = curRangeStyle
+    ? hasItalicFont(curRangeStyle.fontFamily)
+    : false;
+
   return (
-    <textarea
-      ref={textareaRef}
-      value={editingText.draft}
-      onChange={(e) => {
-        const nextDraft = e.target.value;
-        const nextCaret = e.target.selectionStart ?? nextDraft.length;
-        setEditingText((prev) =>
-          prev
+    <>
+      <textarea
+        ref={textareaRef}
+        value={editingText.draft}
+        onChange={(e) => {
+          const nextDraft = e.target.value;
+          const nextCaret = e.target.selectionStart ?? nextDraft.length;
+          const selEnd = e.target.selectionEnd ?? nextCaret;
+          setEditingText((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  draft: nextDraft,
+                  selectAll: false,
+                  caretIndex: nextCaret,
+                  selectionStart: nextCaret,
+                  selectionEnd: selEnd,
+                }
+              : prev
+          );
+          useEditorStore.getState().setTextSelection(
+            selEnd > nextCaret
+              ? {
+                  layerId: editingText.layerId,
+                  start: nextCaret,
+                  end: selEnd,
+                }
+              : null
+          );
+        }}
+        onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
+        onMouseUp={(e) => syncCaretFromInput(e.currentTarget)}
+        onSelect={(e) => syncCaretFromInput(e.currentTarget)}
+        onBlur={commitTextEditing}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Escape' ||
+            (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (isPathText && !e.shiftKey)))
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            commitTextEditing();
+          }
+        }}
+        spellCheck={false}
+        style={
+          isPathText
             ? {
-                ...prev,
-                draft: nextDraft,
-                selectAll: false,
-                caretIndex: nextCaret,
+                left: `${viewPt.x}px`,
+                top: `${viewPt.y}px`,
+                width: '2px',
+                height: '20px',
+                opacity: 0,
+                pointerEvents: 'none',
               }
-            : prev
-        );
-      }}
-      onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
-      onSelect={(e) => syncCaretFromInput(e.currentTarget)}
-      onBlur={commitTextEditing}
-      onKeyDown={(e) => {
-        if (
-          e.key === 'Escape' ||
-          (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (isPathText && !e.shiftKey)))
-        ) {
-          e.preventDefault();
-          e.stopPropagation();
-          commitTextEditing();
+            : {
+                left: `${viewPt.x + offsetX}px`,
+                top: `${viewPt.y}px`,
+                width: `${boxWidthPx}px`,
+                height: `${boxHeightPx}px`,
+                fontFamily: `"${editingLayer.fontFamily}", sans-serif`,
+                fontWeight: editingLayer.fontWeight,
+                fontStyle: resolveEffectiveFontStyle(editingLayer.fontFamily, editingLayer.fontStyle),
+                fontSize: `${editingLayer.fontSize * zoom}px`,
+                lineHeight: String(editingLayer.lineHeight),
+                letterSpacing: `${(editingLayer.letterSpacing ?? 0) * zoom}px`,
+                textAlign: editingLayer.align,
+                textTransform: editingLayer.textTransform ?? 'none',
+                whiteSpace: hasBox ? 'pre-wrap' : 'pre',
+                wordBreak: hasBox ? 'break-word' : 'normal',
+                color: getPrimaryColor(editingLayer.fill, '#1c1b1a'),
+                transformOrigin: `${originX}px 0px`,
+                transform: `rotate(${worldTransform.rotation}deg) scale(${worldTransform.scaleX}, ${worldTransform.scaleY})`,
+                outline: '1px dashed var(--canvas-selection)',
+                outlineOffset: '2px',
+              }
         }
-      }}
-      spellCheck={false}
-      style={
-        isPathText
-          ? {
-              left: `${viewPt.x}px`,
-              top: `${viewPt.y}px`,
-              width: '2px',
-              height: '20px',
-              opacity: 0,
-              pointerEvents: 'none',
+        className="absolute z-20 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0"
+      />
+      {hasSelection && !isPathText && curRangeStyle && (
+        <div
+          style={{
+            left: `${viewPt.x + offsetX}px`,
+            top: `${Math.max(8, viewPt.y - 40)}px`,
+          }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-1.5 py-1 text-paper-ink ui-surface-shadow"
+        >
+          {INLINE_QUICK_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              title={color}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyInlineSpan({ fill: color })}
+              style={{ background: color }}
+              className={`h-4 w-4 shrink-0 rounded-full border ${
+                curFillHex.toLowerCase() === color
+                  ? 'border-paper-accent ring-1 ring-paper-accent'
+                  : 'border-paper-border'
+              }`}
+            />
+          ))}
+          <input
+            type="color"
+            aria-label="Цвет фрагмента"
+            value={curFillHex}
+            onChange={(e) => applyInlineSpan({ fill: e.target.value })}
+            className="h-5 w-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+          />
+          <span className="mx-0.5 h-4 w-px bg-paper-border" />
+          <button
+            type="button"
+            title="Меньше кегль"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) =>
+              applyInlineSpan({
+                fontSize: Math.max(
+                  6,
+                  curRangeStyle.fontSize - (e.shiftKey ? 8 : 2)
+                ),
+              })
             }
-          : {
-              left: `${viewPt.x + offsetX}px`,
-              top: `${viewPt.y}px`,
-              width: `${boxWidthPx}px`,
-              height: `${boxHeightPx}px`,
-              fontFamily: `"${editingLayer.fontFamily}", sans-serif`,
-              fontWeight: editingLayer.fontWeight,
-              fontStyle: resolveEffectiveFontStyle(editingLayer.fontFamily, editingLayer.fontStyle),
-              fontSize: `${editingLayer.fontSize * zoom}px`,
-              lineHeight: String(editingLayer.lineHeight),
-              letterSpacing: `${(editingLayer.letterSpacing ?? 0) * zoom}px`,
-              textAlign: editingLayer.align,
-              textTransform: editingLayer.textTransform ?? 'none',
-              whiteSpace: hasBox ? 'pre-wrap' : 'pre',
-              wordBreak: hasBox ? 'break-word' : 'normal',
-              color: getPrimaryColor(editingLayer.fill, '#1c1b1a'),
-              transformOrigin: `${originX}px 0px`,
-              transform: `rotate(${worldTransform.rotation}deg) scale(${worldTransform.scaleX}, ${worldTransform.scaleY})`,
-              outline: '1px dashed var(--canvas-selection)',
-              outlineOffset: '2px',
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[12px] text-paper-ink hover:bg-paper-hover"
+          >
+            −
+          </button>
+          <span className="min-w-[30px] text-center font-display text-[10px] tabular-nums text-paper-muted">
+            {Math.round(curRangeStyle.fontSize)}px
+          </span>
+          <button
+            type="button"
+            title="Больше кегль"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) =>
+              applyInlineSpan({
+                fontSize: Math.min(
+                  1000,
+                  curRangeStyle.fontSize + (e.shiftKey ? 8 : 2)
+                ),
+              })
             }
-      }
-      className="absolute z-20 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0"
-    />
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[12px] text-paper-ink hover:bg-paper-hover"
+          >
+            +
+          </button>
+          <span className="mx-0.5 h-4 w-px bg-paper-border" />
+          <button
+            type="button"
+            title="Жирный"
+            aria-pressed={curRangeStyle.fontWeight === 700}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() =>
+              applyInlineSpan({
+                fontWeight: curRangeStyle.fontWeight === 700 ? 400 : 700,
+              })
+            }
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-bold transition-colors ${
+              curRangeStyle.fontWeight === 700
+                ? 'ui-seg-active'
+                : 'text-paper-ink hover:bg-paper-hover'
+            }`}
+          >
+            B
+          </button>
+          <button
+            type="button"
+            title={
+              curItalicAvailable
+                ? 'Курсив'
+                : 'Для этого шрифта нет курсивного начертания'
+            }
+            aria-pressed={curRangeStyle.fontStyle === 'italic'}
+            disabled={!curItalicAvailable}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() =>
+              applyInlineSpan({
+                fontStyle:
+                  curRangeStyle.fontStyle === 'italic' ? 'normal' : 'italic',
+              })
+            }
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] italic transition-colors disabled:cursor-default disabled:opacity-40 ${
+              curRangeStyle.fontStyle === 'italic'
+                ? 'ui-seg-active'
+                : 'text-paper-ink hover:bg-paper-hover'
+            }`}
+          >
+            I
+          </button>
+          {curRangeStyle.hasCustomStyle && (
+            <button
+              type="button"
+              title="Сбросить стиль фрагмента"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={resetInlineSpan}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-danger"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

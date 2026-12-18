@@ -1,6 +1,7 @@
+import { useSettingsStore } from '../../core/settings';
 import type { SmartShapeOptions, SmartShapePreset, ToolType } from '../../core/types';
 import { NumberField } from '../InspectorControls';
-import { Slider } from '../controls';
+import { Checkbox, Slider } from '../controls';
 
 const SHAPE_PRESETS: Array<{ id: SmartShapePreset; label: string }> = [
   { id: 'ellipse', label: 'Круг' },
@@ -25,8 +26,32 @@ export function InspectorToolOptions({
   onChangeSmartShapeOptions,
   onChangePencilSmoothness,
 }: InspectorToolOptionsProps) {
+  const areaTextPlaceholder = useSettingsStore(
+    (s) => s.settings.areaTextPlaceholder
+  );
   return (
     <>
+      {activeTool === 'text' && (
+        <div className="flex flex-col gap-2 border-b border-paper-border p-3">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+            Текст
+          </span>
+          <Checkbox
+            checked={areaTextPlaceholder}
+            onChange={(checked) =>
+              useSettingsStore
+                .getState()
+                .updateSettings({ areaTextPlaceholder: checked })
+            }
+            label="Рыба-текст при выделении области"
+          />
+          <p className="text-[10.5px] leading-snug text-paper-muted">
+            Потяните рамку инструментом «Текст» — блок заполнится осмысленным
+            текстом-заглушкой под ширину.
+          </p>
+        </div>
+      )}
+
       {activeTool === 'pencil' && (
         <div className="flex flex-col gap-2 border-b border-paper-border p-3">
           <div className="flex items-center justify-between">

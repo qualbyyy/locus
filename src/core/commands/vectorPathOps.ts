@@ -11,7 +11,13 @@ import {
 } from '../../engine/imageTrace';
 import { computeKnifeSlice, computeScissorsCut } from '../../engine/knife';
 import { findLayerById, flattenLayers, isContainerLayer, mapLayerTree } from '../layerTree';
-import { normalizePathLayer } from '../math';
+import {
+  applyMatrixToPoint,
+  getImageLocalCropRect,
+  getLayerMatrix,
+  isFullImageCrop,
+  normalizePathLayer,
+} from '../math';
 import { clonePaint, cloneStroke } from '../paint';
 import { useEditorStore } from '../store';
 import type { GroupLayer, ImageLayer, Layer, PathLayer, Point2D, Scene } from '../types';
@@ -453,16 +459,29 @@ export function traceImageLayer(
   if (!found || found.type !== 'image' || found.locked) return null;
   const imgLayer: ImageLayer = found;
 
+  const hasCrop = Boolean(imgLayer.crop && !isFullImageCrop(imgLayer.crop));
+  const cropRect = hasCrop ? getImageLocalCropRect(imgLayer) : null;
+  const targetWidth = cropRect ? cropRect.width : imgLayer.width;
+  const targetHeight = cropRect ? cropRect.height : imgLayer.height;
+  const targetCenter = cropRect
+    ? applyMatrixToPoint(getLayerMatrix(imgLayer), {
+        x: cropRect.x + cropRect.width / 2,
+        y: cropRect.y + cropRect.height / 2,
+      })
+    : { x: imgLayer.x, y: imgLayer.y };
+
   const maxDim = options?.quality === 'high' ? 1024 : 512;
-  const pixels = precomputedRgba ?? rasterizeImageAssetToRgba(imgLayer.assetId, maxDim);
+  const pixels =
+    precomputedRgba ??
+    rasterizeImageAssetToRgba(imgLayer.assetId, maxDim, hasCrop ? imgLayer.crop : undefined);
   if (!pixels) return null;
 
   const traced = traceRgbaToVectorPaths(
     pixels.data,
     pixels.width,
     pixels.height,
-    imgLayer.width,
-    imgLayer.height,
+    targetWidth,
+    targetHeight,
     options
   );
   if (traced.length === 0) return null;
@@ -475,8 +494,8 @@ export function traceImageLayer(
       type: 'path',
       visible: imgLayer.visible,
       locked: false,
-      x: imgLayer.x,
-      y: imgLayer.y,
+      x: targetCenter.x,
+      y: targetCenter.y,
       rotation: imgLayer.rotation,
       scaleX: imgLayer.scaleX,
       scaleY: imgLayer.scaleY,
@@ -514,8 +533,8 @@ export function traceImageLayer(
       type: 'group',
       visible: imgLayer.visible,
       locked: false,
-      x: imgLayer.x,
-      y: imgLayer.y,
+      x: targetCenter.x,
+      y: targetCenter.y,
       rotation: imgLayer.rotation,
       scaleX: imgLayer.scaleX,
       scaleY: imgLayer.scaleY,

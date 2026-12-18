@@ -29,6 +29,7 @@ import type { PaperCanvasHandle } from '../engine/PaperCanvas';
 import type { EffectTarget } from '../ui/inspector/EffectControls';
 import type { MenuBarActions, MenuBarState } from '../ui/MenuBar';
 import type { SettingsTabId } from '../ui/SettingsModal';
+import { copyActiveArtboardGuides } from './useCanvasCommands';
 
 export interface UseMenuModelOptions {
   sceneGuides: Scene['guides'];
@@ -97,6 +98,7 @@ export interface UseMenuModelOptions {
   handleToggleSnap: () => void;
   handleToggleSnapToGuides: () => void;
   handleClearGuides: () => void;
+  handleCopyGuidesToAllArtboards?: () => void;
   setOutlineMode: Dispatch<SetStateAction<boolean>>;
   onToggleTrimView: () => void;
   onTogglePresentationMode?: () => void;
@@ -179,6 +181,7 @@ export function useMenuModel({
   handleToggleSnap,
   handleToggleSnapToGuides,
   handleClearGuides,
+  handleCopyGuidesToAllArtboards,
   setOutlineMode,
   onToggleTrimView,
   onTogglePresentationMode,
@@ -193,6 +196,8 @@ export function useMenuModel({
   openReviewBatch,
   showNotice,
 }: UseMenuModelOptions) {
+  const artboardsCount = useEditorStore((s) => s.scene.artboards?.length ?? 1);
+
   const menuState: MenuBarState = useMemo(() => {
     const selected = selectedLayers;
     const hasPairText = selected.some((l) => l.type === 'text' && !l.locked);
@@ -227,6 +232,8 @@ export function useMenuModel({
       snapEnabled,
       snapToGuides,
       hasGuides: Boolean(sceneGuides && sceneGuides.length > 0),
+      canCopyGuidesToAllArtboards:
+        artboardsCount > 1 && Boolean(sceneGuides && sceneGuides.length > 0),
       outlineMode,
       trimView,
       presentationMode,
@@ -239,6 +246,7 @@ export function useMenuModel({
     };
   }, [
     aiDisabled,
+    artboardsCount,
     canRedo,
     canUndo,
     hasActiveTask,
@@ -388,6 +396,13 @@ export function useMenuModel({
       onToggleSnap: handleToggleSnap,
       onToggleSnapToGuides: handleToggleSnapToGuides,
       onClearGuides: handleClearGuides,
+      onCopyGuidesToAllArtboards: () => {
+        if (handleCopyGuidesToAllArtboards) {
+          handleCopyGuidesToAllArtboards();
+          return;
+        }
+        copyActiveArtboardGuides(showNotice);
+      },
       onToggleOutline: () => setOutlineMode((v) => !v),
       onToggleTrimView,
       onTogglePresentationMode,
@@ -407,6 +422,7 @@ export function useMenuModel({
       handleAddArtboard,
       handleAttachTextToPath,
       handleClearGuides,
+      handleCopyGuidesToAllArtboards,
       handleConvertToOutlines,
       handleCopySvg,
       handleCreateCircleText,

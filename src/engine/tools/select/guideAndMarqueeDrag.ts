@@ -1,8 +1,10 @@
+import { findArtboardAtPoint, getSceneArtboards } from '../../../core/artboards';
 import { deleteGuide, updateGuide } from '../../../core/commands';
 import { getScopeLayers, getScopeWorldMatrix } from '../../../core/layerTree';
 import { useSettingsStore } from '../../../core/settings';
 import { useEditorStore } from '../../../core/store';
 import type { Guide, Point2D, Scene } from '../../../core/types';
+import { RULER_SIZE } from '../../../ui/CanvasRulers';
 import { bboxIntersects, resolveLayerWorldBBox } from '../../geometryBounds';
 import type { MarqueeOverlay } from '../../overlay/shared';
 import type { ToolContext, ToolPointerEvent } from '../types';
@@ -36,9 +38,24 @@ export function tryStartGuideDrag(
   }
 
   const tol = 6 / Math.max(0.05, ctx.scope.view.zoom);
+  const zoom = Math.max(0.05, ctx.scope.view.zoom);
+  const artboards = getSceneArtboards(scene);
+  const overhang = 18 / zoom;
   let bestGuide: Guide | null = null;
   let bestDist = tol;
   for (const g of scene.guides) {
+    if (artboards.length > 1 && g.artboardId) {
+      const owner = artboards.find((a) => a.id === g.artboardId);
+      if (owner) {
+        const withinSpan =
+          g.orientation === 'vertical'
+            ? event.point.y >= owner.y - overhang - tol &&
+              event.point.y <= owner.y + owner.height + overhang + tol
+            : event.point.x >= owner.x - overhang - tol &&
+              event.point.x <= owner.x + owner.width + overhang + tol;
+        if (!withinSpan) continue;
+      }
+    }
     const dist =
       g.orientation === 'vertical'
         ? Math.abs(event.point.x - g.position)
@@ -124,13 +141,15 @@ export function finishGuideDrag(
   const showRulers = useSettingsStore.getState().settings.showRulers;
   const outOfView =
     orientation === 'vertical'
-      ? viewPt.x < (showRulers ? 20 : 0) || viewPt.x > viewSize.width
-      : viewPt.y < (showRulers ? 20 : 0) || viewPt.y > viewSize.height;
+      ? viewPt.x < (showRulers ? RULER_SIZE : 0) || viewPt.x > viewSize.width
+      : viewPt.y < (showRulers ? RULER_SIZE : 0) || viewPt.y > viewSize.height;
   reset(ctx);
   if (outOfView) {
     deleteGuide(guideId);
   } else {
-    updateGuide(guideId, Math.round(position));
+    const state = useEditorStore.getState();
+    const dropAb = findArtboardAtPoint(state.scene, point);
+    updateGuide(guideId, Math.round(position), dropAb?.id);
   }
 }
 
