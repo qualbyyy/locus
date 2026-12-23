@@ -1,6 +1,15 @@
+import type { Font, Glyph } from '@pdf-lib/fontkit';
 import { buildCanvasFontString } from '../core/fonts';
-import { sliceTextIntoStyledRuns } from '../core/textSpans';
-import type { TextLayer, TextTransform } from '../core/types';
+import { graphemes, sliceTextIntoStyledRuns, type ResolvedTextRun } from '../core/textSpans';
+import type { Layer, TextLayer, TextTransform } from '../core/types';
+import { preparedTextFace, subscribeTextFaces } from './textFaces';
+
+interface SourceCluster {
+  text: string;
+  start: number;
+  end: number;
+  style: ResolvedTextRun;
+}
 
 export interface TextLayoutWord {
   text: string;
@@ -9,15 +18,41 @@ export interface TextLayoutWord {
   startOffset: number;
 }
 
+export interface TextCluster {
+  text: string;
+  start: number;
+  end: number;
+  x: number;
+  advance: number;
+}
+
+export interface TextLayoutRun extends ResolvedTextRun {
+  x: number;
+  y: number;
+  advance: number;
+  ascent: number;
+  descent: number;
+  baselineY: number;
+  clusters: TextCluster[];
+  glyphs: { glyph: Glyph; x: number; y: number; advance: number; start: number; end: number }[];
+}
+
 export interface TextLayoutLine {
   text: string;
   baselineY: number;
+  y: number;
+  height: number;
+  ascent: number;
+  descent: number;
   width: number;
   x: number;
   startOffset: number;
+  endOffset: number;
   isLastInParagraph: boolean;
   words: TextLayoutWord[];
   justified: boolean;
+  runs: TextLayoutRun[];
+  carets: { offset: number; x: number }[];
 }
 
 export interface TextLayoutResult {
@@ -25,434 +60,314 @@ export interface TextLayoutResult {
   width: number;
   height: number;
   boxX: number;
+  overflow: boolean;
+  firstClippedIndex: number | null;
 }
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
-
-function getMeasureContext(): CanvasRenderingContext2D | null {
-  if (measureCtx !== undefined) {
-    return measureCtx;
-  }
-  if (
-    typeof document === 'undefined' ||
-    (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
-  ) {
-    measureCtx = null;
-    return null;
-  }
-  try {
-    const canvas = document.createElement('canvas');
-    measureCtx = canvas.getContext('2d');
-  } catch {
-    measureCtx = null;
+function getMeasureContext() {
+  if (measureCtx === undefined) {
+    measureCtx = typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)
+      ? null : document.createElement('canvas').getContext('2d');
   }
   return measureCtx;
 }
 
-export function applyTextTransform(
-  text: string,
-  transform?: TextTransform
-): string {
-  if (!text) return '';
+export function applyTextTransform(text: string, transform?: TextTransform): string {
   if (transform === 'uppercase') return text.toUpperCase();
   if (transform === 'lowercase') return text.toLowerCase();
   return text;
 }
 
-export function measureTextRunWidth(
-  run: Pick<
-    TextLayer,
-    'fontSize' | 'fontFamily' | 'fontWeight' | 'fontStyle' | 'letterSpacing'
-  >,
-  text: string
-): number {
+type Metrics = Pick<TextLayer, 'fontSize' | 'fontFamily' | 'fontWeight' | 'fontStyle' | 'letterSpacing'>;
+export function measureTextRunWidth(run: Metrics, text: string): number {
   if (!text) return 0;
   const ctx = getMeasureContext();
-  const tracking = run.letterSpacing ?? 0;
-  const trackingExtra = Math.max(0, text.length - 1) * tracking;
-  if (ctx) {
-    ctx.font = buildCanvasFontString(run);
-    return Math.max(0, ctx.measureText(text).width + trackingExtra);
-  }
-  return Math.max(0, text.length * run.fontSize * 0.56 + trackingExtra);
+  if (ctx) ctx.font = buildCanvasFontString(run);
+  const count = Array.from(graphemes(text)).length;
+  const width = ctx ? ctx.measureText(text).width : count * run.fontSize * 0.56;
+  return Math.max(0, width + (count - 1) * (run.letterSpacing ?? 0));
 }
 
-export function measureStyledRangeWidth(
-  layer: TextLayer,
-  text: string,
-  contentOffset: number
-): number {
-  if (!text) return 0;
-  if (!layer.spans || layer.spans.length === 0) {
-    return measureTextRunWidth(layer, text);
-  }
-  const runs = sliceTextIntoStyledRuns(layer, text, contentOffset);
-  let total = 0;
-  for (let i = 0; i < runs.length; i += 1) {
-    const r = runs[i];
-    total += measureTextRunWidth(r, r.text);
-    if (i < runs.length - 1) {
-      total += r.letterSpacing;
-    }
-  }
-  return Math.max(0, total);
-}
-
-export function createDefaultTextMeasurer(
-  layer: Pick<
-    TextLayer,
-    'fontSize' | 'fontFamily' | 'fontWeight' | 'fontStyle' | 'letterSpacing'
-  >
-): (text: string) => number {
+export function createDefaultTextMeasurer(layer: Metrics) {
   return (text: string) => measureTextRunWidth(layer, text);
 }
 
-interface RawWordToken {
-  clean: string;
-  segments: string[];
+export function measureStyledRangeWidth(layer: TextLayer, text: string, contentOffset: number) {
+  const runs = sliceTextIntoStyledRuns(layer, text, contentOffset);
+  return runs.reduce((sum, run, i) => sum +
+    measureTextRunWidth(run, applyTextTransform(run.text, run.textTransform)) +
+    (i + 1 < runs.length ? run.letterSpacing : 0), 0);
 }
 
-function tokenizeParagraph(paragraph: string): RawWordToken[] {
-  const parts = paragraph.split(/\s+/).filter((p) => p.length > 0);
-  return parts.map((raw) => {
-    const segments = raw.split('\u00AD');
-    return {
-      clean: segments.join(''),
-      segments,
-    };
-  });
+export function underlineRect(run: TextLayoutRun) {
+  return { x: run.x, y: run.baselineY + run.fontSize * 0.07,
+    width: run.advance, height: Math.max(0.5, run.fontSize * 0.055) };
 }
 
-function splitLongTextByChars(
-  text: string,
-  maxWidth: number,
-  measure: (s: string) => number
-): string[] {
-  const chars = Array.from(text);
-  if (chars.length <= 1) return [text];
-  const chunks: string[] = [];
-  let current = '';
-  for (const ch of chars) {
-    const candidate = current + ch;
-    if (current.length > 0 && measure(candidate) > maxWidth) {
-      chunks.push(current);
-      current = ch;
-    } else {
-      current = candidate;
+// A displayed cluster can cover multiple UTF-16 units, or expand to several glyphs.
+function shapeRun(parts: SourceCluster[], font: Font | undefined, measure?: (s: string) => number) {
+  const style = parts[0].style;
+  const text = parts.map(p => p.text).join('');
+  const tracking = style.letterSpacing;
+  const k = font ? style.fontSize / font.unitsPerEm : 1;
+  const shaped = font?.layout(text);
+  const advances = parts.map(() => 0);
+  const glyphs: TextLayoutRun['glyphs'] = [];
+  let width = 0;
+  if (shaped) {
+    let index = 0;
+    let remaining = Array.from(parts[0].text).length;
+    for (const [i, glyph] of shaped.glyphs.entries()) {
+      const pos = shaped.positions[i];
+      const first = index;
+      let count = glyph.codePoints?.length || 1;
+      while (count > remaining && index + 1 < parts.length) {
+        count -= remaining;
+        remaining = Array.from(parts[++index].text).length;
+      }
+      remaining -= count;
+      const advance = pos.xAdvance * k;
+      glyphs.push({ glyph, x: width + pos.xOffset * k, y: -pos.yOffset * k,
+        advance, start: parts[first].start, end: parts[index].end });
+      // Interpolate caret positions inside a ligature, never inside a grapheme.
+      for (let j = first; j <= index; j++) advances[j] += advance / (index - first + 1);
+      width += advance;
+      if (remaining <= 0 && index + 1 < parts.length) {
+        advances[index] += tracking;
+        width += tracking;
+        remaining = Array.from(parts[++index].text).length;
+      }
     }
+  } else {
+    const raw = measure ?? createDefaultTextMeasurer({ ...style, letterSpacing: 0 });
+    let previous = '';
+    for (const [i, part] of parts.entries()) {
+      const advance = raw(previous + part.text) - (previous ? raw(previous) : 0);
+      advances[i] = advance + (i + 1 < parts.length ? tracking : 0);
+      previous = part.text;
+      width += advances[i];
+    }
+    const exact = raw(text) + (parts.length - 1) * tracking;
+    if (width > 0 && exact !== width) {
+      for (let i = 0; i < advances.length; i++) advances[i] *= exact / width;
+    }
+    width = exact;
   }
-  if (current.length > 0) chunks.push(current);
-  return chunks;
+  const ascent = font ? font.ascent * k : style.fontSize * 0.85;
+  const descent = font ? -font.descent * k : style.fontSize * 0.15;
+  let x = 0;
+  const clusters = parts.map(({ text, start, end }, i) => {
+    const cluster = { text, start, end, x, advance: advances[i] };
+    x += advances[i];
+    return cluster;
+  });
+  return { ...style, text, start: parts[0].start, end: parts.at(-1)!.end, clusters, glyphs,
+    x: 0, y: 0, baselineY: 0, advance: Math.max(0, width), ascent, descent };
 }
 
-function wrapParagraph(
-  paragraph: string,
-  frameW: number,
-  measure: (s: string) => number
-): string[] {
-  const tokens = tokenizeParagraph(paragraph);
-  if (tokens.length === 0) return [''];
+const isSpace = (part: SourceCluster) => /^[ \t]+$/.test(part.text);
+const isSoft = (part: SourceCluster) => part.text === '\u00ad';
 
-  const lines: string[] = [];
-  let currentLine = '';
+// Scene commands replace changed layers. Never retain a scene or cache custom measuring callbacks.
+let layouts = new WeakMap<TextLayer, TextLayoutResult>();
+let cacheActive = false;
 
-  const pushWordOrBreak = (token: RawWordToken) => {
-    const candidate = currentLine ? `${currentLine} ${token.clean}` : token.clean;
-    if (measure(candidate) <= frameW) {
-      currentLine = candidate;
-      return;
+export function layoutTextLayer(layer: TextLayer, measure?: (s: string) => number): TextLayoutResult {
+  if (measure) return computeLayout(layer, measure);
+  if (!cacheActive) {
+    subscribeTextFaces(() => { layouts = new WeakMap(); });
+    cacheActive = true;
+  }
+  const cached = layouts.get(layer);
+  if (cached) return cached;
+  const layout = computeLayout(layer);
+  layouts.set(layer, layout);
+  return layout;
+}
+
+function computeLayout(layer: TextLayer, measure?: (s: string) => number): TextLayoutResult {
+  const width = layer.boxWidth && Number.isFinite(layer.boxWidth) && layer.boxWidth > 0
+    ? layer.boxWidth : 0;
+  const fixed = width && layer.boxHeight && Number.isFinite(layer.boxHeight) && layer.boxHeight > 0
+    ? layer.boxHeight : 0;
+  const align = layer.align === 'center' ? 0.5 : layer.align === 'right' ? 1 : 0;
+  const lines: TextLayoutLine[] = [];
+  let firstClippedIndex: number | null = null;
+  let y = 0;
+  let maxWidth = layer.fontSize * 0.6;
+  const faces = new Map<ResolvedTextRun, Font | undefined>();
+  const styles = sliceTextIntoStyledRuns(layer, layer.content, 0);
+  for (const style of styles) {
+    if (!measure) faces.set(style, preparedTextFace({ ...style, fontAxes: layer.fontAxes }));
+  }
+
+  function buildRuns(parts: SourceCluster[], justify = false) {
+    const runs: TextLayoutRun[] = [];
+    let advance = 0;
+    for (let i = 0; i < parts.length;) {
+      const style = parts[i].style;
+      let end = i + 1;
+      while (end < parts.length && parts[end].style === style &&
+        (!justify || (!isSpace(parts[end]) && !isSpace(parts[i])))) end++;
+      const run = shapeRun(parts.slice(i, end), faces.get(style), measure);
+      if (end < parts.length) {
+        run.advance += style.letterSpacing;
+        run.clusters.at(-1)!.advance += style.letterSpacing;
+      }
+      advance += run.advance;
+      runs.push(run);
+      i = end;
     }
+    return { runs, advance };
+  }
 
-    // Try breaking at soft hyphen (\u00AD) inside the word
-    if (token.segments.length > 1) {
-      let bestSplitIdx = -1;
-      for (let i = token.segments.length - 1; i >= 1; i -= 1) {
-        const leftPart = `${token.segments.slice(0, i).join('')}-`;
-        const cand = currentLine ? `${currentLine} ${leftPart}` : leftPart;
-        if (measure(cand) <= frameW) {
-          bestSplitIdx = i;
-          break;
+  function emit(parts: SourceCluster[], start: number, end: number, last: boolean) {
+    const gaps = width && layer.align === 'justify' && !last ? parts.filter(isSpace).length : 0;
+    const { runs, advance } = buildRuns(parts, gaps > 0);
+    const lineWidth = gaps ? width : advance;
+    const extra = gaps ? Math.max(0, (width - advance) / gaps) : 0;
+    const ascent = runs.reduce((v, r) => Math.max(v, r.ascent), runs.length ? 0 : layer.fontSize * 0.85);
+    const descent = runs.reduce((v, r) => Math.max(v, r.descent), runs.length ? 0 : layer.fontSize * 0.15);
+    const size = runs.reduce((v, r) => Math.max(v, r.fontSize), runs.length ? 0 : layer.fontSize);
+    const height = size * layer.lineHeight;
+    const baselineY = y + ascent;
+    const x = align ? -align * lineWidth : 0;
+    const words: TextLayoutWord[] = [];
+    const carets = [{ offset: start, x }];
+    let cursor = x;
+    let word: TextLayoutWord | undefined;
+    for (const run of runs) {
+      run.x = cursor;
+      run.baselineY = baselineY;
+      run.y = baselineY - run.ascent;
+      if (extra && /^[ \t]+$/.test(run.text)) {
+        run.advance += extra;
+        run.clusters[0].advance += extra;
+      }
+      for (const glyph of run.glyphs) {
+        glyph.x += cursor;
+        glyph.y += baselineY;
+      }
+      for (const cluster of run.clusters) {
+        cluster.x += cursor;
+        if (carets.at(-1)!.offset !== cluster.start) carets.push({ offset: cluster.start, x: cluster.x });
+        carets.push({ offset: cluster.end, x: cluster.x + cluster.advance });
+        if (/^[ \t]+$/.test(cluster.text)) {
+          word = undefined;
+        } else {
+          if (!word) {
+            word = { x: cluster.x, startOffset: cluster.start, width: 0, text: '' };
+            words.push(word);
+          }
+          word.text += cluster.text;
+          word.width += cluster.advance;
         }
       }
-      if (bestSplitIdx >= 1) {
-        const leftPart = `${token.segments.slice(0, bestSplitIdx).join('')}-`;
-        lines.push(currentLine ? `${currentLine} ${leftPart}` : leftPart);
-        currentLine = '';
-        const remSegments = token.segments.slice(bestSplitIdx);
-        pushWordOrBreak({
-          clean: remSegments.join(''),
-          segments: remSegments,
-        });
-        return;
-      }
+      cursor += run.advance;
     }
+    if (carets.at(-1)!.offset !== end) carets.push({ offset: end, x: cursor });
+    if (fixed && y + height > fixed + 1e-6) {
+      firstClippedIndex ??= start;
+    } else {
+      if (width && lineWidth > width + 1e-6) firstClippedIndex ??= start;
+      lines.push({ text: runs.map(r => r.text).join(''), x, y, width: lineWidth, height, baselineY,
+        startOffset: start, endOffset: end, isLastInParagraph: last, ascent, descent, runs,
+        words, carets, justified: gaps > 0 });
+    }
+    y += height;
+    maxWidth = Math.max(maxWidth, lineWidth);
+  }
 
-    if (currentLine.length > 0) {
-      lines.push(currentLine);
-      currentLine = '';
-      pushWordOrBreak(token);
+  function paragraph(parts: SourceCluster[], start: number, end: number) {
+    if (!width || !parts.length) {
+      emit(parts.filter(p => !isSoft(p)), start, end, true);
       return;
     }
-
-    // Single unbreakable word wider than frameW: split by characters
-    const chunks = splitLongTextByChars(token.clean, frameW, measure);
-    for (let i = 0; i < chunks.length - 1; i += 1) {
-      lines.push(chunks[i]);
-    }
-    currentLine = chunks[chunks.length - 1] ?? '';
-  };
-
-  for (const token of tokens) {
-    pushWordOrBreak(token);
-  }
-  if (currentLine.length > 0 || lines.length === 0) {
-    lines.push(currentLine);
-  }
-  return lines;
-}
-
-export function layoutTextLayer(
-  layer: TextLayer,
-  measureFn?: (text: string) => number
-): TextLayoutResult {
-  const hasSpans = Boolean(layer.spans && layer.spans.length > 0);
-  const measure = measureFn ?? createDefaultTextMeasurer(layer);
-  const measureRange = (text: string, startOffset: number): number => {
-    if (hasSpans && !measureFn) {
-      return measureStyledRangeWidth(layer, text, startOffset);
-    }
-    return measure(text);
-  };
-  const lineMaxFontSize = (text: string, startOffset: number): number => {
-    if (!hasSpans || !text) return layer.fontSize;
-    const runs = sliceTextIntoStyledRuns(layer, text, startOffset);
-    let maxFs = layer.fontSize;
-    for (const r of runs) {
-      if (r.fontSize > maxFs) maxFs = r.fontSize;
-    }
-    return maxFs;
-  };
-  const transformed = applyTextTransform(layer.content || '', layer.textTransform);
-  const lineStep = layer.fontSize * layer.lineHeight;
-  const hasBox = typeof layer.boxWidth === 'number' && Number.isFinite(layer.boxWidth) && layer.boxWidth > 0;
-
-  if (hasBox) {
-    const frameW = Math.max(20, layer.boxWidth!);
-    const boxX =
-      layer.align === 'center'
-        ? -frameW / 2
-        : layer.align === 'right'
-          ? -frameW
-          : 0;
-
-    const normalizedText = transformed.replace(/\r\n/g, '\n');
-    const paragraphs = normalizedText.split('\n');
-    const entries: Array<{ text: string; startOffset: number; isLastInParagraph: boolean }> = [];
-    let paraOffset = 0;
-    for (const para of paragraphs) {
-      const wrapped = wrapParagraph(para, frameW, measure);
-      let searchCursor = 0;
-      wrapped.forEach((lineText, idx) => {
-        let localStart = searchCursor;
-        if (lineText.length > 0) {
-          const found = para.indexOf(lineText, searchCursor);
-          if (found !== -1) {
-            localStart = found;
-            searchCursor = found + lineText.length;
-          } else {
-            const firstWord = lineText.split(' ')[0];
-            const fwIdx = firstWord ? para.indexOf(firstWord, searchCursor) : -1;
-            if (fwIdx !== -1) {
-              localStart = fwIdx;
-              searchCursor = fwIdx + lineText.length;
+    // Search by source cluster count. A break never splits an emoji or an expanded ß.
+    for (let from = 0; from < parts.length;) {
+      const slice = (to: number) => parts.slice(from, to).filter(p => !isSoft(p));
+      const fits = (to: number) => buildRuns(slice(to)).advance <= width + 1e-6;
+      let lo = from + 1;
+      let hi = lo;
+      while (hi < parts.length) {
+        hi = Math.min(parts.length, from + 2 * (hi - from));
+        if (!fits(hi)) break;
+        lo = hi;
+      }
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      let to = lo;
+      let visible = slice(to);
+      if (lo < parts.length) {
+        for (let i = lo; i > from; i--) {
+          if (isSpace(parts[i])) {
+            to = i;
+            visible = slice(i);
+            break;
+          }
+          if (isSoft(parts[i])) {
+            const hyphen = [...slice(i), { ...parts[i], text: '-' }];
+            if (buildRuns(hyphen).advance <= width) {
+              visible = hyphen;
+              to = i + 1;
+              break;
             }
           }
         }
-        entries.push({
-          text: lineText,
-          startOffset: paraOffset + localStart,
-          isLastInParagraph: idx === wrapped.length - 1,
-        });
-      });
-      paraOffset += para.length + 1;
+      }
+      const stop = parts[to - 1].end;
+      let next = to;
+      while (next < parts.length && isSpace(parts[next])) next++;
+      emit(visible, parts[from].start, next === parts.length ? end : stop, next === parts.length);
+      from = next;
+      if (fixed && y > fixed) return;
     }
+  }
 
-    const spaceW = measure(' ');
-    let cursorBaselineY = 0;
-    let totalHeight = 0;
-    const lines: TextLayoutLine[] = entries.map((entry, lineIdx) => {
-      const maxFs = lineMaxFontSize(entry.text, entry.startOffset);
-      const thisStep = maxFs * layer.lineHeight;
-      if (lineIdx === 0) {
-        cursorBaselineY = maxFs * 0.85;
+  let start = 0;
+  let parts: SourceCluster[] = [];
+  for (const style of styles) {
+    for (const { segment, index } of graphemes(style.text)) {
+      const offset = style.start + index;
+      if (/^[\r\n]+$/.test(segment)) {
+        paragraph(parts, start, offset);
+        start = offset + segment.length;
+        parts = [];
       } else {
-        cursorBaselineY += thisStep;
+        parts.push({ style, text: applyTextTransform(segment, style.textTransform),
+          start: offset, end: offset + segment.length });
       }
-      totalHeight += thisStep;
-      const baselineY = cursorBaselineY;
-
-      const rawWordEntries: Array<{ text: string; startOffset: number }> = [];
-      let wSearch = 0;
-      for (const w of entry.text.split(' ')) {
-        if (!w) {
-          wSearch += 1;
-          continue;
-        }
-        const pos = entry.text.indexOf(w, wSearch);
-        const rel = pos !== -1 ? pos : wSearch;
-        rawWordEntries.push({ text: w, startOffset: entry.startOffset + rel });
-        wSearch = rel + w.length + 1;
-      }
-
-      const wordWidths = rawWordEntries.map((w) => measureRange(w.text, w.startOffset));
-      const canJustify =
-        layer.align === 'justify' &&
-        !entry.isLastInParagraph &&
-        rawWordEntries.length >= 2;
-
-      if (canJustify) {
-        const sumWordsW = wordWidths.reduce((s, w) => s + w, 0);
-        const gap = Math.max(0, (frameW - sumWordsW) / (rawWordEntries.length - 1));
-        let curX = boxX;
-        const words: TextLayoutWord[] = rawWordEntries.map((w, i) => {
-          const item: TextLayoutWord = {
-            text: w.text,
-            x: curX,
-            width: wordWidths[i],
-            startOffset: w.startOffset,
-          };
-          curX += wordWidths[i] + gap;
-          return item;
-        });
-        return {
-          text: entry.text,
-          baselineY,
-          width: frameW,
-          x: boxX,
-          startOffset: entry.startOffset,
-          isLastInParagraph: entry.isLastInParagraph,
-          words,
-          justified: true,
-        };
-      }
-
-      const lineWidth = measureRange(entry.text, entry.startOffset);
-      const lineX =
-        layer.align === 'center'
-          ? boxX + (frameW - lineWidth) / 2
-          : layer.align === 'right'
-            ? boxX + frameW - lineWidth
-            : boxX;
-      let curX = lineX;
-      const words: TextLayoutWord[] = rawWordEntries.map((w, i) => {
-        const item: TextLayoutWord = {
-          text: w.text,
-          x: curX,
-          width: wordWidths[i],
-          startOffset: w.startOffset,
-        };
-        curX += wordWidths[i] + spaceW;
-        return item;
-      });
-      return {
-        text: entry.text,
-        baselineY,
-        width: lineWidth,
-        x: lineX,
-        startOffset: entry.startOffset,
-        isLastInParagraph: entry.isLastInParagraph,
-        words,
-        justified: false,
-      };
-    });
-
-    return {
-      lines,
-      width: frameW,
-      height: Math.max(lineStep, totalHeight),
-      boxX,
-    };
-  }
-
-  // Point text mode
-  const normalizedText = transformed.replace(/\r\n/g, '\n');
-  const rawLines = normalizedText.split('\n');
-  const lineOffsets: number[] = [];
-  let runningOffset = 0;
-  for (const line of rawLines) {
-    lineOffsets.push(runningOffset);
-    runningOffset += line.length + 1;
-  }
-
-  let maxW = layer.fontSize * 0.6;
-  const lineWidths = rawLines.map((line, idx) => {
-    const w = measureRange(line, lineOffsets[idx]);
-    if (w > maxW) maxW = w;
-    return w;
-  });
-
-  const boxX =
-    layer.align === 'center'
-      ? -maxW / 2
-      : layer.align === 'right'
-        ? -maxW
-        : 0;
-
-  const spaceW = measure(' ');
-  let cursorBaselineY = 0;
-  let totalHeight = 0;
-  const lines: TextLayoutLine[] = rawLines.map((lineText, idx) => {
-    const startOffset = lineOffsets[idx];
-    const maxFs = lineMaxFontSize(lineText, startOffset);
-    const thisStep = maxFs * layer.lineHeight;
-    if (idx === 0) {
-      cursorBaselineY = maxFs * 0.85;
-    } else {
-      cursorBaselineY += thisStep;
     }
-    totalHeight += thisStep;
-    const baselineY = cursorBaselineY;
+  }
+  paragraph(parts, start, layer.content.length);
+  return { lines, width: width || maxWidth, height: fixed || y, boxX: align ? -align * (width || maxWidth) : 0,
+    overflow: firstClippedIndex !== null, firstClippedIndex };
+}
 
-    const lineWidth = lineWidths[idx];
-    const lineX =
-      layer.align === 'center'
-        ? -lineWidth / 2
-        : layer.align === 'right'
-          ? -lineWidth
-          : 0;
-    const rawWords = lineText.split(' ').filter((w) => w.length > 0);
-    let curX = lineX;
-    let wSearch = 0;
-    const words: TextLayoutWord[] = rawWords.map((w) => {
-      const pos = lineText.indexOf(w, wSearch);
-      const rel = pos !== -1 ? pos : wSearch;
-      wSearch = rel + w.length + 1;
-      const ww = measureRange(w, startOffset + rel);
-      const item: TextLayoutWord = {
-        text: w,
-        x: curX,
-        width: ww,
-        startOffset: startOffset + rel,
-      };
-      curX += ww + spaceW;
-      return item;
-    });
-    return {
-      text: lineText,
-      baselineY,
-      width: lineWidth,
-      x: lineX,
-      startOffset,
-      isLastInParagraph: true,
-      words,
-      justified: false,
-    };
-  });
+export function needsFlattenedText(layer: TextLayer) {
+  return !layer.pathId && Boolean(layer.spans?.length || layer.underline || layer.boxHeight || layer.fontAxes);
+}
 
-  return {
-    lines,
-    width: maxW,
-    height: Math.max(lineStep, totalHeight),
-    boxX,
-  };
+export function textExportNotice(layers: Layer[], format: string, selection?: string[]) {
+  let overflow = false;
+  let flattened = false;
+  function visit(items: Layer[], ids?: string[]) {
+    for (const layer of items) {
+      if (!layer.visible) continue;
+      const selected = !ids || ids.includes(layer.id);
+      if ('children' in layer) visit(layer.children, selected ? undefined : ids);
+      if (!selected || layer.type !== 'text' || layer.pathId) continue;
+      if (layer.boxWidth && layoutTextLayer(layer).overflow) overflow = true;
+      if ((format === 'fig' || format === 'psd') && needsFlattenedText(layer)) flattened = true;
+    }
+  }
+  if (format !== 'locus') visit(layers, selection);
+  return [
+    overflow && 'Текст не помещается в рамку. Скрытые строки не попадут в экспорт.',
+    flattened && 'В этом формате текст с оформлением фрагментов или фиксированной высотой станет изображением.',
+  ].filter(Boolean).join(' ');
 }

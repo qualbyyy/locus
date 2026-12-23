@@ -11,6 +11,7 @@ import type {
   Layer,
   Paint,
   Point2D,
+  ReviewPin,
   Scene,
   SelectedNodeRef,
   StrokeStyle,
@@ -113,8 +114,9 @@ export interface OverlayRenderState {
   forceShowPrintZones?: boolean;
   showDpiBadges?: boolean;
   trimView?: boolean;
-  reviewNotes?: ReviewPinNote[];
+  reviewNotes?: Array<ReviewPin | ReviewPinNote>;
   activeReviewPinId?: string | null;
+  showResolvedPins?: boolean;
   draggingGuide?: {
     id?: string;
     orientation: 'horizontal' | 'vertical';

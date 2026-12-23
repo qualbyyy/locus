@@ -201,7 +201,7 @@ export function FontImportModal({
   const handleGoogleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isBusy) return;
-    const weights: Array<400 | 700> = [];
+    const weights: number[] = [];
     if (weightRegular) weights.push(400);
     if (weightBold) weights.push(700);
     if (weights.length === 0) weights.push(400);

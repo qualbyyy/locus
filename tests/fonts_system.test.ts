@@ -54,22 +54,45 @@ describe('system fonts and early theme startup', () => {
     expect(getAllowedFontFamilies()).toContain('Arial');
   });
 
-  it('keeps obsidian monochrome tokens in index.css @theme without legacy blue #0070e7', () => {
+  it('keeps obsidian monochrome semantic tokens in index.css with @theme inline aliases and no legacy blue #0070e7', () => {
     const css = readFileSync(path.resolve(__dirname, '../src/index.css'), 'utf8');
     expect(css).not.toContain('#0070e7');
-    expect(css).toContain('--color-paper-accent: #f4f4f6;');
-    expect(css).toContain('--color-paper-bg: #131316;');
+    expect(css).toContain('@theme inline');
+    expect(css).toContain('--accent-primary: #f4f4f6;');
+    expect(css).toContain('--bg-chrome: #131316;');
+    expect(css).toContain('--font-mono: "JetBrains Mono", ui-monospace, monospace;');
   });
 
   it('restores cached theme synchronously via applyCachedThemeEarly', () => {
     applyThemeToDom({ themeId: 'studio', uiScale: 110 });
     document.documentElement.dataset.theme = 'obsidian';
-    document.documentElement.style.setProperty('--color-paper-accent', '#000000');
+    document.documentElement.style.setProperty('--accent-primary', '#000000');
 
     applyCachedThemeEarly();
 
     expect(document.documentElement.dataset.theme).toBe('studio');
-    expect(document.documentElement.style.getPropertyValue('--color-paper-accent')).toBe('#18181b');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#18181b');
     expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.100');
+  });
+
+  it('exposes only real font weights and preserves custom weights without squashing', async () => {
+    const { getAvailableFontFaces, normalizeFontWeight } = await import('../src/core/fonts');
+    expect(normalizeFontWeight(350)).toBe(350);
+    expect(normalizeFontWeight(600)).toBe(600);
+    expect(normalizeFontWeight(900)).toBe(900);
+
+    const lytkinFaces = getAvailableFontFaces('Lytkin');
+    expect(lytkinFaces.map((f) => `${f.weight}:${f.style}`)).toEqual([
+      '400:normal',
+      '500:normal',
+      '600:normal',
+      '700:normal',
+    ]);
+
+    const manropeFaces = getAvailableFontFaces('Manrope');
+    expect(manropeFaces.map((f) => `${f.weight}:${f.style}`)).toEqual([
+      '400:normal',
+      '700:normal',
+    ]);
   });
 });

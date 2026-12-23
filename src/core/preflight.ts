@@ -1,3 +1,4 @@
+import { layoutTextLayer } from '../engine/textLayout';
 import { getActiveArtboard, getSceneArtboards } from './artboards';
 import { getAsset, getAssetImageElement } from './assets';
 import {
@@ -941,6 +942,14 @@ export function runPreflightCheck(
       }
 
       if (layer.content.trim().length === 0) continue;
+      if (layer.boxWidth && !layer.pathId && layoutTextLayer(layer).overflow) {
+        issues.push({
+          id: `overflow_${layer.id}`, severity: 'warning', category: 'typography',
+          layerId: layer.id, layerName: layer.name,
+          message: `Текст не помещается в рамку «${layer.name}». Скрытая часть не попадёт в экспорт.`,
+          suggestion: 'Увеличьте рамку или дважды нажмите на нижнюю ручку.',
+        });
+      }
 
       const worldDecomp = decomposeMatrix(info.worldMatrix);
       const effectivePx = layer.fontSize * Math.max(0.05, Math.abs(worldDecomp.scaleY));

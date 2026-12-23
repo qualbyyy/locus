@@ -4,7 +4,6 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  Italic,
   Rows3,
   Spline,
   Type,
@@ -18,8 +17,14 @@ import {
   type TextCaseMode,
   type TextSplitMode,
 } from '../../core/commands';
-import { hasItalicFont, subscribeFonts } from '../../core/fonts';
+import {
+  formatFontWeightLabel,
+  getAvailableFontFaces,
+  hasItalicFont,
+  subscribeFonts,
+} from '../../core/fonts';
 import { useEditorStore } from '../../core/store';
+import { layoutTextLayer } from '../../engine/textLayout';
 import { resolveRangeTextStyle } from '../../core/textSpans';
 import { generatePlaceholderText } from '../../core/typography';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
@@ -126,7 +131,12 @@ export function InspectorText({
         .replace(/\r?\n/g, ' ')
         .slice(0, 20) + (rangeEnd - rangeStart > 20 ? '…' : '')
     : '';
-  const effectiveFontFamily = rangeStyle ? rangeStyle.fontFamily : layer.fontFamily;
+  const effectiveFontFamily = layer.fontFamily;
+  const transform = rangeStyle?.textTransform ?? layer.textTransform ?? 'none';
+  const underline = rangeStyle?.underline ?? layer.underline ?? false;
+  const area = layer.boxWidth && !layer.pathId ? layoutTextLayer(layer) : null;
+  const formatRange = (patch: Pick<TextLayer, 'underline' | 'textTransform'>) =>
+    activeRange ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, patch) : onUpdateLayers([layer.id], patch);
   const effectiveFontWeight = rangeStyle ? rangeStyle.fontWeight : layer.fontWeight;
   const effectiveFontStyle = rangeStyle ? rangeStyle.fontStyle : layer.fontStyle;
   const effectiveFontSize = rangeStyle ? rangeStyle.fontSize : layer.fontSize;
@@ -256,9 +266,8 @@ export function InspectorText({
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Шрифт</span>
         <FontFamilySelect
-          value={effectiveFontFamily}
+          value={layer.fontFamily}
           onHoverFamily={(family) => {
-            if (activeRange) return;
             useEditorStore
               .getState()
               .setLivePreview(
@@ -277,23 +286,12 @@ export function InspectorText({
           }}
           onChange={(fontFamily) => {
             useEditorStore.getState().setLivePreview(null);
-            const nextFontStyle =
-              effectiveFontStyle === 'italic' && !hasItalicFont(fontFamily)
-                ? 'normal'
-                : undefined;
-            if (activeRange) {
-              updateTextSpanStyle(layer.id, rangeStart, rangeEnd, {
-                fontFamily,
-                ...(nextFontStyle ? { fontStyle: nextFontStyle } : {}),
-              });
-            } else {
-              onUpdateLayers([layer.id], {
-                fontFamily,
-                ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily)
-                  ? { fontStyle: 'normal' }
-                  : {}),
-              });
-            }
+            onUpdateLayers([layer.id], {
+              fontFamily,
+              fontFaceId: undefined,
+              fontAxes: undefined,
+              ...(layer.fontStyle === 'italic' && !hasItalicFont(fontFamily) ? { fontStyle: 'normal' } : {}),
+            });
           }}
           onUploadFont={onUploadFont}
         />
@@ -301,55 +299,42 @@ export function InspectorText({
 
       <div className="flex flex-col gap-1">
         <span className="text-[11px] text-paper-muted">Начертание</span>
-        <div className="flex gap-1">
-          <SegmentedButton
-            active={effectiveFontWeight === 400}
-            label="Regular 400"
-            onClick={() =>
-              activeRange
-                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fontWeight: 400 })
-                : onUpdateLayers([layer.id], { fontWeight: 400 })
-            }
-          />
-          <SegmentedButton
-            active={effectiveFontWeight === 700}
-            label="Bold 700"
-            onClick={() =>
-              activeRange
-                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, { fontWeight: 700 })
-                : onUpdateLayers([layer.id], { fontWeight: 700 })
-            }
-          />
-          <button
-            type="button"
-            aria-label="Курсив"
-            aria-pressed={isItalic}
-            disabled={!italicAvailable}
-            title={
-              italicAvailable
-                ? 'Курсив (Italic)'
-                : 'У этого шрифта нет курсивного начертания (выберите Inter, Playfair Display, JetBrains Mono или загрузите Italic .ttf)'
-            }
-            onClick={() =>
-              activeRange
-                ? updateTextSpanStyle(layer.id, rangeStart, rangeEnd, {
-                    fontStyle: isItalic ? 'normal' : 'italic',
-                  })
-                : onUpdateLayers([layer.id], {
-                    fontStyle: isItalic ? 'normal' : 'italic',
-                  })
-            }
-            className={`flex h-7 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-              !italicAvailable
-                ? 'cursor-not-allowed border-transparent bg-ui-control text-paper-muted opacity-45'
-                : isItalic
-                  ? 'border-transparent ui-seg-active'
-                  : 'border-transparent bg-ui-control text-paper-muted hover:bg-paper-hover hover:text-paper-ink'
-            }`}
-          >
-            <Italic className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        </div>
+        {(() => {
+          const faces = getAvailableFontFaces(effectiveFontFamily);
+          const currentKey = `${effectiveFontWeight}:${isItalic ? 'italic' : 'normal'}`;
+          const matched = faces.find((f) => f.key === currentKey);
+          const faceOptions = matched
+            ? faces.map((f) => ({ value: f.key, label: f.label }))
+            : [
+                {
+                  value: currentKey,
+                  label: `${formatFontWeightLabel(effectiveFontWeight)} ${effectiveFontWeight}${isItalic ? ' Italic' : ''} (нет файла)`,
+                },
+                ...faces.map((f) => ({ value: f.key, label: f.label })),
+              ];
+          return (
+            <Select
+              ariaLabel="Начертание шрифта"
+              value={currentKey}
+              options={faceOptions}
+              disabled={faceOptions.length <= 1}
+              onChange={(nextKey) => {
+                const picked = faces.find((f) => f.key === nextKey);
+                if (!picked) return;
+                const patch = {
+                  fontWeight: picked.weight,
+                  fontStyle: picked.style,
+                  ...(picked.fontFaceId ? { fontFaceId: picked.fontFaceId } : {}),
+                };
+                if (activeRange) {
+                  updateTextSpanStyle(layer.id, rangeStart, rangeEnd, patch);
+                } else {
+                  onUpdateLayers([layer.id], patch);
+                }
+              }}
+            />
+          );
+        })()}
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -395,25 +380,31 @@ export function InspectorText({
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-[11px] text-paper-muted">Регистр</span>
+        <span className="text-[11px] text-paper-muted">Регистр и подчёркивание</span>
         <div className="flex gap-1">
           <SegmentedButton
-            active={(layer.textTransform ?? 'none') === 'none'}
+            active={underline}
+            label="U̲"
+            title="Подчеркнуть"
+            onClick={() => formatRange({ underline: !underline })}
+          />
+          <SegmentedButton
+            active={transform === 'none'}
             label="Аа"
             title="Обычный регистр (как введено)"
-            onClick={() => onUpdateLayers([layer.id], { textTransform: 'none' })}
+            onClick={() => formatRange({ textTransform: 'none' })}
           />
           <SegmentedButton
-            active={layer.textTransform === 'uppercase'}
+            active={transform === 'uppercase'}
             label="АА"
             title="Прописные (ВСЕ ЗАГЛАВНЫЕ)"
-            onClick={() => onUpdateLayers([layer.id], { textTransform: 'uppercase' })}
+            onClick={() => formatRange({ textTransform: 'uppercase' })}
           />
           <SegmentedButton
-            active={layer.textTransform === 'lowercase'}
+            active={transform === 'lowercase'}
             label="аа"
             title="Строчные (все маленькие)"
-            onClick={() => onUpdateLayers([layer.id], { textTransform: 'lowercase' })}
+            onClick={() => formatRange({ textTransform: 'lowercase' })}
           />
         </div>
       </div>
@@ -426,7 +417,7 @@ export function InspectorText({
               active={!layer.boxWidth}
               label="Строка"
               title="Свободная строка без автопереноса"
-              onClick={() => onUpdateLayers([layer.id], { boxWidth: undefined })}
+              onClick={() => onUpdateLayers([layer.id], { boxWidth: undefined, boxHeight: undefined })}
             />
             <SegmentedButton
               active={Boolean(layer.boxWidth && layer.boxWidth > 0)}
@@ -439,18 +430,22 @@ export function InspectorText({
               }
             />
           </div>
-          {layer.boxWidth && layer.boxWidth > 0 ? (
-            <NumberField
-              label="Ширина блока (px)"
-              value={layer.boxWidth}
-              min={24}
-              max={10000}
-              onCommit={(boxWidth) => onUpdateLayers([layer.id], { boxWidth })}
-            />
-          ) : null}
-          <span className="text-[10px] text-paper-muted">
-            Автоперенос строк внутри заданной ширины (тяните боковой маркер на холсте)
-          </span>
+          {area && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                <NumberField label="Ширина" value={area.width} min={20} max={10000}
+                  onCommit={(boxWidth) => onUpdateLayers([layer.id], { boxWidth })} />
+                <NumberField label="Высота" value={area.height} min={1} max={10000}
+                  onCommit={(boxHeight) => onUpdateLayers([layer.id], { boxHeight })} />
+              </div>
+              <button type="button" className="self-start text-[11px] text-paper-accent disabled:text-paper-muted"
+                disabled={!layer.boxHeight}
+                onClick={() => onUpdateLayers([layer.id], { boxHeight: undefined })}>
+                {layer.boxHeight ? 'Подогнать высоту по тексту' : 'Высота по тексту'}
+              </button>
+              {area.overflow && <span role="status" className="text-[11px] text-paper-danger">+ Текст не помещается</span>}
+            </>
+          )}
         </div>
       )}
 
@@ -657,9 +652,16 @@ export function InspectorText({
                   step={1}
                   ariaLabel="Смещение текста по контуру"
                   formatValue={(v) => `${Math.round(v)}%`}
-                  onChange={(pathOffset) =>
-                    onUpdateLayers([layer.id], { pathOffset })
+                  onPreviewChange={(pathOffset) =>
+                    useEditorStore.getState().setLivePreview({
+                      layerIds: [layer.id],
+                      patch: { pathOffset },
+                    })
                   }
+                  onChange={(pathOffset) => {
+                    useEditorStore.getState().setLivePreview(null);
+                    onUpdateLayers([layer.id], { pathOffset });
+                  }}
                 />
               </div>
               <div className="flex flex-col gap-1">
@@ -684,14 +686,21 @@ export function InspectorText({
                 </div>
                 <Slider
                   value={baselineOffset}
-                  min={-120}
-                  max={120}
+                  min={-200}
+                  max={200}
                   step={1}
                   ariaLabel="Отступ текста от края контура"
                   formatValue={(v) => `${Math.round(v)} px`}
-                  onChange={(pathBaselineOffset) =>
-                    onUpdateLayers([layer.id], { pathBaselineOffset })
+                  onPreviewChange={(pathBaselineOffset) =>
+                    useEditorStore.getState().setLivePreview({
+                      layerIds: [layer.id],
+                      patch: { pathBaselineOffset },
+                    })
                   }
+                  onChange={(pathBaselineOffset) => {
+                    useEditorStore.getState().setLivePreview(null);
+                    onUpdateLayers([layer.id], { pathBaselineOffset });
+                  }}
                 />
               </div>
               <Checkbox

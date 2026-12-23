@@ -3,6 +3,8 @@ export * from './document';
 export * from './layers';
 export * from './vector';
 export * from './text';
+export * from './colorStyles';
+export * from './reviewPins';
 export * from './snapshots';
 export * from './imageCrop';
 export {

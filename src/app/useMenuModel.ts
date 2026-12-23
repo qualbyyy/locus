@@ -59,6 +59,7 @@ export interface UseMenuModelOptions {
   openSnapshotsModal: () => void;
   openBatchExportModal: () => void;
   openQrModal?: () => void;
+  openIconCatalog?: () => void;
   openFindReplace?: () => void;
   openRecolor?: () => void;
   handlePlaceImage: () => Promise<void> | void;
@@ -142,6 +143,7 @@ export function useMenuModel({
   openSnapshotsModal,
   openBatchExportModal,
   openQrModal,
+  openIconCatalog,
   openFindReplace,
   openRecolor,
   handlePlaceImage,
@@ -276,6 +278,7 @@ export function useMenuModel({
       onOpenSnapshots: openSnapshotsModal,
       onOpenBatchExport: openBatchExportModal,
       onOpenQrModal: openQrModal,
+      onOpenIconCatalog: openIconCatalog,
       onOpenFindReplace: openFindReplace,
       onOpenRecolor: openRecolor,
       onImportImage: () => void handlePlaceImage(),
@@ -459,6 +462,7 @@ export function useMenuModel({
       openSnapshotsModal,
       openBatchExportModal,
       openQrModal,
+  openIconCatalog,
       openFindReplace,
       openRecolor,
       openPrintExport,

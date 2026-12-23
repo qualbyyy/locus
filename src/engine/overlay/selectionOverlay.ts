@@ -20,6 +20,7 @@ import {
   drawHandleSquare,
   getDraftMatrices,
 } from './shared';
+import { layoutTextLayer } from '../textLayout';
 import { renderTextPathAnchors } from './textPathOverlay';
 
 export function renderClipMaskOutlines(
@@ -177,6 +178,14 @@ export function renderSelectOverlay(
     outline.strokeWidth = strokeW;
     overlayLayer.addChild(outline);
 
+    if (layer.type === 'text' && layer.boxWidth && !layer.pathId && layoutTextLayer(layer).overflow) {
+      const label = new scope.PointText({
+        point: new scope.Point(br.x + 7 / zoom, br.y + 4 / zoom),
+        content: '+  Текст не помещается', fontSize: 12 / zoom, fontWeight: '600',
+        fontFamily: 'Inter', fillColor: '#be123c',
+      });
+      overlayLayer.addChild(label);
+    }
     if (layer.locked) return;
 
     const isPathText = layer.type === 'text' && Boolean(layer.pathId);

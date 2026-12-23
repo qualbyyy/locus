@@ -12,6 +12,7 @@ import {
   TRACING_IMAGE_FILE_REGEX,
 } from '../../education/taskStore';
 import {
+  IS_WEB_DEMO,
   isTauri,
   readFileBytes,
   subscribeFileDrop,
@@ -357,6 +358,10 @@ export function useFileDrop({
       }
       const workspaceFile = files.find((f) => /\.(?:locus(?:-task)?|ai|fig)$/i.test(f.name));
       if (workspaceFile) {
+        if (IS_WEB_DEMO && /\.(?:locus-task|ai|fig)$/i.test(workspaceFile.name)) {
+          showNotice('Форматы .locus-task, .ai и .fig доступны только в полной версии для ПК');
+          return;
+        }
         guardUnsaved(() => {
           void (async () => {
             try {

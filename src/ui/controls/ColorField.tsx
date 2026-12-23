@@ -329,7 +329,7 @@ export function ColorField({
     <div
       ref={popoverRef}
       style={{ top: pos.top, left: pos.left, width: POPOVER_WIDTH }}
-      className="fixed z-[120] rounded-xl border border-paper-border bg-paper-panel p-2.5 ui-surface-shadow"
+      className="fixed z-[60] rounded-xl border border-paper-border bg-paper-panel p-2.5 ui-surface-shadow"
     >
       <div className="ui-seg-track mb-2 flex items-stretch gap-1 rounded-lg p-0.5">
         <button

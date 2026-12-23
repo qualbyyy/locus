@@ -228,7 +228,7 @@ export function Select({
               top: menuPos.top,
               width: menuPos.width,
               maxHeight: menuPos.maxHeight,
-              zIndex: 120,
+              zIndex: 60,
             }}
             className="animate-menu-in fixed overflow-y-auto rounded-xl border border-paper-border bg-paper-panel py-1 ui-surface-shadow"
           >

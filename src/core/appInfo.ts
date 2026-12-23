@@ -19,6 +19,7 @@ export interface LegalDocument {
 export interface AppInfo {
   name: string;
   version: string;
+  displayVersion: string;
   codename: string;
   build: string;
   license: string;
@@ -41,12 +42,13 @@ const repositoryUrl = 'https://github.com/qualbyyy/locus';
 export const APP_INFO: AppInfo = {
   name: 'Locus',
   version: packageMetadata.version || unavailable,
-  codename: 'Baikal',
+  displayVersion: (packageMetadata.version || unavailable).replace(/\.0$/, ''),
+  codename: 'Valdai',
   build: 'Tauri / React',
   license: 'Locus Source-Available Noncommercial 1.0',
   licenseSummary:
     'Сборка предназначена только для личного некоммерческого использования. Организациям и учебным заведениям требуется платная образовательная или коммерческая лицензия.',
-  copyright: '© 2026 qualbyy',
+  copyright: '© 2026–2027 qualbyy',
   creator: 'qualbyy',
   contacts: 'qualbyyyy@yandex.ru',
   contactsLinks: [
@@ -105,7 +107,7 @@ export function getRuntimeDiagnostics(): RuntimeDiagnostics {
 }
 
 export function formatDiagnostics(runtime: RuntimeDiagnostics): string {
-  const codename = runtime.mode === 'Tauri' ? APP_INFO.codename : 'Baikal Demo';
+  const codename = runtime.mode === 'Tauri' ? APP_INFO.codename : 'Valdai Demo';
   return [
     `Locus ${runtime.appVersion} ${codename}`,
     `Платформа: ${runtime.platform}`,

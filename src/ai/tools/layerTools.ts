@@ -83,7 +83,7 @@ interface LayerPatch {
   content?: string;
   fontSize?: number;
   fontFamily?: FontFamily;
-  fontWeight?: 400 | 700;
+  fontWeight?: number;
   fontStyle?: FontStyle;
   lineHeight?: number;
   letterSpacing?: number;

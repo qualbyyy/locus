@@ -1,3 +1,4 @@
+import { textExportNotice } from '../engine/textLayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
@@ -206,6 +207,7 @@ export function RasterExportModal({
   }, [previewUrl]);
 
   if (!isOpen) return null;
+  const textNotice = textExportNotice(scene.layers, format, scope === 'selection' ? selectedIds : undefined);
 
   const handleConfirm = async () => {
     setIsExporting(true);
@@ -419,6 +421,7 @@ export function RasterExportModal({
           </div>
         </div>
 
+        {textNotice && <p role="status" className="px-4 pb-2 text-[11px] text-paper-danger">{textNotice}</p>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
           <button
             type="button"

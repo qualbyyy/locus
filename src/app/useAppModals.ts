@@ -44,6 +44,7 @@ export function useAppModals({
   const [taskBuilderOpen, setTaskBuilderOpen] = useState(false);
   const [submitWorkOpen, setSubmitWorkOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [iconCatalogOpen, setIconCatalogOpen] = useState(false);
   const [fontImportOpen, setFontImportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [recolorOpen, setRecolorOpen] = useState(false);
@@ -235,6 +236,7 @@ export function useAppModals({
     printExportOpen ||
     preflightOpen ||
     qrModalOpen ||
+    iconCatalogOpen ||
     fontImportOpen ||
     findReplaceOpen ||
     recolorOpen ||
@@ -292,6 +294,8 @@ export function useAppModals({
     setSubmitWorkOpen,
     qrModalOpen,
     setQrModalOpen,
+    iconCatalogOpen,
+    setIconCatalogOpen,
     fontImportOpen,
     setFontImportOpen,
     openFontImport,

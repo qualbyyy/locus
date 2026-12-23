@@ -101,6 +101,13 @@ export function InspectorTransform({
     }
 
     if (layer.type === 'text' && !layer.pathId) {
+      if (layer.boxWidth) {
+        const local = nextValue / Math.max(0.05, Math.abs(axis === 'w' ? layer.scaleX : layer.scaleY));
+        onUpdateLayers([layer.id], axis === 'w'
+          ? { boxWidth: Math.min(10000, Math.max(20, local)) }
+          : { boxHeight: Math.min(10000, Math.max(1, local)) });
+        return;
+      }
       if (axis === 'w') {
         const absSx = Math.max(0.05, Math.abs(layer.scaleX));
         if (lockAspect && curW > 1e-4) {

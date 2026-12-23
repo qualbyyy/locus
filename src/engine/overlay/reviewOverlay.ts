@@ -1,6 +1,8 @@
 import { collectImageDpiBadges, type DpiBadgeStatus } from '../../core/preflight';
-import type { Point2D, Scene } from '../../core/types';
+import type { Point2D, ReviewPin, Scene } from '../../core/types';
 import type { ReviewPinNote } from '../../education/taskTypes';
+
+type AnyReviewPin = ReviewPin | ReviewPinNote;
 
 const STATUS_HEX: Record<DpiBadgeStatus, string> = {
   good: '#10b981',
@@ -10,13 +12,15 @@ const STATUS_HEX: Record<DpiBadgeStatus, string> = {
 
 export function hitTestReviewPin(
   point: Point2D,
-  notes: ReviewPinNote[] | undefined,
-  zoom: number
-): ReviewPinNote | null {
+  notes: AnyReviewPin[] | undefined,
+  zoom: number,
+  showResolved = true
+): AnyReviewPin | null {
   if (!notes || notes.length === 0) return null;
   const hitRadius = 14 / Math.max(0.05, zoom);
   for (let i = notes.length - 1; i >= 0; i -= 1) {
     const note = notes[i];
+    if (!showResolved && 'resolved' in note && note.resolved) continue;
     if (Math.hypot(point.x - note.x, point.y - note.y) <= hitRadius) {
       return note;
     }
@@ -27,9 +31,10 @@ export function hitTestReviewPin(
 export function renderReviewPinsOverlay(
   scope: paper.PaperScope,
   overlayLayer: paper.Layer,
-  notes: ReviewPinNote[] | undefined,
+  notes: AnyReviewPin[] | undefined,
   activePinId: string | null | undefined,
-  zoom: number
+  zoom: number,
+  showResolved = true
 ): void {
   if (!notes || notes.length === 0) return;
 
@@ -37,9 +42,11 @@ export function renderReviewPinsOverlay(
   const strokeW = 2 / zoom;
 
   notes.forEach((note, idx) => {
+    const isResolved = Boolean('resolved' in note && note.resolved);
+    if (!showResolved && isResolved) return;
     const isActive = note.id === activePinId;
     const radius = (isActive ? 12 : 10) / zoom;
-    const pinColor = isActive ? '#0ea5e9' : '#ef4444';
+    const pinColor = isActive ? '#0ea5e9' : isResolved ? '#10b981' : '#ef4444';
 
     const circle = new scope.Path.Circle({
       center: new scope.Point(note.x, note.y),
@@ -49,11 +56,14 @@ export function renderReviewPinsOverlay(
     circle.fillColor = new scope.Color(pinColor);
     circle.strokeColor = new scope.Color('#ffffff');
     circle.strokeWidth = strokeW;
+    if (isResolved && !isActive) {
+      circle.opacity = 0.62;
+    }
     overlayLayer.addChild(circle);
 
     const num = new scope.PointText({
       point: new scope.Point(note.x, note.y + 3.8 / zoom),
-      content: String(idx + 1),
+      content: isResolved ? '✓' : String(idx + 1),
       justification: 'center',
       fontFamily: 'Inter',
       fontWeight: 'bold',
@@ -61,6 +71,9 @@ export function renderReviewPinsOverlay(
       fillColor: new scope.Color('#ffffff'),
       applyMatrix: false,
     });
+    if (isResolved && !isActive) {
+      num.opacity = 0.85;
+    }
     overlayLayer.addChild(num);
 
     const trimmed = note.text.replace(/\s+/g, ' ').trim();

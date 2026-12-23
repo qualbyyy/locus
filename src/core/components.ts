@@ -48,6 +48,14 @@ function applyOverrideToNode(
   ) {
     next = { ...next, stroke: override.stroke };
   }
+  if (next.type === 'image') {
+    if (override.assetId !== undefined) {
+      next = { ...next, assetId: override.assetId };
+    }
+    if (override.crop !== undefined) {
+      next = { ...next, crop: { ...override.crop } };
+    }
+  }
   return next;
 }
 

@@ -270,60 +270,30 @@ export function updateResizeSingleDrag(
   const rotDx = dx * cos + dy * sin;
   const rotDy = -dx * sin + dy * cos;
 
-  // Free editable text layers never stretch/squash glyph proportions on handle drag:
-  // - Side handles (e/w) and corner handles (without Shift) change wrapping boxWidth.
-  // - Corner handles (or n/s) WITH Shift scale fontSize (and boxWidth / spans) proportionally.
+  // Area handles move in local coordinates, including reflected and rotated layers.
   if (drag.layer.type === 'text' && !drag.layer.pathId) {
     const textLayer = drag.layer;
-    const signSx = textLayer.scaleX < 0 ? -1 : 1;
-    const absSx = Math.max(0.05, Math.abs(textLayer.scaleX));
-
-    if (!event.shiftKey) {
-      if (drag.moveX === 0) {
-        // Vertical-only drag without Shift does not squash/stretch live text glyphs
-        return new Map<string, Partial<Layer>>();
+    if (textLayer.boxWidth || !event.shiftKey) {
+      const width = drag.moveX
+        ? Math.max(20, Math.min(10000, Math.round(rotDx * drag.moveX / (textLayer.scaleX || 1))))
+        : textLayer.boxWidth ?? drag.localBox.width;
+      const height = drag.moveY
+        ? Math.max(1, Math.min(10000, Math.round(rotDy * drag.moveY / (textLayer.scaleY || 1))))
+        : textLayer.boxHeight;
+      if (width === textLayer.boxWidth && height === textLayer.boxHeight) {
+        drag.hasMoved = false;
+        return new Map();
       }
-      const nextBoxWidth = Math.max(
-        24,
-        Math.round((rotDx * drag.moveX * signSx) / absSx)
-      );
-      const newBoxX0 =
-        textLayer.align === 'center'
-          ? -nextBoxWidth / 2
-          : textLayer.align === 'right'
-            ? -nextBoxWidth
-            : 0;
-      const newBoxX1 = newBoxX0 + nextBoxWidth;
-      const newAnchorLocalX = drag.moveX === -1 ? newBoxX1 : newBoxX0;
-      const anchorOffset = localVectorToWorld(
-        {
-          rotation: textLayer.rotation,
-          scaleX: textLayer.scaleX,
-          scaleY: textLayer.scaleY,
-        },
-        { x: newAnchorLocalX, y: 0 }
-      );
-      const oldAnchorXOffset = localVectorToWorld(
-        {
-          rotation: textLayer.rotation,
-          scaleX: textLayer.scaleX,
-          scaleY: textLayer.scaleY,
-        },
-        { x: drag.anchorLocal.x, y: 0 }
-      );
-      const pinnedEdgeX = textLayer.x + oldAnchorXOffset.x;
-      const pinnedEdgeY = textLayer.y + oldAnchorXOffset.y;
+      const left = textLayer.align === 'center' ? -width / 2 : textLayer.align === 'right' ? -width : 0;
+      const anchor = localVectorToWorld(textLayer, {
+        x: drag.moveX === -1 ? left + width : drag.moveX === 1 ? left : left + width / 2,
+        y: drag.moveY === -1 ? height! : drag.moveY === 1 ? 0 : drag.anchorLocal.y,
+      });
       drag.hasMoved = true;
-      return new Map<string, Partial<Layer>>([
-        [
-          textLayer.id,
-          {
-            boxWidth: nextBoxWidth,
-            x: pinnedEdgeX - anchorOffset.x,
-            y: pinnedEdgeY - anchorOffset.y,
-          },
-        ],
-      ]);
+      return new Map<string, Partial<Layer>>([[textLayer.id, {
+        boxWidth: width, ...(height !== undefined ? { boxHeight: height } : {}),
+        x: drag.anchorScope.x - anchor.x, y: drag.anchorScope.y - anchor.y,
+      }]]);
     }
 
     // Shift + resize on live text: proportional fontSize scaling (no glyph distortion)

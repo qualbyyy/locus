@@ -6,7 +6,7 @@ import {
   pickPrimaryHostSubPath,
   resolveHostPathLayer,
 } from '../../engine/textOnPath';
-import { convertTextLayerToOutlines } from '../../engine/textOutlines';
+import { convertTextLayerToOutlines, groupOutlinePaints } from '../../engine/textOutlines';
 import { getActiveArtboard } from '../artboards';
 import {
   findLayerById,
@@ -54,12 +54,16 @@ export function createTextLayer(params: {
   content?: string;
   fontSize?: number;
   fontFamily?: FontFamily;
-  fontWeight?: 400 | 700;
+  fontWeight?: number;
+  fontFaceId?: string;
+  fontAxes?: Record<string, number>;
   fontStyle?: FontStyle;
   lineHeight?: number;
   letterSpacing?: number;
   align?: TextAlign;
   textTransform?: TextTransform;
+  underline?: boolean;
+  boxHeight?: number;
   boxWidth?: number;
   fill?: Paint;
   stroke?: StrokeStyle | null;
@@ -102,6 +106,10 @@ export function createTextLayer(params: {
     align: params.align ?? 'left',
     ...(params.textTransform && params.textTransform !== 'none'
       ? { textTransform: params.textTransform }
+      : {}),
+    ...(params.underline ? { underline: true } : {}),
+    ...(params.boxWidth && params.boxHeight && Number.isFinite(params.boxHeight) && params.boxHeight > 0
+      ? { boxHeight: clamp(params.boxHeight, 1, 10000) }
       : {}),
     ...(params.boxWidth !== undefined && Number.isFinite(params.boxWidth) && params.boxWidth > 0
       ? { boxWidth: clamp(params.boxWidth, 20, 10000) }
@@ -640,7 +648,7 @@ export async function convertTextLayersToOutlines(
     return [];
   }
 
-  const replacements = new Map<string, PathLayer>();
+  const replacements = new Map<string, PathLayer | GroupLayer>();
   const created: PathLayer[] = [];
 
   for (const { layer, outline } of converted) {
@@ -669,7 +677,7 @@ export async function convertTextLayersToOutlines(
       ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
       ...(layer.effects ? { effects: cloneEffectsValue(layer.effects) } : {}),
     };
-    replacements.set(layer.id, pathLayer);
+    replacements.set(layer.id, groupOutlinePaints(pathLayer, outline, () => createLayerId('path')));
   }
 
   if (replacements.size === 0) return [];
@@ -680,7 +688,8 @@ export async function convertTextLayersToOutlines(
       const replacement = replacements.get(layer.id);
       if (!replacement) return layer;
       changed = true;
-      created.push(replacement);
+      if (replacement.type === 'path') created.push(replacement);
+      else for (const child of replacement.children) if (child.type === 'path') created.push(child);
       return replacement;
     });
     return changed ? { ...scene, layers: nextLayers } : scene;
@@ -689,7 +698,7 @@ export async function convertTextLayersToOutlines(
   if (created.length === 0) return [];
 
   useEditorStore.setState({
-    selectedIds: created.map((l) => l.id),
+    selectedIds: Array.from(replacements.values(), l => l.id),
     selectedNode: null,
   });
 

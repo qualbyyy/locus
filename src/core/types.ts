@@ -85,6 +85,16 @@ export interface GradientPaint {
 
 export type Paint = string | GradientPaint;
 
+export type StrokeAlign = 'center' | 'inside' | 'outside';
+
+export type StrokeMarkerType = 'arrow' | 'triangle' | 'circle' | 'square';
+
+export interface StrokeMarker {
+  type: StrokeMarkerType;
+  /** Положительный масштаб относительно толщины обводки (по умолчанию 1). */
+  scale?: number;
+}
+
 export interface StrokeStyle {
   color: Paint;
   width: number;
@@ -92,6 +102,9 @@ export interface StrokeStyle {
   lineJoin?: 'miter' | 'round' | 'bevel';
   dashArray?: number[];
   dashOffset?: number;
+  strokeAlign?: StrokeAlign;
+  startMarker?: StrokeMarker;
+  endMarker?: StrokeMarker;
 }
 
 export type WarpStyle =
@@ -223,6 +236,7 @@ export interface PaintEntry {
   paint: Paint;
   visible: boolean;
   opacity: number; // 0..1
+  colorStyleId?: string;
 }
 
 export interface StrokeEntry {
@@ -230,6 +244,7 @@ export interface StrokeEntry {
   stroke: StrokeStyle;
   visible: boolean;
   opacity: number; // 0..1
+  colorStyleId?: string;
 }
 
 export type HorizontalConstraint = 'left' | 'right' | 'left-right' | 'center' | 'scale';
@@ -263,6 +278,8 @@ export interface InstanceOverride {
   stroke?: StrokeStyle | null;
   visible?: boolean;
   opacity?: number;
+  assetId?: string;
+  crop?: ImageCrop;
 }
 
 export interface TextStyle {
@@ -270,11 +287,29 @@ export interface TextStyle {
   name: string;
   fontFamily: FontFamily;
   fontSize: number;
-  fontWeight: 400 | 700;
+  fontWeight: FontWeight;
+  fontFaceId?: string;
+  fontAxes?: Record<string, number>;
   fontStyle?: FontStyle;
   lineHeight: number;
   letterSpacing?: number;
   textTransform?: TextTransform;
+  underline?: boolean;
+}
+
+export interface ColorStyle {
+  id: string;
+  name: string;
+  paint: Paint;
+}
+
+export interface ReviewPin {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  createdAt: string;
+  resolved?: boolean;
 }
 
 export interface BaseLayer {
@@ -324,6 +359,7 @@ export type BuiltinFontFamily =
   | 'Unbounded';
 
 export type FontFamily = BuiltinFontFamily | (string & {});
+export type FontWeight = number;
 export type FontStyle = 'normal' | 'italic';
 
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
@@ -334,10 +370,14 @@ export interface TextStyleSpan {
   end: number;
   fill?: Paint;
   fontSize?: number;
-  fontWeight?: 400 | 700;
+  fontWeight?: FontWeight;
+  fontFaceId?: string;
+  fontAxes?: Record<string, number>;
   fontStyle?: FontStyle;
   fontFamily?: FontFamily;
   letterSpacing?: number;
+  underline?: boolean;
+  textTransform?: TextTransform;
 }
 
 export interface TextLayer extends BaseLayer {
@@ -345,7 +385,9 @@ export interface TextLayer extends BaseLayer {
   content: string;
   fontSize: number;
   fontFamily: FontFamily;
-  fontWeight: 400 | 700;
+  fontWeight: FontWeight;
+  fontFaceId?: string;
+  fontAxes?: Record<string, number>;
   fontStyle?: FontStyle;
   lineHeight: number;     // По умолчанию 1.2
   letterSpacing?: number; // px, по умолчанию 0
@@ -356,6 +398,8 @@ export interface TextLayer extends BaseLayer {
   textStyleId?: string;
   align: TextAlign;
   textTransform?: TextTransform;
+  underline?: boolean;
+  boxHeight?: number;     // Только для рамки. Без высоты блок растёт вместе с текстом.
   boxWidth?: number;      // Если задано — автоперенос слов внутри ширины блока
   spans?: TextStyleSpan[]; // Локальные переопределения стиля (цвет, кегль, начертание) для фрагментов текста
   pathId?: string;
@@ -495,8 +539,10 @@ export interface SceneSnapshot {
     print?: PrintSettings;
     artboards?: Artboard[];
     swatches?: ColorSwatch[];
+    colorStyles?: ColorStyle[];
     textStyles?: TextStyle[];
     guides?: Guide[];
+    reviewPins?: ReviewPin[];
     layers: Layer[];
   };
 }
@@ -511,9 +557,11 @@ export interface Scene {
   unit?: DocumentUnit;
   print?: PrintSettings;
   swatches?: ColorSwatch[];
+  colorStyles?: ColorStyle[];
   textStyles?: TextStyle[];
   artboards?: Artboard[];
   guides?: Guide[];
+  reviewPins?: ReviewPin[];
   snapshots?: SceneSnapshot[];
   telemetry?: WorkTelemetry;
   layers: Layer[];   // Порядок отрисовки: снизу вверх (0 = самый нижний слой)

@@ -239,8 +239,7 @@ export function createSelectTool(): CanvasToolController {
             return;
           }
         }
-        commitImageCrop();
-        suppressCropEnterUntil = Date.now() + 450;
+        // Do not accidentally commit crop on clicking outside; use Enter, double-click inside, or «Готово».
         return;
       }
 
@@ -814,6 +813,13 @@ export function createSelectTool(): CanvasToolController {
       const state = useEditorStore.getState();
       if (state.croppingImageId) {
         commitImageCrop();
+        return;
+      }
+      const selected = state.selectedIds.length === 1
+        ? findLayerById(state.scene.layers, state.selectedIds[0]) : null;
+      if (selected?.type === 'text' && !selected.locked && !selected.pathId && selected.boxWidth &&
+          getSelectHandleHit(ctx, event.point) === 's') {
+        if (selected.boxHeight) updateLayers([selected.id], { boxHeight: undefined });
         return;
       }
       const hitLayer = findTopLayerAtPoint(ctx, event.point);

@@ -247,6 +247,20 @@ export const LayersPanel = memo(function LayersPanel({
       if (!sourceId || sourceId === row.layer.id) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
+      const listEl = listRef.current;
+      if (listEl) {
+        const rect = listEl.getBoundingClientRect();
+        const edgeZone = 32;
+        if (e.clientY - rect.top < edgeZone) {
+          requestAnimationFrame(() => {
+            listEl.scrollTop = Math.max(0, listEl.scrollTop - 14);
+          });
+        } else if (rect.bottom - e.clientY < edgeZone) {
+          requestAnimationFrame(() => {
+            listEl.scrollTop += 14;
+          });
+        }
+      }
       const position = computeDropPos(e, row.layer);
       setDropIndicator((prev) =>
         prev && prev.targetId === row.layer.id && prev.position === position
@@ -273,14 +287,41 @@ export const LayersPanel = memo(function LayersPanel({
 
       if (!sourceId || !onMoveLayerTo || sourceId === row.layer.id) return;
 
+      const selectedSet = new Set(selectedIds);
+      const rawMoveIds =
+        selectedSet.has(sourceId) && selectedIds.length > 1
+          ? visibleRows
+              .filter((r) => selectedSet.has(r.layer.id))
+              .map((r) => r.layer.id)
+          : [sourceId];
+      // Оставляем только верхние выбранные узлы (исключаем потомков уже выбранных)
+      const moveIdSet = new Set(rawMoveIds);
+      const topMoveIds = rawMoveIds.filter((id) => {
+        if (id === row.layer.id) return false;
+        let cur = rowById.get(id)?.parentId ?? null;
+        while (cur) {
+          if (moveIdSet.has(cur)) return false;
+          cur = rowById.get(cur)?.parentId ?? null;
+        }
+        return true;
+      });
+      if (topMoveIds.length === 0) return;
+
       const position = computeDropPos(e, row.layer);
       if (
         position === 'inside' &&
         (row.layer.type === 'group' || row.layer.type === 'frame') &&
         !row.layer.locked
       ) {
-        const ok = onMoveLayerTo(sourceId, row.layer.id, row.layer.children.length);
-        if (ok) {
+        let movedAny = false;
+        let insertIdx = row.layer.children.length;
+        for (const id of [...topMoveIds].reverse()) {
+          if (onMoveLayerTo(id, row.layer.id, insertIdx)) {
+            movedAny = true;
+            insertIdx += 1;
+          }
+        }
+        if (movedAny) {
           setCollapsedIds((prev) => {
             if (!prev.has(row.layer.id)) return prev;
             const next = new Set(prev);
@@ -292,23 +333,25 @@ export const LayersPanel = memo(function LayersPanel({
       }
 
       const targetParentId = row.parentId;
-      const sourceRow = rowById.get(sourceId);
-      const sameParent = sourceRow?.parentId === targetParentId;
-      let finalIndex: number;
-      if (position === 'above') {
-        finalIndex =
-          sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
-            ? row.siblingIndex
-            : row.siblingIndex + 1;
-      } else {
-        finalIndex =
-          sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
-            ? Math.max(0, row.siblingIndex - 1)
-            : row.siblingIndex;
+      for (const id of [...topMoveIds].reverse()) {
+        const sourceRow = rowById.get(id);
+        const sameParent = sourceRow?.parentId === targetParentId;
+        let finalIndex: number;
+        if (position === 'above') {
+          finalIndex =
+            sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
+              ? row.siblingIndex
+              : row.siblingIndex + 1;
+        } else {
+          finalIndex =
+            sameParent && sourceRow && sourceRow.siblingIndex < row.siblingIndex
+              ? Math.max(0, row.siblingIndex - 1)
+              : row.siblingIndex;
+        }
+        onMoveLayerTo(id, targetParentId, finalIndex);
       }
-      onMoveLayerTo(sourceId, targetParentId, finalIndex);
     },
-    [onMoveLayerTo, rowById]
+    [onMoveLayerTo, rowById, selectedIds, visibleRows]
   );
 
   const computeWindowForScroll = useCallback(

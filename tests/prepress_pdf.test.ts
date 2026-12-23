@@ -13,6 +13,11 @@ import {
 import { primeFontBytesCache } from '../src/core/fonts';
 import { useEditorStore } from '../src/core/store';
 import { mmToPt, mmToPx } from '../src/core/units';
+import { shiftHexHsl } from '../src/core/recolor';
+import {
+  embedCmykRgbaXObject,
+  rgbPixelsToCmykAndAlpha,
+} from '../src/export/printRaster';
 import { inspectSceneForPrintExport, sceneToAiBytes } from '../src/export/toAi';
 
 const TINY_PNG_BYTES = Uint8Array.from(
@@ -238,5 +243,48 @@ describe('Prepress PDF export (CMYK, BleedBox/TrimBox, crop marks, outlineText)'
     const streamText = decodePageContent(loaded, 0);
     expect(streamText).not.toMatch(/0 0 0 1 [kK]\b/);
     expect(streamText).toMatch(/0 1 1 0\.5 k\b/);
+  });
+
+  it('converts RGBA pixels to DeviceCMYK + DeviceGray SMask, inspects raster effects, and shifts HSL cleanly', async () => {
+    const rgba = new Uint8ClampedArray([
+      0, 0, 0, 255,
+      255, 255, 255, 0,
+    ]);
+    const { cmyk, alpha, hasTransparency } = rgbPixelsToCmykAndAlpha(rgba);
+    expect(hasTransparency).toBe(true);
+    expect(Array.from(cmyk.slice(0, 4))).toEqual([0, 0, 0, 255]);
+    expect(Array.from(cmyk.slice(4, 8))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(alpha)).toEqual([255, 0]);
+
+    const doc = await PDFDocument.create();
+    const embedded = embedCmykRgbaXObject(doc, rgba, 2, 1);
+    expect(embedded.hasSmask).toBe(true);
+    expect(embedded.compressedBytes).toBeGreaterThan(0);
+
+    const shape = createShapeLayer({
+      preset: 'rect',
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 100,
+      fill: '#2563eb',
+    });
+    useEditorStore.setState((s) => ({
+      scene: {
+        ...s.scene,
+        layers: s.scene.layers.map((l) =>
+          l.id === shape.id ? { ...l, effects: { blur: 12 } } : l
+        ),
+      },
+    }));
+    const info = inspectSceneForPrintExport(useEditorStore.getState().scene, 'cmyk');
+    expect(info.rasterEffectLayers).toContain(shape.name);
+    expect(info.targetDpi).toBe(300);
+    expect(info.colorProfileLabel).toBe('DeviceCMYK без ICC');
+
+    expect(shiftHexHsl('#2563eb', 0, 0, 0)).toBe('#2563eb');
+    expect(shiftHexHsl('#ff0000', 120, 0, 0)).toBe('#00ff00');
+    expect(shiftHexHsl('#2563eb', 0, 0, 100)).toBe('#ffffff');
+    expect(shiftHexHsl('#2563eb', 0, 0, -100)).toBe('#000000');
   });
 });

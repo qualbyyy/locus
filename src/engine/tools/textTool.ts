@@ -260,6 +260,7 @@ export function createTextTool(): CanvasToolController {
             x: Math.round(Math.min(localStart.x, localEnd.x)),
             y: Math.round(Math.min(localStart.y, localEnd.y)),
             boxWidth: Math.round(dragW),
+            ...(dragH >= minBoxW ? { boxHeight: Math.round(dragH) } : {}),
             fontSize,
             lineHeight,
             content: usePlaceholder

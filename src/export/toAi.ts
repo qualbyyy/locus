@@ -1,3 +1,4 @@
+import { prepareExportText } from '../engine/textFaces';
 import fontkit from '@pdf-lib/fontkit';
 import {
   extractArtboardScene,
@@ -20,7 +21,7 @@ import {
   normalizeImageCrop,
   type Matrix2D,
 } from '../core/math';
-import { clonePaint, cloneStroke, getPrimaryColor, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, resolveLayerFills, resolveLayerStrokes, sanitizeDashArray } from '../core/paint';
+import { getPrimaryColor, hasCustomStrokeGeometry, isGradientPaint, normalizeGradientStops, resolveGradientEndpoints, resolveLayerFills, resolveLayerStrokes, sanitizeDashArray } from '../core/paint';
 import { mmToPt } from '../core/units';
 import {
   computeTextOnPathLocalBBox,
@@ -28,7 +29,7 @@ import {
   resolveHostPathLayer,
 } from '../engine/textOnPath';
 import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
-import { convertTextLayerToOutlines } from '../engine/textOutlines';
+import { outlineLayerTree } from './outlineText';
 import type {
   BBox,
   BlendMode,
@@ -40,8 +41,15 @@ import type {
   TextLayer,
 } from '../core/types';
 import {
+  hasRasterEffects,
   resolveEffectivePathGeometry,
 } from '../engine/effects';
+import { computeLocalStrokeGeometry } from '../engine/strokeGeometry';
+import {
+  createPrintMemoryBudget,
+  rasterizeLayerForPrintPdf,
+  type PrintMemoryBudget,
+} from './printRaster';
 import {
   PDFArray,
   PDFDict,
@@ -587,7 +595,42 @@ function paintPath(
   };
 
   const evenOdd = layer.fillRule === 'evenodd';
-  if (fills.length <= 1 && strokes.length <= 1) {
+  const hasCustomStroke = strokes.some((s) => hasCustomStrokeGeometry(s.stroke));
+
+  const emitSingleStroke = (s: NonNullable<PathLayer['stroke']>) => {
+    if (!hasCustomStrokeGeometry(s)) {
+      page.pushOperators(pushGraphicsState());
+      applyStrokeOp(s);
+      traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(stroke());
+      page.pushOperators(popGraphicsState());
+      return;
+    }
+    const geom = computeLocalStrokeGeometry(subpaths, layer.fillRule, s);
+    if (geom.filledStrokeSubPaths.length > 0) {
+      page.pushOperators(pushGraphicsState());
+      applyFillOp(s.color);
+      traceSubPaths(page, geom.filledStrokeSubPaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(PDFOperator.of(PDFOperatorNames.FillEvenOdd));
+      page.pushOperators(popGraphicsState());
+    }
+    if (geom.centerStrokeSubPaths.length > 0) {
+      page.pushOperators(pushGraphicsState());
+      applyStrokeOp(s);
+      traceSubPaths(page, geom.centerStrokeSubPaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(stroke());
+      page.pushOperators(popGraphicsState());
+    }
+    if (geom.markerFillSubPaths.length > 0) {
+      page.pushOperators(pushGraphicsState());
+      applyFillOp(s.color);
+      traceSubPaths(page, geom.markerFillSubPaths, worldMatrix, sceneHeight, scale);
+      page.pushOperators(fill());
+      page.pushOperators(popGraphicsState());
+    }
+  };
+
+  if (!hasCustomStroke && fills.length <= 1 && strokes.length <= 1 && layer.paintOrder !== 'stroke') {
     if (hasFill) applyFillOp(fills[0].paint);
     if (hasStroke) applyStrokeOp(strokes[0].stroke);
     traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
@@ -603,19 +646,26 @@ function paintPath(
       page.pushOperators(endPath());
     }
   } else {
-    for (const f of fills) {
-      page.pushOperators(pushGraphicsState());
-      applyFillOp(f.paint);
-      traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
-      page.pushOperators(evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
-      page.pushOperators(popGraphicsState());
-    }
-    for (const s of strokes) {
-      page.pushOperators(pushGraphicsState());
-      applyStrokeOp(s.stroke);
-      traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
-      page.pushOperators(stroke());
-      page.pushOperators(popGraphicsState());
+    const emitFills = () => {
+      for (const f of fills) {
+        page.pushOperators(pushGraphicsState());
+        applyFillOp(f.paint);
+        traceSubPaths(page, subpaths, worldMatrix, sceneHeight, scale);
+        page.pushOperators(evenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
+        page.pushOperators(popGraphicsState());
+      }
+    };
+    const emitStrokes = () => {
+      for (const s of strokes) {
+        emitSingleStroke(s.stroke);
+      }
+    };
+    if (layer.paintOrder === 'stroke') {
+      emitStrokes();
+      emitFills();
+    } else {
+      emitFills();
+      emitStrokes();
     }
   }
 
@@ -695,12 +745,7 @@ function drawTextLayer(
   const c = -worldMatrix.c;
   const d = worldMatrix.d;
 
-  const pdfMeasure = (txt: string): number =>
-    txt
-      ? font.widthOfTextAtSize(txt, size) / scale +
-        Math.max(0, txt.length - 1) * (layer.letterSpacing ?? 0)
-      : 0;
-  const textLayout = hostPath ? null : layoutTextLayer(layer, pdfMeasure);
+  const textLayout = hostPath ? null : layoutTextLayer(layer);
 
   const fillPatternName = isGradientPaint(layer.fill)
     ? registerGradientPattern(
@@ -801,10 +846,7 @@ function drawTextLayer(
       }
     } else if (textLayout) {
       for (const line of textLayout.lines) {
-        const parts = line.justified
-          ? line.words.map((w) => ({ text: w.text, x: w.x }))
-          : [{ text: line.text, x: line.x }];
-        for (const part of parts) {
+        for (const part of line.runs) {
           const anchor = applyMatrixToPoint(worldMatrix, { x: part.x, y: line.baselineY });
           const px = anchor.x * scale;
           const py = (sceneHeight - anchor.y) * scale;
@@ -821,6 +863,14 @@ function drawTextLayer(
   page.pushOperators(pushGraphicsState());
   if (graphicsState) {
     page.pushOperators(setGraphicsState(graphicsState));
+  }
+  if (textLayout && layer.boxWidth) {
+    const { boxX, width, height } = textLayout;
+    for (const [i, [x, y]] of [[boxX, 0], [boxX + width, 0], [boxX + width, height], [boxX, height]].entries()) {
+      const pt = applyMatrixToPoint(worldMatrix, { x, y });
+      page.pushOperators((i === 0 ? moveTo : lineTo)(fmtNum(pt.x * scale), fmtNum((sceneHeight - pt.y) * scale)));
+    }
+    page.pushOperators(closePath(), clip(), endPath());
   }
   if (hasStroke) {
     emitTextPass(true);
@@ -1086,7 +1136,13 @@ async function drawLayerList(
   sceneLayers: Layer[] = layers,
   parentOpacity = 1,
   ocgRegistry?: PdfOcgRegistry | null,
-  originOffset = 0
+  originOffset = 0,
+  printContext?: {
+    scene: Scene;
+    bleedPx: number;
+    budget: PrintMemoryBudget;
+    rasterCounter: { value: number };
+  }
 ): Promise<void> {
   const maskLayers = collectMaskLayersInList(layers);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));
@@ -1136,6 +1192,40 @@ async function drawLayerList(
           ocgName,
         ])
       );
+    }
+
+    if (printContext && hasRasterEffects(layer.effects)) {
+      const rasterized = await rasterizeLayerForPrintPdf(
+        doc,
+        layer,
+        parentMatrix,
+        printContext.scene,
+        scale,
+        printContext.bleedPx,
+        colorSpace,
+        printContext.budget
+      );
+      if (rasterized) {
+        const xObjName = `LocusPrintImg${++printContext.rasterCounter.value}`;
+        page.node.setXObject(PDFName.of(xObjName), rasterized.ref);
+        page.pushOperators(
+          pushGraphicsState(),
+          PDFOperator.of(PDFOperatorNames.ConcatTransformationMatrix, [
+            num(fmtNum(rasterized.widthPt)),
+            num(0),
+            num(0),
+            num(fmtNum(rasterized.heightPt)),
+            num(fmtNum(rasterized.xPt)),
+            num(fmtNum(rasterized.yPt)),
+          ]),
+          PDFOperator.of(PDFOperatorNames.DrawObject, [PDFName.of(xObjName)]),
+          popGraphicsState()
+        );
+        if (ocgName) {
+          page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent));
+        }
+        continue;
+      }
     }
 
     if (layer.type === 'group') {
@@ -1266,52 +1356,6 @@ async function drawLayerList(
   closeClip();
 }
 
-async function outlineLayerTree(
-  layers: Layer[],
-  rootLayers: Layer[]
-): Promise<Layer[]> {
-  const result: Layer[] = [];
-  for (const layer of layers) {
-    if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
-      result.push({
-        ...layer,
-        children: await outlineLayerTree(layer.children, rootLayers),
-      });
-    } else if (layer.type === 'text') {
-      if (!layer.visible) {
-        result.push(layer);
-        continue;
-      }
-      const hostPath = resolveHostPathLayer(rootLayers, layer.pathId);
-      const outline = await convertTextLayerToOutlines(layer, hostPath, rootLayers);
-      const outlinedLayer: PathLayer = {
-        id: layer.id,
-        name: layer.name,
-        type: 'path',
-        visible: layer.visible,
-        locked: layer.locked,
-        x: outline ? outline.x : 0,
-        y: outline ? outline.y : 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        opacity: layer.opacity,
-        ...(layer.blendMode ? { blendMode: layer.blendMode } : {}),
-        subpaths: outline ? outline.subpaths : [],
-        fillRule: outline ? outline.fillRule : 'evenodd',
-        fill: outline ? clonePaint(layer.fill) : null,
-        stroke: outline ? cloneStroke(layer.stroke ?? null) : null,
-        ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
-        ...(layer.effects ? { effects: layer.effects } : {}),
-      };
-      result.push(outlinedLayer);
-    } else {
-      result.push(layer);
-    }
-  }
-  return result;
-}
-
 function drawCropMarks(
   page: PDFPage,
   trimX: number,
@@ -1394,9 +1438,9 @@ async function renderScenePage(
     page.setTrimBox(originOffset, originOffset, trimW, trimH);
   }
 
-  const renderLayers = options.outlineText
-    ? await outlineLayerTree(pageScene.layers, pageScene.layers)
-    : pageScene.layers;
+  await prepareExportText(pageScene.layers);
+  const renderLayers = await outlineLayerTree(pageScene.layers, pageScene.layers,
+    options.outlineText ? 'all' : 'pdf');
 
   const hasBoxWrapper = originOffset > 0;
   if (hasBoxWrapper) {
@@ -1436,6 +1480,12 @@ async function renderScenePage(
   }
 
   const patternCounter = { value: 0 };
+  const printContext = {
+    scene: pageScene,
+    bleedPx: scale > 0 ? bleedPt / scale : 0,
+    budget: createPrintMemoryBudget(),
+    rasterCounter: { value: 0 },
+  };
   await drawLayerList(
     page,
     doc,
@@ -1450,7 +1500,8 @@ async function renderScenePage(
     renderLayers,
     1,
     ocgRegistry,
-    originOffset
+    originOffset,
+    printContext
   );
 
   if (hasBoxWrapper) {

@@ -31,6 +31,7 @@ import type { ImageTraceOptions } from '../engine/imageTrace';
 import { CollapsibleSection } from './InspectorControls';
 import { HintTooltip } from './HintTooltip';
 import { collectDocumentColors, InspectorAppearance } from './inspector/InspectorAppearance';
+import { ConstraintsControl } from './inspector/ConstraintsControl';
 import { InspectorArtboard } from './inspector/InspectorArtboard';
 import {
   InspectorAutoLayoutChildSizing,
@@ -38,7 +39,6 @@ import {
 } from './inspector/InspectorAutoLayout';
 import { InspectorEffects, type EffectTarget } from './inspector/InspectorEffects';
 import {
-  InspectorConstraintsSection,
   InspectorFrameSection,
   InspectorInstanceSection,
 } from './inspector/InspectorFrame';
@@ -229,16 +229,24 @@ export function Inspector({
     }
     return ids;
   }, [allFlatLayers]);
+  const attachedPathId =
+    selectedLayers.length === 1 && selectedLayers[0].type === 'text'
+      ? selectedLayers[0].pathId
+      : undefined;
   const availablePaths = useMemo(
     () =>
       allFlatLayers
-        .filter((l): l is PathLayer => l.type === 'path' && !l.locked)
+        .filter(
+          (l): l is PathLayer =>
+            l.type === 'path' &&
+            ((l.visible && !l.locked) || (attachedPathId !== undefined && l.id === attachedPathId))
+        )
         .map((l) => ({
           id: l.id,
-          name: l.name,
+          name: l.visible ? l.name : `${l.name} (скрыт)`,
           closed: l.subpaths.some((sp) => sp.closed),
         })),
-    [allFlatLayers]
+    [allFlatLayers, attachedPathId]
   );
 
   const isLayerActiveMask = (layer: Layer): boolean =>
@@ -466,15 +474,24 @@ export function Inspector({
           )}
 
           {isChildOfAutoLayout ? (
-            <InspectorAutoLayoutChildSizing
-              layer={singleLayer}
-              onUpdateLayers={onUpdateLayers}
-            />
-          ) : (
-            isChildOfFrame && (
-              <InspectorConstraintsSection
+            <>
+              <InspectorAutoLayoutChildSizing
                 layer={singleLayer}
                 onUpdateLayers={onUpdateLayers}
+              />
+              <ConstraintsControl
+                value={singleLayer.constraints}
+                disabledByAutoLayout
+                onChange={() => {}}
+              />
+            </>
+          ) : (
+            isChildOfFrame && (
+              <ConstraintsControl
+                value={singleLayer.constraints}
+                onChange={(constraints) =>
+                  onUpdateLayers([singleLayer.id], { constraints })
+                }
               />
             )
           )}

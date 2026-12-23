@@ -1,24 +1,19 @@
-import type { Font } from '@pdf-lib/fontkit';
 import paper from 'paper/dist/paper-core';
-import {
-  createFontkitFont,
-  loadFontBytes,
-  resolveEffectiveFontStyle,
-  subscribeFonts,
-} from '../core/fonts';
+import { createFontkitFont } from '../core/fonts';
+import { prepareTextFace, preparedTextFace } from './textFaces';
 import {
   centerSubPathsAtOrigin,
   clamp,
   localToWorld,
 } from '../core/math';
-import type { FontStyle, Layer, PathLayer, Point2D, SubPath, TextLayer } from '../core/types';
+import type { GroupLayer, Paint, Layer, PathLayer, Point2D, SubPath, TextLayer } from '../core/types';
 import {
   buildTransformedPaperPath,
   resolvePathMatrixRelativeToText,
   resolveTextPathTracking,
 } from './textOnPath';
 import { sliceTextIntoStyledRuns } from '../core/textSpans';
-import { applyTextTransform, layoutTextLayer } from './textLayout';
+import { applyTextTransform, layoutTextLayer, underlineRect } from './textLayout';
 
 export { createFontkitFont };
 
@@ -37,64 +32,8 @@ export interface TextOutlinesResult {
   y: number;
   subpaths: SubPath[];
   fillRule: 'evenodd';
+  paintGroups: Array<{ fill: Paint; start: number; count: number }>;
   glyphGroups: Array<{ char: string; count: number }>;
-}
-
-const fontObjectCache = new Map<string, Font>();
-subscribeFonts(() => {
-  fontObjectCache.clear();
-});
-
-function instantiateFontVariation(
-  baseFont: Font,
-  weight: TextLayer['fontWeight'],
-  style: FontStyle
-): Font {
-  const vf = baseFont as unknown as {
-    variationAxes?: Record<string, { min: number; default: number; max: number }>;
-    getVariation?: (coords: Record<string, number>) => Font;
-  };
-  if (!vf.variationAxes || typeof vf.getVariation !== 'function') {
-    return baseFont;
-  }
-  const coords: Record<string, number> = {};
-  const wghtAxis = vf.variationAxes.wght;
-  if (wghtAxis && Number.isFinite(wghtAxis.min) && Number.isFinite(wghtAxis.max)) {
-    coords.wght = clamp(weight, wghtAxis.min, wghtAxis.max);
-  }
-  if (style === 'italic') {
-    if (vf.variationAxes.ital) {
-      coords.ital = vf.variationAxes.ital.max;
-    } else if (vf.variationAxes.slnt) {
-      coords.slnt = vf.variationAxes.slnt.min;
-    }
-  }
-  if (Object.keys(coords).length === 0) {
-    return baseFont;
-  }
-  try {
-    return vf.getVariation(coords);
-  } catch {
-    return baseFont;
-  }
-}
-
-async function getLoadedFont(
-  family: TextLayer['fontFamily'],
-  weight: TextLayer['fontWeight'],
-  style: FontStyle = 'normal'
-): Promise<Font> {
-  const effectiveStyle = resolveEffectiveFontStyle(family, style);
-  const key = `${family}:${weight}:${effectiveStyle}`;
-  const cached = fontObjectCache.get(key);
-  if (cached) {
-    return cached;
-  }
-  const bytes = await loadFontBytes(family, weight, effectiveStyle);
-  const baseFont = await createFontkitFont(bytes);
-  const font = instantiateFontVariation(baseFont, weight, effectiveStyle);
-  fontObjectCache.set(key, font);
-  return font;
 }
 
 function isCollinearOpposite(hIn: Point2D, hOut: Point2D): boolean {
@@ -393,7 +332,8 @@ function glyphHasOverlaps(paths: paper.Path[]): boolean {
 function resolveGlyphOverlaps(
   scope: paper.PaperScope,
   glyphSubpaths: SubPath[],
-  simplifyTolerance: number
+  simplifyTolerance: number,
+  clip?: paper.Path
 ): SubPath[] {
   if (glyphSubpaths.length === 0) return [];
 
@@ -419,7 +359,9 @@ function resolveGlyphOverlaps(
   if (paths.length === 0) return [];
 
   let baseSubpaths = glyphSubpaths;
-  if (glyphHasOverlaps(paths)) {
+  const needsClip = clip && paths.some(path => !clip.bounds.contains(path.bounds) ||
+    clip.getIntersections(path).length > 0 || !clip.contains(path.firstSegment.point));
+  if (needsClip || glyphHasOverlaps(paths)) {
     const item: paper.PathItem =
       paths.length === 1
         ? paths[0]
@@ -431,7 +373,9 @@ function resolveGlyphOverlaps(
           });
     item.fillRule = 'nonzero';
 
-    const resolved = item.unite(item, { insert: false });
+    const resolved = needsClip && clip
+      ? item.intersect(clip, { insert: false })
+      : item.unite(item, { insert: false });
     const extracted: SubPath[] = [];
 
     if (resolved instanceof scope.Path) {
@@ -446,7 +390,7 @@ function resolveGlyphOverlaps(
       }
     }
 
-    if (extracted.length > 0) {
+    if (needsClip || extracted.length > 0) {
       baseSubpaths = extracted;
     }
   }
@@ -459,16 +403,17 @@ export async function convertTextLayerToOutlines(
   pathLayer?: PathLayer | null,
   sceneLayers?: Layer[]
 ): Promise<TextOutlinesResult | null> {
-  const font = await getLoadedFont(
-    layer.fontFamily,
-    layer.fontWeight,
-    layer.fontStyle ?? 'normal'
-  );
+  const font = await prepareTextFace(layer);
+  if (!pathLayer && layer.spans?.length) {
+    await Promise.all(sliceTextIntoStyledRuns(layer, layer.content, 0)
+      .map(run => prepareTextFace({ ...run, fontAxes: layer.fontAxes })));
+  }
   const k = layer.fontSize / Math.max(1, font.unitsPerEm);
   const tracking = layer.letterSpacing ?? 0;
   const worldScale = (Math.abs(layer.scaleX) + Math.abs(layer.scaleY)) / 2 || 1;
   const simplifyTolerance = Math.max(0.08, layer.fontSize * worldScale * 0.0018);
   const worldSubpaths: SubPath[] = [];
+  const paintGroups: TextOutlinesResult['paintGroups'] = [];
   const glyphGroups: Array<{ char: string; count: number }> = [];
 
   const scopes = (
@@ -682,109 +627,45 @@ export async function convertTextLayerToOutlines(
         }
       }
     } else {
-      const hasSpans = Boolean(layer.spans && layer.spans.length > 0);
-      const loadedSpanFonts = new Map<string, Font>();
-      if (hasSpans && layer.spans) {
-        const uniqueKeys = new Map<
-          string,
-          { family: TextLayer['fontFamily']; weight: TextLayer['fontWeight']; style: FontStyle }
-        >();
-        for (const sp of layer.spans) {
-          const fam = sp.fontFamily ?? layer.fontFamily;
-          const wt = sp.fontWeight ?? layer.fontWeight;
-          const st = resolveEffectiveFontStyle(fam, sp.fontStyle ?? layer.fontStyle ?? 'normal');
-          uniqueKeys.set(`${fam}:${wt}:${st}`, { family: fam, weight: wt, style: st });
-        }
-        await Promise.all(
-          Array.from(uniqueKeys.entries()).map(async ([kKey, spec]) => {
-            loadedSpanFonts.set(kKey, await getLoadedFont(spec.family, spec.weight, spec.style));
-          })
-        );
-      }
-
-      const fontMeasure = (txt: string): number => {
-        if (!txt) return 0;
-        const run = font.layout(txt);
-        return (
-          run.positions.reduce((sum, pos) => sum + pos.xAdvance * k, 0) +
-          Math.max(0, run.glyphs.length - 1) * tracking
-        );
-      };
-      const layout = layoutTextLayer(layer, hasSpans ? undefined : fontMeasure);
-
-      const layoutRunAt = (
-        txt: string,
-        startX: number,
-        baselineY: number,
-        startOffset: number
-      ) => {
-        if (!txt.length) return;
-        const styledRuns = hasSpans
-          ? sliceTextIntoStyledRuns(layer, txt, startOffset)
-          : [
-              {
-                text: txt,
-                start: startOffset,
-                end: startOffset + txt.length,
-                fill: layer.fill,
-                fontSize: layer.fontSize,
-                fontWeight: layer.fontWeight,
-                fontStyle: resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle),
-                fontFamily: layer.fontFamily,
-                letterSpacing: tracking,
-                hasSpanOverride: false,
-              },
-            ];
-
-        let penX = startX;
-        for (const styled of styledRuns) {
-          const runFontKey = `${styled.fontFamily}:${styled.fontWeight}:${styled.fontStyle}`;
-          const runFont = loadedSpanFonts.get(runFontKey) ?? font;
-          const runK = styled.fontSize / Math.max(1, runFont.unitsPerEm);
-          const runTrack = styled.letterSpacing;
-          const runTol = Math.max(0.08, styled.fontSize * worldScale * 0.0018);
-
-          const run = runFont.layout(styled.text);
-          const count = run.glyphs.length;
-          for (let j = 0; j < count; j += 1) {
-            const glyph = run.glyphs[j];
-            const pos = run.positions[j];
-            const originX = penX + pos.xOffset * runK;
-            const originY = baselineY - pos.yOffset * runK;
-            const glyphSubpaths = extractGlyphSubpaths(glyph.path, (gx, gy) =>
-              localToWorld(layer, {
-                x: originX + gx * runK,
-                y: originY - gy * runK,
-              })
-            );
-            if (glyphSubpaths.length > 0) {
-              const resolved = resolveGlyphOverlaps(scope, glyphSubpaths, runTol);
-              if (resolved.length > 0) {
-                worldSubpaths.push(...resolved);
-                const cp = (glyph as unknown as { codePoints?: number[] }).codePoints;
-                const ch =
-                  cp && cp.length > 0
-                    ? String.fromCodePoint(...cp)
-                    : Array.from(styled.text)[j] ?? '';
-                glyphGroups.push({ char: ch || 'Буква', count: resolved.length });
-              }
-            }
-            penX += pos.xAdvance * runK + runTrack;
-          }
-        }
-      };
-
+      const layout = layoutTextLayer(layer);
+      const { boxX, width, height } = layout;
+      const clip = layer.boxWidth ? new scope.Path({
+        segments: [[boxX, 0], [boxX + width, 0], [boxX + width, height], [boxX, height]]
+          .map(([x, y]) => localToWorld(layer, { x, y })),
+        closed: true, insert: false,
+      }) : undefined;
       for (const line of layout.lines) {
-        if (line.justified) {
-          for (const word of line.words) {
-            layoutRunAt(word.text, word.x, line.baselineY, word.startOffset);
+        for (const run of line.runs) {
+          const face = preparedTextFace({ ...run, fontAxes: layer.fontAxes }) ?? font;
+          const scale = run.fontSize / face.unitsPerEm;
+          const tolerance = Math.max(0.08, run.fontSize * worldScale * 0.0018);
+          const append = (paths: SubPath[], char: string) => {
+            const resolved = resolveGlyphOverlaps(scope, paths, tolerance, clip);
+            if (!resolved.length) return;
+            const previous = paintGroups.at(-1);
+            if (previous && previous.fill === run.fill) previous.count += resolved.length;
+            else paintGroups.push({ fill: run.fill, start: worldSubpaths.length, count: resolved.length });
+            worldSubpaths.push(...resolved);
+            glyphGroups.push({ char, count: resolved.length });
+          };
+          for (const { glyph, x, y } of run.glyphs) {
+            append(extractGlyphSubpaths(glyph.path, (gx, gy) =>
+              localToWorld(layer, { x: x + gx * scale, y: y - gy * scale })),
+              String.fromCodePoint(...glyph.codePoints) || 'Буква');
           }
-        } else {
-          layoutRunAt(line.text, line.x, line.baselineY, line.startOffset);
+          if (run.underline) {
+            const { x, y, width: w, height: h } = underlineRect(run);
+            const anchors = [[x,y], [x+w,y], [x+w,y+h], [x,y+h]].map(([px, py]) => ({
+              ...localToWorld(layer, { x: px, y: py }), smooth: false,
+              handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 },
+            }));
+            append([{ closed: true, anchors }], 'Подчёркивание');
+          }
         }
       }
     }
   } finally {
+    scope.project.remove();
     scope.remove();
     if (fallbackScope && fallbackScope.project) {
       fallbackScope.activate();
@@ -804,5 +685,24 @@ export async function convertTextLayerToOutlines(
     subpaths,
     fillRule: 'evenodd',
     glyphGroups,
+    paintGroups,
+  };
+}
+
+/** Keep opacity and effects on the group so overlapping runs composite once. */
+export function groupOutlinePaints(
+  path: PathLayer, outline: TextOutlinesResult, childId: (i: number) => string
+): PathLayer | GroupLayer {
+  const groups = outline.paintGroups;
+  if (!groups.length) return path;
+  if (groups.length === 1) return { ...path, fill: groups[0].fill };
+  const { subpaths, glyphGroups, fill, fillRule, stroke, paintOrder, ...base } = path;
+  return {
+    ...base, type: 'group',
+    children: groups.map(({ start, count, fill }, i) => ({
+      type: 'path', id: childId(i), name: path.name, visible: true, locked: false,
+      opacity: 1, x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1,
+      fill, fillRule, stroke, paintOrder, subpaths: subpaths.slice(start, start + count),
+    })),
   };
 }

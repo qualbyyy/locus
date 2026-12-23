@@ -474,6 +474,110 @@ export function InspectorAppearance({
             />
 
             <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-paper-muted">Положение обводки</span>
+              <div className="flex gap-1">
+                {(
+                  [
+                    { value: 'center', label: 'По центру' },
+                    { value: 'inside', label: 'Внутри' },
+                    { value: 'outside', label: 'Снаружи' },
+                  ] as const
+                ).map((opt) => (
+                  <SegmentedButton
+                    key={opt.value}
+                    active={(layer.stroke?.strokeAlign ?? 'center') === opt.value}
+                    label={opt.label}
+                    onClick={() =>
+                      updatePrimaryStroke({
+                        ...layer.stroke!,
+                        strokeAlign: opt.value === 'center' ? undefined : opt.value,
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+
+            {layer.type === 'path' && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] text-paper-muted">Маркеры концов</span>
+                {(
+                  [
+                    { key: 'startMarker', label: 'Начало' },
+                    { key: 'endMarker', label: 'Конец' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const current = layer.stroke?.[key];
+                  return (
+                    <div key={key} className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[10px] text-paper-muted">{label}</span>
+                        <div className="flex gap-1">
+                          {(
+                            [
+                              { value: '', label: 'Нет' },
+                              { value: 'arrow', label: 'Стрел.' },
+                              { value: 'triangle', label: 'Треуг.' },
+                              { value: 'circle', label: 'Круг' },
+                              { value: 'square', label: 'Квадр.' },
+                            ] as const
+                          ).map((opt) => (
+                            <SegmentedButton
+                              key={opt.value || 'none'}
+                              active={(current?.type ?? '') === opt.value}
+                              label={opt.label}
+                              title={
+                                opt.value === ''
+                                  ? 'Без маркера'
+                                  : opt.value === 'arrow'
+                                    ? 'Стрелка'
+                                    : opt.value === 'triangle'
+                                      ? 'Треугольник'
+                                      : opt.value === 'circle'
+                                        ? 'Круг'
+                                        : 'Квадрат'
+                              }
+                              onClick={() => {
+                                const next = { ...layer.stroke! };
+                                if (!opt.value) {
+                                  delete next[key];
+                                } else {
+                                  next[key] = {
+                                    type: opt.value,
+                                    ...(current?.scale ? { scale: current.scale } : {}),
+                                  };
+                                }
+                                updatePrimaryStroke(next);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      {current && (
+                        <ScrubPill
+                          label={`Размер (${label.toLowerCase()})`}
+                          value={current.scale ?? 1}
+                          min={0.25}
+                          max={5}
+                          step={0.1}
+                          decimals={2}
+                          unit="×"
+                          defaultValue={1}
+                          onChange={(scale) =>
+                            updatePrimaryStroke({
+                              ...layer.stroke!,
+                              [key]: { ...current, scale },
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1">
               <span className="text-[11px] text-paper-muted">Концы линии</span>
               <div className="flex gap-1">
                 {LINE_CAP_OPTIONS.map((opt) => (

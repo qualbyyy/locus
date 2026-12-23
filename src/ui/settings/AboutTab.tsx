@@ -343,7 +343,7 @@ export function AboutTab() {
         <dl className="grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60 px-3.5 py-3 text-[12px]">
           <AboutRow
             label="Версия"
-            value={`${APP_INFO.version} ${isTauri() ? APP_INFO.codename : 'Baikal Demo'}`}
+            value={`${APP_INFO.displayVersion} ${isTauri() ? APP_INFO.codename : 'Valdai Demo'}`}
           />
           <AboutRow label="Сборка" value={isTauri() ? APP_INFO.build : 'Web Demo / React'} />
           <AboutRow label="Лицензия" value={APP_INFO.license} />
@@ -423,7 +423,7 @@ export function AboutTab() {
             aria-modal="true"
             aria-label={activeDoc.title}
             onClick={() => setActiveDoc(null)}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+            className="animate-fade-in ui-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4"
           >
             <div
               onClick={(event) => event.stopPropagation()}

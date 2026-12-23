@@ -31,6 +31,8 @@ const WEB_DEMO_SRC_STUBS: Record<string, string> = {
     'export const sceneToPsdBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
   '/src/export/toAi':
     'export const sceneToAiBytes = async () => { throw new Error("Недоступно в веб-демо"); }; export const inspectSceneForPrintExport = () => ({ warnings: [], errors: [] });',
+  '/src/export/printRaster':
+    'export const createPrintMemoryBudget = () => ({ accumulatedBytes: 0, maxJobBytes: 0, maxScratchBytes: 0 }); export const rasterizeLayerForPrintPdf = async () => null;',
   '/src/export/importAi':
     'export const importAiBytes = async () => { throw new Error("Недоступно в веб-демо"); };',
   '/src/export/importFig':
@@ -41,6 +43,18 @@ const WEB_DEMO_SRC_STUBS: Record<string, string> = {
   '/src/mcp/bridgeDispatch':
     'export const dispatchMcpMethod = async () => { throw new Error("Недоступно в веб-демо"); };',
 };
+
+const WEB_DEMO_FORBIDDEN_MODULE_PATTERNS: RegExp[] = [
+  /node_modules\/pdf-lib\//,
+  /node_modules\/ag-psd\//,
+  /node_modules\/fzstd\//,
+  /\/src\/export\/(?:toAi|printRaster|importAi|toFig|importFig|toPsd)\./,
+  /\/src\/ui\/(?:PrintExportModal|CommandBar|AiTaskIndicator)\./,
+  /\/src\/ui\/settings\/AiTab\./,
+  /\/src\/app\/useMcpBridge\./,
+  /\/src\/mcp\/bridgeDispatch\./,
+  /\/src\/ai\/(?!types\.ts)/,
+];
 
 function webDemoStripPlugin(): Plugin {
   const rootDir = path.resolve(import.meta.dirname).replace(/\\/g, '/');
@@ -55,7 +69,7 @@ function webDemoStripPlugin(): Plugin {
       const resolved = path
         .resolve(path.dirname(importer), source)
         .replace(/\\/g, '/')
-        .replace(/\.(tsx?|jsx?)$/, '');
+        .replace(/\.(tsx?|jsx?|mjs)$/, '');
       if (!resolved.startsWith(rootDir)) return null;
       const rel = resolved.slice(rootDir.length);
       if (rel in WEB_DEMO_SRC_STUBS) {
@@ -71,6 +85,24 @@ function webDemoStripPlugin(): Plugin {
         return WEB_DEMO_SRC_STUBS[id.slice('\0web-demo-src:'.length)] ?? null;
       }
       return null;
+    },
+    generateBundle(_options, bundle) {
+      const leaks: string[] = [];
+      for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk') continue;
+        for (const moduleId of output.moduleIds) {
+          if (moduleId.startsWith('\0web-demo-')) continue;
+          const norm = moduleId.replace(/\\/g, '/');
+          if (WEB_DEMO_FORBIDDEN_MODULE_PATTERNS.some((re) => re.test(norm))) {
+            leaks.push(`${output.fileName} -> ${norm}`);
+          }
+        }
+      }
+      if (leaks.length > 0) {
+        this.error(
+          `Web demo bundle leaked forbidden desktop modules:\n${leaks.slice(0, 12).join('\n')}`
+        );
+      }
     },
   };
 }

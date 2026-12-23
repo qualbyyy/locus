@@ -1,15 +1,34 @@
-import { resolveEffectiveFontStyle } from './fonts';
+import { normalizeFontWeight, resolveEffectiveFontStyle } from './fonts';
 import { clamp } from './math';
 import { clonePaint } from './paint';
 import type {
   FontFamily,
   FontStyle,
+  FontWeight,
   Paint,
   TextLayer,
   TextStyleSpan,
+  TextTransform,
 } from './types';
 
-export type TextSpanStylePatch = Partial<Omit<TextStyleSpan, 'start' | 'end'>>;
+type SpanStyle = Omit<TextStyleSpan, 'start' | 'end'>;
+export type TextSpanStylePatch = Pick<SpanStyle,
+  'fill' | 'fontWeight' | 'fontStyle' | 'fontSize' | 'letterSpacing' | 'underline' | 'textTransform'
+>;
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+export function graphemes(text: string) {
+  return segmenter.segment(text);
+}
+
+function safeRange(text: string, a: number, b: number) {
+  const lo = clamp(Math.floor(Math.min(a, b)), 0, text.length);
+  const hi = clamp(Math.floor(Math.max(a, b)), 0, text.length);
+  if (!(hi > lo)) return { start: 0, end: 0 };
+  const segments = graphemes(text);
+  const last = segments.containing(hi - 1)!;
+  return { start: segments.containing(lo)!.index, end: last.index + last.segment.length };
+}
 
 export interface ResolvedTextRun {
   text: string;
@@ -17,10 +36,12 @@ export interface ResolvedTextRun {
   end: number;
   fill: Paint;
   fontSize: number;
-  fontWeight: 400 | 700;
+  fontWeight: FontWeight;
   fontStyle: FontStyle;
   fontFamily: FontFamily;
   letterSpacing: number;
+  underline: boolean;
+  textTransform: TextTransform;
   hasSpanOverride: boolean;
 }
 
@@ -33,30 +54,34 @@ function samePaintValue(a: Paint | undefined, b: Paint | undefined): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function sameSpanStyle(a: TextSpanStylePatch, b: TextSpanStylePatch): boolean {
+function sameSpanStyle(a: SpanStyle, b: SpanStyle): boolean {
   return (
     samePaintValue(a.fill, b.fill) &&
     a.fontSize === b.fontSize &&
     a.fontWeight === b.fontWeight &&
     a.fontStyle === b.fontStyle &&
     a.fontFamily === b.fontFamily &&
+    a.underline === b.underline &&
+    a.textTransform === b.textTransform &&
     a.letterSpacing === b.letterSpacing
   );
 }
 
-function hasAnyStyleField(style: TextSpanStylePatch): boolean {
+function hasAnyStyleField(style: SpanStyle): boolean {
   return (
     style.fill !== undefined ||
     style.fontSize !== undefined ||
     style.fontWeight !== undefined ||
     style.fontStyle !== undefined ||
     style.fontFamily !== undefined ||
+    style.underline !== undefined ||
+    style.textTransform !== undefined ||
     style.letterSpacing !== undefined
   );
 }
 
-function cloneStylePatch(style: TextSpanStylePatch): TextSpanStylePatch {
-  const out: TextSpanStylePatch = {};
+function cloneStylePatch(style: SpanStyle): SpanStyle {
+  const out: SpanStyle = {};
   if (style.fill !== undefined) {
     const cloned = clonePaint(style.fill);
     if (cloned !== null) out.fill = cloned;
@@ -64,14 +89,18 @@ function cloneStylePatch(style: TextSpanStylePatch): TextSpanStylePatch {
   if (style.fontSize !== undefined && Number.isFinite(style.fontSize)) {
     out.fontSize = clamp(style.fontSize, 6, 1000);
   }
-  if (style.fontWeight === 400 || style.fontWeight === 700) {
-    out.fontWeight = style.fontWeight;
+  if (style.fontWeight !== undefined && Number.isFinite(style.fontWeight)) {
+    out.fontWeight = normalizeFontWeight(style.fontWeight);
   }
   if (style.fontStyle === 'normal' || style.fontStyle === 'italic') {
     out.fontStyle = style.fontStyle;
   }
   if (typeof style.fontFamily === 'string' && style.fontFamily.trim().length > 0) {
     out.fontFamily = style.fontFamily;
+  }
+  if (typeof style.underline === 'boolean') out.underline = style.underline;
+  if (style.textTransform === 'none' || style.textTransform === 'uppercase' || style.textTransform === 'lowercase') {
+    out.textTransform = style.textTransform;
   }
   if (style.letterSpacing !== undefined && Number.isFinite(style.letterSpacing)) {
     out.letterSpacing = clamp(style.letterSpacing, -20, 200);
@@ -80,12 +109,12 @@ function cloneStylePatch(style: TextSpanStylePatch): TextSpanStylePatch {
 }
 
 function stripBaseRedundancies(
-  style: TextSpanStylePatch,
+  style: SpanStyle,
   base: Pick<
     TextLayer,
-    'fill' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'fontFamily' | 'letterSpacing'
+    'fill' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'fontFamily' | 'letterSpacing' | 'underline' | 'textTransform' | 'content'
   >
-): TextSpanStylePatch {
+): SpanStyle {
   const out = cloneStylePatch(style);
   if (out.fill !== undefined && samePaintValue(out.fill, base.fill)) {
     delete out.fill;
@@ -102,9 +131,8 @@ function stripBaseRedundancies(
   ) {
     delete out.fontStyle;
   }
-  if (out.fontFamily !== undefined && out.fontFamily === base.fontFamily) {
-    delete out.fontFamily;
-  }
+  if (out.underline === (base.underline ?? false)) delete out.underline;
+  if (out.textTransform === (base.textTransform ?? 'none')) delete out.textTransform;
   if (
     out.letterSpacing !== undefined &&
     Math.abs(out.letterSpacing - (base.letterSpacing ?? 0)) < 1e-4
@@ -116,22 +144,27 @@ function stripBaseRedundancies(
 
 export function normalizeTextSpans(
   spans: TextStyleSpan[] | undefined,
-  contentLength: number,
+  content: number | string,
   base?: Pick<
     TextLayer,
-    'fill' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'fontFamily' | 'letterSpacing'
+    'fill' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'fontFamily' | 'letterSpacing' | 'underline' | 'textTransform' | 'content'
   >
 ): TextStyleSpan[] {
+  const source = typeof content === 'string' ? content : base?.content;
+  const contentLength = typeof content === 'number' ? content : content.length;
   if (!spans || spans.length === 0 || contentLength <= 0) return [];
 
-  const clamped: Array<{ start: number; end: number; style: TextSpanStylePatch }> = [];
+  const clamped: Array<{ start: number; end: number; style: SpanStyle }> = [];
   const cuts = new Set<number>();
 
   for (const sp of spans) {
-    const start = clamp(Math.floor(sp.start), 0, contentLength);
-    const end = clamp(Math.floor(sp.end), 0, contentLength);
+    if (!Number.isFinite(sp.start) || !Number.isFinite(sp.end) || sp.end <= sp.start) continue;
+    const { start, end } = source ? safeRange(source, sp.start, sp.end) : {
+      start: clamp(Math.floor(sp.start), 0, contentLength),
+      end: clamp(Math.floor(sp.end), 0, contentLength),
+    };
     if (end <= start) continue;
-    const style = base ? stripBaseRedundancies(sp, base) : cloneStylePatch(sp);
+    const style = cloneStylePatch(sp);
     if (!hasAnyStyleField(style)) continue;
     clamped.push({ start, end, style });
     cuts.add(start);
@@ -148,7 +181,7 @@ export function normalizeTextSpans(
     const segEnd = sortedCuts[i + 1];
     if (segEnd <= segStart) continue;
 
-    let combined: TextSpanStylePatch = {};
+    let combined: SpanStyle = {};
     for (const item of clamped) {
       if (item.start <= segStart && item.end >= segEnd) {
         combined = { ...combined, ...item.style };
@@ -175,25 +208,18 @@ export function applyTextSpanPatch(
   patch: TextSpanStylePatch
 ): TextLayer {
   const len = (layer.content || '').length;
-  const start = clamp(Math.floor(Math.min(rawStart, rawEnd)), 0, len);
-  const end = clamp(Math.floor(Math.max(rawStart, rawEnd)), 0, len);
+  const { start, end } = safeRange(layer.content, rawStart, rawEnd);
   if (end <= start) return layer;
 
   const cleanPatch = cloneStylePatch(patch);
+  delete cleanPatch.fontFamily;
   if (!hasAnyStyleField(cleanPatch)) return layer;
 
   // Selecting the entire text updates base properties cleanly and strips overridden fields from spans.
   if (start === 0 && end >= len) {
     const nextLayer: TextLayer = {
       ...layer,
-      ...(cleanPatch.fill !== undefined ? { fill: cleanPatch.fill } : {}),
-      ...(cleanPatch.fontSize !== undefined ? { fontSize: cleanPatch.fontSize } : {}),
-      ...(cleanPatch.fontWeight !== undefined ? { fontWeight: cleanPatch.fontWeight } : {}),
-      ...(cleanPatch.fontStyle !== undefined ? { fontStyle: cleanPatch.fontStyle } : {}),
-      ...(cleanPatch.fontFamily !== undefined ? { fontFamily: cleanPatch.fontFamily } : {}),
-      ...(cleanPatch.letterSpacing !== undefined
-        ? { letterSpacing: cleanPatch.letterSpacing }
-        : {}),
+      ...cleanPatch,
     };
     if (layer.spans && layer.spans.length > 0) {
       const stripped = layer.spans.map((sp) => {
@@ -202,7 +228,8 @@ export function applyTextSpanPatch(
         if (cleanPatch.fontSize !== undefined) delete copy.fontSize;
         if (cleanPatch.fontWeight !== undefined) delete copy.fontWeight;
         if (cleanPatch.fontStyle !== undefined) delete copy.fontStyle;
-        if (cleanPatch.fontFamily !== undefined) delete copy.fontFamily;
+        if (cleanPatch.underline !== undefined) delete copy.underline;
+        if (cleanPatch.textTransform !== undefined) delete copy.textTransform;
         if (cleanPatch.letterSpacing !== undefined) delete copy.letterSpacing;
         return copy;
       });
@@ -213,7 +240,7 @@ export function applyTextSpanPatch(
         delete nextLayer.spans;
       }
     }
-    return nextLayer;
+    return JSON.stringify(layer) === JSON.stringify(nextLayer) ? layer : nextLayer;
   }
 
   const nextSpans = normalizeTextSpans(
@@ -221,6 +248,7 @@ export function applyTextSpanPatch(
     len,
     layer
   );
+  if (JSON.stringify(nextSpans) === JSON.stringify(layer.spans)) return layer;
   if (nextSpans.length === 0) {
     if (!layer.spans || layer.spans.length === 0) return layer;
     const copy = { ...layer };
@@ -240,8 +268,7 @@ export function clearTextSpanRange(
 ): TextLayer {
   if (!layer.spans || layer.spans.length === 0) return layer;
   const len = (layer.content || '').length;
-  const start = clamp(Math.floor(Math.min(rawStart, rawEnd)), 0, len);
-  const end = clamp(Math.floor(Math.max(rawStart, rawEnd)), 0, len);
+  const { start, end } = safeRange(layer.content, rawStart, rawEnd);
   if (end <= start) return layer;
 
   const next: TextStyleSpan[] = [];
@@ -257,6 +284,7 @@ export function clearTextSpanRange(
       next.push({ ...sp, start: end });
     }
   }
+  if (next.every((span, i) => span === layer.spans![i]) && next.length === layer.spans.length) return layer;
   const normalized = normalizeTextSpans(next, len, layer);
   if (normalized.length === 0) {
     const copy = { ...layer };
@@ -269,18 +297,24 @@ export function clearTextSpanRange(
 export function adjustSpansForTextEdit(
   spans: TextStyleSpan[] | undefined,
   prevText: string,
-  nextText: string
+  nextText: string,
+  editEnd?: number
 ): TextStyleSpan[] | undefined {
   if (!spans || spans.length === 0) return undefined;
   if (prevText === nextText) return spans;
   if (nextText.length === 0) return undefined;
 
   let prefix = 0;
-  const minLen = Math.min(prevText.length, nextText.length);
+  const minLen = Math.min(prevText.length, nextText.length,
+    editEnd === undefined ? Infinity : Math.max(0, editEnd - Math.max(0, nextText.length - prevText.length)));
   while (prefix < minLen && prevText.charCodeAt(prefix) === nextText.charCodeAt(prefix)) {
     prefix += 1;
   }
 
+  // An IME may replace only part of a combining sequence or surrogate pair.
+  const prevSegments = graphemes(prevText);
+  const nextSegments = graphemes(nextText);
+  prefix = Math.min(prevSegments.containing(prefix)?.index ?? prefix, nextSegments.containing(prefix)?.index ?? prefix);
   let prevSuffix = prevText.length;
   let nextSuffix = nextText.length;
   while (
@@ -292,6 +326,13 @@ export function adjustSpansForTextEdit(
     nextSuffix -= 1;
   }
 
+  while (prevSuffix < prevText.length && (
+    prevSegments.containing(prevSuffix)?.index !== prevSuffix ||
+    nextSegments.containing(nextSuffix)?.index !== nextSuffix
+  )) {
+    prevSuffix++;
+    nextSuffix++;
+  }
   const removedEnd = prevSuffix;
   const delta = nextText.length - prevText.length;
   const adjusted: TextStyleSpan[] = [];
@@ -327,7 +368,7 @@ export function adjustSpansForTextEdit(
     }
   }
 
-  const normalized = normalizeTextSpans(adjusted, nextText.length);
+  const normalized = normalizeTextSpans(adjusted, nextText);
   return normalized.length > 0 ? normalized : undefined;
 }
 
@@ -338,15 +379,15 @@ export function resolveRangeTextStyle(
 ): {
   fill: Paint;
   fontSize: number;
-  fontWeight: 400 | 700;
+  fontWeight: FontWeight;
   fontStyle: FontStyle;
   fontFamily: FontFamily;
   letterSpacing: number;
+  underline: boolean;
+  textTransform: TextTransform;
   hasCustomStyle: boolean;
 } {
-  const len = (layer.content || '').length;
-  const start = clamp(Math.floor(Math.min(rawStart, rawEnd)), 0, len);
-  const end = clamp(Math.floor(Math.max(rawStart, rawEnd)), 0, len);
+  const { start, end } = safeRange(layer.content, rawStart, rawEnd);
   const baseStyle: FontStyle = resolveEffectiveFontStyle(
     layer.fontFamily,
     layer.fontStyle
@@ -360,6 +401,8 @@ export function resolveRangeTextStyle(
       fontStyle: baseStyle,
       fontFamily: layer.fontFamily,
       letterSpacing: layer.letterSpacing ?? 0,
+      underline: layer.underline ?? false,
+      textTransform: layer.textTransform ?? 'none',
       hasCustomStyle: false,
     };
   }
@@ -373,6 +416,8 @@ export function resolveRangeTextStyle(
       fontStyle: baseStyle,
       fontFamily: layer.fontFamily,
       letterSpacing: layer.letterSpacing ?? 0,
+      underline: layer.underline ?? false,
+      textTransform: layer.textTransform ?? 'none',
       hasCustomStyle: false,
     };
   }
@@ -387,6 +432,8 @@ export function resolveRangeTextStyle(
     fontStyle: resolveEffectiveFontStyle(fam, lead.fontStyle ?? layer.fontStyle),
     fontFamily: fam,
     letterSpacing: lead.letterSpacing ?? layer.letterSpacing ?? 0,
+    underline: lead.underline ?? layer.underline ?? false,
+    textTransform: lead.textTransform ?? layer.textTransform ?? 'none',
     hasCustomStyle: true,
   };
 }
@@ -403,7 +450,7 @@ export function sliceTextIntoStyledRuns(
   const baseTracking = layer.letterSpacing ?? 0;
 
   if (!text) return [];
-  const spans = layer.spans;
+  const spans = normalizeTextSpans(layer.spans, layer.content);
   if (!spans || spans.length === 0) {
     return [
       {
@@ -416,6 +463,8 @@ export function sliceTextIntoStyledRuns(
         fontStyle: baseStyle,
         fontFamily: layer.fontFamily,
         letterSpacing: baseTracking,
+        underline: layer.underline ?? false,
+        textTransform: layer.textTransform ?? 'none',
         hasSpanOverride: false,
       },
     ];
@@ -441,7 +490,7 @@ export function sliceTextIntoStyledRuns(
     const slice = text.slice(s - rangeStart, e - rangeStart);
     if (!slice) continue;
 
-    let style: TextSpanStylePatch = {};
+    let style: SpanStyle = {};
     for (const sp of spans) {
       if (sp.start <= s && sp.end >= e) {
         style = { ...style, ...sp };
@@ -458,9 +507,35 @@ export function sliceTextIntoStyledRuns(
       fontStyle: resolveEffectiveFontStyle(fam, style.fontStyle ?? layer.fontStyle),
       fontFamily: fam,
       letterSpacing: style.letterSpacing ?? baseTracking,
+      underline: style.underline ?? layer.underline ?? false,
+      textTransform: style.textTransform ?? layer.textTransform ?? 'none',
       hasSpanOverride: hasAnyStyleField(style),
     });
   }
 
   return runs;
+}
+
+// Textarea values always expose LF. Preserve untouched source line endings on edits.
+export function sourceOffset(text: string, domOffset: number): number {
+  let offset = domOffset;
+  for (let i = 0; i < offset && i < text.length; i++) {
+    if (text[i] === '\r' && text[i + 1] === '\n') {
+      offset++;
+      i++;
+    }
+  }
+  return Math.min(text.length, offset);
+}
+
+export function reconcileTextareaEdit(previous: string, value: string, caret: number): string {
+  if (!previous.includes('\r')) return value;
+  const before = previous.replace(/\r\n?/g, '\n');
+  let left = 0;
+  while (left < caret && left < before.length && before[left] === value[left]) left++;
+  let a = before.length;
+  let b = value.length;
+  while (a > left && b > caret && before[a - 1] === value[b - 1]) { a--; b--; }
+  return previous.slice(0, sourceOffset(previous, left)) + value.slice(left, b) +
+    previous.slice(sourceOffset(previous, a));
 }

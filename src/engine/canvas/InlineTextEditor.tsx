@@ -6,25 +6,29 @@ import {
   updateTextSpanStyle,
 } from '../../core/commands';
 import {
-  buildCanvasFontString,
   hasItalicFont,
-  resolveEffectiveFontStyle,
 } from '../../core/fonts';
 import { findLayerById, getLayerWorldMatrix } from '../../core/layerTree';
 import { applyMatrixToPoint, decomposeMatrix } from '../../core/math';
 import { getPrimaryColor } from '../../core/paint';
 import { useEditorStore } from '../../core/store';
 import {
+  adjustSpansForTextEdit,
+  sourceOffset,
+  reconcileTextareaEdit,
   resolveRangeTextStyle,
   type TextSpanStylePatch,
 } from '../../core/textSpans';
 import type { Scene, TextLayer } from '../../core/types';
-import { layoutTextLayer } from '../textLayout';
+import { runCommandBatch } from '../../core/commands/document';
+import { subscribeTextFaces } from '../textFaces';
+import { layoutTextLayer, underlineRect } from '../textLayout';
 import { computeTextOnPathLocalBBox, resolveHostPathLayer } from '../textOnPath';
 
 export interface EditingTextState {
   layerId: string;
   draft: string;
+  spans?: TextLayer['spans'];
   selectAll: boolean;
   caretIndex: number;
   selectionStart: number;
@@ -39,44 +43,6 @@ const INLINE_QUICK_COLORS = [
   '#10b981',
   '#3b82f6',
 ] as const;
-
-let textMeasureCtx: CanvasRenderingContext2D | null | undefined;
-
-function getTextMeasureContext(): CanvasRenderingContext2D | null {
-  if (textMeasureCtx !== undefined) return textMeasureCtx;
-  if (typeof document === 'undefined') {
-    textMeasureCtx = null;
-    return null;
-  }
-  try {
-    textMeasureCtx = document.createElement('canvas').getContext('2d');
-  } catch {
-    textMeasureCtx = null;
-  }
-  return textMeasureCtx;
-}
-
-function measureTextDraftWorldWidth(layer: TextLayer, draft: string): number {
-  const lines = (draft || '').split('\n');
-  const ctx = getTextMeasureContext();
-  const tracking = layer.letterSpacing ?? 0;
-  let maxW = layer.fontSize * 2.5;
-  if (ctx) {
-    ctx.font = buildCanvasFontString(layer);
-    for (const line of lines) {
-      const trackingExtra = Math.max(0, line.length - 1) * tracking;
-      const w = ctx.measureText(line).width + trackingExtra;
-      if (w > maxW) maxW = w;
-    }
-  } else {
-    for (const line of lines) {
-      const trackingExtra = Math.max(0, line.length - 1) * tracking;
-      const w = line.length * layer.fontSize * 0.6 + trackingExtra;
-      if (w > maxW) maxW = w;
-    }
-  }
-  return maxW + layer.fontSize * 0.8;
-}
 
 export function useInlineTextEditing(scene: Scene) {
   const [editingText, setEditingText] = useState<EditingTextState | null>(null);
@@ -106,11 +72,11 @@ export function useInlineTextEditing(scene: Scene) {
         useEditorStore.getState().setTextSelection(null);
       } else {
         if (current.draft !== layer.content) {
-          updateLayers([layer.id], { content: current.draft });
+          updateLayers([layer.id], { content: current.draft, spans: current.spans });
         }
         if (
           current.selectionEnd > current.selectionStart &&
-          current.selectionEnd < current.draft.length
+          (current.selectionStart > 0 || current.selectionEnd < current.draft.length)
         ) {
           useEditorStore.getState().setTextSelection({
             layerId: layer.id,
@@ -144,6 +110,7 @@ export function useInlineTextEditing(scene: Scene) {
       const nextState: EditingTextState = {
         layerId: layer.id,
         draft: layer.content,
+        spans: layer.spans,
         selectAll,
         caretIndex: len,
         selectionStart: selectAll ? 0 : len,
@@ -218,6 +185,12 @@ export function InlineTextEditor({
   commitTextEditing,
 }: InlineTextEditorProps) {
   void viewTick;
+  const anchor = useRef<number | null>(null);
+  const [, setFaceRevision] = useState(0);
+  useEffect(() => {
+    const unsubscribe = subscribeTextFaces(() => setFaceRevision(n => n + 1));
+    return () => { unsubscribe(); };
+  }, []);
   if (!editingText || !scope) return null;
 
   const foundEditing = findLayerById(scene.layers, editingText.layerId);
@@ -231,18 +204,14 @@ export function InlineTextEditor({
   const pathBox = hostPath
     ? computeTextOnPathLocalBBox(editingLayer, hostPath, scene.layers)
     : null;
-  const draftLayer: TextLayer = { ...editingLayer, content: editingText.draft };
-  const hasBox = Boolean(editingLayer.boxWidth && editingLayer.boxWidth > 0);
+  const draftLayer: TextLayer = {
+    ...editingLayer, content: editingText.draft, boxHeight: undefined,
+    spans: editingText.draft === editingLayer.content ? editingLayer.spans : editingText.spans,
+  };
   const layout = layoutTextLayer(draftLayer);
-  const worldWidth = hasBox
-    ? editingLayer.boxWidth!
-    : measureTextDraftWorldWidth(editingLayer, editingText.draft);
-  const boxWidthPx = Math.max(hasBox ? 24 : 80, worldWidth * zoom);
+  const boxWidthPx = Math.max(1, layout.width * zoom);
   const lineStepPx = editingLayer.fontSize * editingLayer.lineHeight * zoom;
-  const boxHeightPx = Math.max(
-    lineStepPx,
-    (hasBox ? layout.height * zoom : (editingText.draft || '').split('\n').length * lineStepPx) + 4
-  );
+  const boxHeightPx = Math.max(layout.height, editingLayer.boxHeight ?? 0) * zoom;
   const anchorWorld = pathBox
     ? applyMatrixToPoint(worldM, {
         x: pathBox.x + pathBox.width / 2,
@@ -258,21 +227,21 @@ export function InlineTextEditor({
       : editingLayer.align === 'right'
         ? -boxWidthPx
         : 0;
-  const originX = -offsetX;
 
   const isPathText = Boolean(hostPath);
   const syncCaretFromInput = (el: HTMLTextAreaElement) => {
-    const selStart = el.selectionStart ?? el.value.length;
-    const selEnd = el.selectionEnd ?? selStart;
+    const selStart = sourceOffset(editingText.draft, el.selectionStart);
+    const selEnd = sourceOffset(editingText.draft, el.selectionEnd);
+    const caret = el.selectionDirection === 'backward' ? selStart : selEnd;
     setEditingText((prev) =>
       prev &&
-      (prev.caretIndex !== selStart ||
+      (prev.caretIndex !== caret ||
         prev.selectionStart !== selStart ||
         prev.selectionEnd !== selEnd ||
         prev.selectAll)
         ? {
             ...prev,
-            caretIndex: selStart,
+            caretIndex: caret,
             selectionStart: selStart,
             selectionEnd: selEnd,
             selectAll: false,
@@ -295,29 +264,36 @@ export function InlineTextEditor({
       )
     : null;
 
-  const syncDraftToLayer = () => {
-    if (editingText.draft !== editingLayer.content) {
-      updateLayers([editingLayer.id], { content: editingText.draft });
-    }
+  const applyInlineSpan = (patch?: TextSpanStylePatch) => {
+    runCommandBatch(() => {
+      if (editingText.draft !== editingLayer.content) {
+        updateLayers([editingLayer.id], { content: editingText.draft, spans: draftLayer.spans });
+      }
+      const { selectionStart, selectionEnd } = editingText;
+      if (patch) updateTextSpanStyle(editingLayer.id, selectionStart, selectionEnd, patch);
+      else clearTextSpanStyle(editingLayer.id, selectionStart, selectionEnd);
+    });
   };
 
-  const applyInlineSpan = (patch: TextSpanStylePatch) => {
-    syncDraftToLayer();
-    updateTextSpanStyle(
-      editingLayer.id,
-      editingText.selectionStart,
-      editingText.selectionEnd,
-      patch
-    );
+  const setRange = (from: number, to: number) => {
+    const input = textareaRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    const dom = (offset: number) => editingText.draft.slice(0, offset).replace(/\r\n?/g, '\n').length;
+    input.setSelectionRange(dom(Math.min(from, to)), dom(Math.max(from, to)), from > to ? 'backward' : 'forward');
+    syncCaretFromInput(input);
   };
-
-  const resetInlineSpan = () => {
-    syncDraftToLayer();
-    clearTextSpanStyle(
-      editingLayer.id,
-      editingText.selectionStart,
-      editingText.selectionEnd
-    );
+  const lineIndex = Math.max(0, layout.lines.findLastIndex(l => l.startOffset <= editingText.caretIndex));
+  const activeLine = layout.lines[lineIndex];
+  const caretX = activeLine?.carets.findLast(c => c.offset <= editingText.caretIndex)?.x ?? 0;
+  const nearest = (line: typeof activeLine, x: number) => line.carets.reduce((a, b) =>
+    Math.abs(a.x - x) <= Math.abs(b.x - x) ? a : b).offset;
+  const hitOffset = (event: React.PointerEvent<SVGSVGElement>) => {
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return 0;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const line = layout.lines.find(l => point.y < l.y + l.height) ?? layout.lines.at(-1)!;
+    return nearest(line, point.x);
   };
 
   const curFillHexRaw = curRangeStyle
@@ -332,18 +308,70 @@ export function InlineTextEditor({
 
   return (
     <>
+      {!isPathText && (
+        <svg
+          aria-hidden="true"
+          className="absolute z-20 cursor-text select-none overflow-visible"
+          width={boxWidthPx} height={boxHeightPx}
+          viewBox={[layout.boxX, 0, layout.width, boxHeightPx / zoom].join(' ')}
+          style={{
+            left: viewPt.x + offsetX, top: viewPt.y, transformOrigin: String(-offsetX) + 'px 0',
+            transform: 'matrix(' + [worldM.a, worldM.b, worldM.c, worldM.d, 0, 0].join(',') + ')',
+            outline: '1px dashed var(--canvas-selection)', outlineOffset: 2, touchAction: 'none',
+          }}
+          onPointerDown={e => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const hit = hitOffset(e);
+            anchor.current = e.shiftKey ? editingText.selectionStart : hit;
+            setRange(anchor.current, hit);
+          }}
+          onPointerMove={e => {
+            if (anchor.current !== null && e.currentTarget.hasPointerCapture(e.pointerId)) {
+              setRange(anchor.current, hitOffset(e));
+            }
+          }}
+          onLostPointerCapture={() => { anchor.current = null; }}
+        >
+          {layout.lines.map(line => (
+            <g key={line.startOffset}>
+              {line.runs.map(run => (
+                <g key={run.start} fill={getPrimaryColor(run.fill, '#1c1b1a')}>
+                  {hasSelection && run.clusters.filter(c =>
+                    c.start < editingText.selectionEnd && c.end > editingText.selectionStart
+                  ).map(c => <rect key={c.start} x={c.x} y={line.y} width={Math.max(0, c.advance)}
+                    height={line.height} fill="var(--canvas-selection)" opacity={0.3} />)}
+                  {(run.letterSpacing ? run.clusters : [run]).map(part => (
+                    <text key={part.start} x={part.x} y={run.baselineY} fontFamily={run.fontFamily}
+                      fontSize={run.fontSize} fontWeight={run.fontWeight} fontStyle={run.fontStyle}
+                      xmlSpace="preserve">{part.text}</text>
+                  ))}
+                  {run.underline && <rect {...underlineRect(run)} />}
+                </g>
+              ))}
+            </g>
+          ))}
+          {!hasSelection && activeLine && <rect x={caretX} y={activeLine.y} width={1.5 / zoom}
+            height={activeLine.height} fill="var(--canvas-selection)" />}
+        </svg>
+      )}
       <textarea
         ref={textareaRef}
-        value={editingText.draft}
+        aria-label="Редактирование текста"
+        value={editingText.draft.replace(/\r\n?/g, '\n')}
         onChange={(e) => {
-          const nextDraft = e.target.value;
-          const nextCaret = e.target.selectionStart ?? nextDraft.length;
-          const selEnd = e.target.selectionEnd ?? nextCaret;
+          const input = e.target;
+          const nextDraft = reconcileTextareaEdit(editingText.draft, input.value, input.selectionStart);
+          const nextCaret = sourceOffset(nextDraft, input.selectionStart);
+          const selEnd = sourceOffset(nextDraft, input.selectionEnd);
+          const spans = adjustSpansForTextEdit(draftLayer.spans, editingText.draft, nextDraft, nextCaret);
           setEditingText((prev) =>
             prev
               ? {
                   ...prev,
                   draft: nextDraft,
+                  spans,
                   selectAll: false,
                   caretIndex: nextCaret,
                   selectionStart: nextCaret,
@@ -366,8 +394,25 @@ export function InlineTextEditor({
         onSelect={(e) => syncCaretFromInput(e.currentTarget)}
         onBlur={commitTextEditing}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            useEditorStore.getState().setTextSelection(null);
+            setEditingText(null);
+            return;
+          }
+          if (!isPathText && !e.ctrlKey && !e.metaKey && activeLine &&
+              ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+            e.preventDefault();
+            const target = e.key === 'Home' ? activeLine.startOffset : e.key === 'End' ? activeLine.endOffset
+              : nearest(layout.lines[lineIndex + (e.key === 'ArrowUp' ? -1 : 1)] ?? activeLine, caretX);
+            const fixed = editingText.caretIndex === editingText.selectionStart
+              ? editingText.selectionEnd : editingText.selectionStart;
+            setRange(e.shiftKey ? fixed : target, target);
+            return;
+          }
           if (
-            e.key === 'Escape' ||
             (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (isPathText && !e.shiftKey)))
           ) {
             e.preventDefault();
@@ -376,38 +421,11 @@ export function InlineTextEditor({
           }
         }}
         spellCheck={false}
-        style={
-          isPathText
-            ? {
-                left: `${viewPt.x}px`,
-                top: `${viewPt.y}px`,
-                width: '2px',
-                height: '20px',
-                opacity: 0,
-                pointerEvents: 'none',
-              }
-            : {
-                left: `${viewPt.x + offsetX}px`,
-                top: `${viewPt.y}px`,
-                width: `${boxWidthPx}px`,
-                height: `${boxHeightPx}px`,
-                fontFamily: `"${editingLayer.fontFamily}", sans-serif`,
-                fontWeight: editingLayer.fontWeight,
-                fontStyle: resolveEffectiveFontStyle(editingLayer.fontFamily, editingLayer.fontStyle),
-                fontSize: `${editingLayer.fontSize * zoom}px`,
-                lineHeight: String(editingLayer.lineHeight),
-                letterSpacing: `${(editingLayer.letterSpacing ?? 0) * zoom}px`,
-                textAlign: editingLayer.align,
-                textTransform: editingLayer.textTransform ?? 'none',
-                whiteSpace: hasBox ? 'pre-wrap' : 'pre',
-                wordBreak: hasBox ? 'break-word' : 'normal',
-                color: getPrimaryColor(editingLayer.fill, '#1c1b1a'),
-                transformOrigin: `${originX}px 0px`,
-                transform: `rotate(${worldTransform.rotation}deg) scale(${worldTransform.scaleX}, ${worldTransform.scaleY})`,
-                outline: '1px dashed var(--canvas-selection)',
-                outlineOffset: '2px',
-              }
-        }
+        style={{
+          left: viewPt.x + (isPathText ? 0 : caretX * zoom),
+          top: viewPt.y + (isPathText ? 0 : (activeLine?.y ?? 0) * zoom),
+          width: 2, height: 20, opacity: 0, pointerEvents: 'none',
+        }}
         className="absolute z-20 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0"
       />
       {hasSelection && !isPathText && curRangeStyle && (
@@ -524,7 +542,7 @@ export function InlineTextEditor({
               type="button"
               title="Сбросить стиль фрагмента"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={resetInlineSpan}
+              onClick={() => applyInlineSpan()}
               className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] text-paper-muted hover:bg-paper-hover hover:text-paper-danger"
             >
               ×

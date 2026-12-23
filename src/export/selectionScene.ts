@@ -17,7 +17,7 @@ import {
 } from '../core/math';
 import type { BBox, BlendMode, Layer, Scene, SubPath } from '../core/types';
 import { getEffectsPadding } from '../engine/effects';
-import { resolveLayerWorldBBox } from '../engine/geometryBounds';
+import { resolveLayerPaintedWorldBBox } from '../engine/geometryBounds';
 
 function cloneLayer<T extends Layer>(layer: T): T {
   return typeof globalThis.structuredClone === 'function'
@@ -34,22 +34,15 @@ function collectLayerIdsInSubtree(layer: Layer, out: Set<string>): void {
   }
 }
 
-function collectMaxEffectsAndStrokePadding(
+function collectMaxEffectsPadding(
   layer: Layer,
   parentScale = 1
 ): number {
-  let pad = getEffectsPadding(layer.effects);
-  if (layer.type === 'path' || layer.type === 'text') {
-    const sw = layer.stroke?.width ?? 0;
-    if (sw > 0) {
-      const layerScale = Math.max(Math.abs(layer.scaleX), Math.abs(layer.scaleY), 1);
-      pad = Math.max(pad, sw * layerScale * parentScale);
-    }
-  }
+  let pad = getEffectsPadding(layer.effects) * parentScale;
   if (isContainerLayer(layer)) {
     const groupScale = Math.max(Math.abs(layer.scaleX), Math.abs(layer.scaleY), 1) * parentScale;
     for (const child of layer.children) {
-      pad = Math.max(pad, collectMaxEffectsAndStrokePadding(child, groupScale));
+      pad = Math.max(pad, collectMaxEffectsPadding(child, groupScale));
     }
   }
   return pad;
@@ -207,13 +200,13 @@ export function extractSelectionScene(
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const { layer, parentMatrix } of selectedNodes) {
-    const box: BBox = resolveLayerWorldBBox(layer, parentMatrix, scene.layers);
+    const box: BBox = resolveLayerPaintedWorldBBox(layer, parentMatrix, scene.layers);
     const parentScale = Math.max(
       Math.hypot(parentMatrix.a, parentMatrix.b),
       Math.hypot(parentMatrix.c, parentMatrix.d),
       1
     );
-    const pad = collectMaxEffectsAndStrokePadding(layer, parentScale);
+    const pad = collectMaxEffectsPadding(layer, parentScale);
     minX = Math.min(minX, box.x - pad);
     minY = Math.min(minY, box.y - pad);
     maxX = Math.max(maxX, box.x + box.width + pad);
@@ -311,6 +304,35 @@ export function extractSelectionScene(
     );
   }
 
+  const usedColorStyleIds = new Set<string>();
+  const usedTextStyleIds = new Set<string>();
+  const collectUsedStyles = (list: Layer[]) => {
+    for (const l of list) {
+      if (l.type === 'path' || l.type === 'frame' || l.type === 'text') {
+        for (const f of l.fills ?? []) {
+          if (f.colorStyleId) usedColorStyleIds.add(f.colorStyleId);
+        }
+        for (const s of l.strokes ?? []) {
+          if (s.colorStyleId) usedColorStyleIds.add(s.colorStyleId);
+        }
+      }
+      if (l.type === 'text' && l.textStyleId) {
+        usedTextStyleIds.add(l.textStyleId);
+      }
+      if (isContainerLayer(l)) {
+        collectUsedStyles(l.children);
+      }
+    }
+  };
+  collectUsedStyles(rebasedLayers);
+
+  const filteredColorStyles = scene.colorStyles?.filter((s) =>
+    usedColorStyleIds.has(s.id)
+  );
+  const filteredTextStyles = scene.textStyles?.filter((s) =>
+    usedTextStyleIds.has(s.id)
+  );
+
   return {
     version: 1,
     name: `${scene.name} (выделение)`,
@@ -318,6 +340,12 @@ export function extractSelectionScene(
     height,
     dpi: scene.dpi,
     background: 'transparent',
+    ...(filteredColorStyles && filteredColorStyles.length > 0
+      ? { colorStyles: filteredColorStyles }
+      : {}),
+    ...(filteredTextStyles && filteredTextStyles.length > 0
+      ? { textStyles: filteredTextStyles }
+      : {}),
     layers: rebasedLayers,
   };
 }

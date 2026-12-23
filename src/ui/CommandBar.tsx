@@ -655,7 +655,7 @@ export function CommandBar({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) handleClose();
       }}
-      className="animate-fade-in ui-backdrop fixed inset-0 z-[80] flex items-start justify-center bg-black/50 px-4 pt-[9vh]"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-[50] flex items-start justify-center bg-black/55 px-4 pt-[9vh]"
     >
       <div
         role="dialog"

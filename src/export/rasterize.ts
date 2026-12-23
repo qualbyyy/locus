@@ -1,14 +1,14 @@
+import { prepareExportText } from '../engine/textFaces';
 import { extractArtboardScene, getActiveArtboard } from '../core/artboards';
 import { getAssetImageElement } from '../core/assets';
 import {
   IDENTITY_MATRIX,
   computeLayerLocalBBox,
-  computeSubPathsBBox,
   type Matrix2D,
 } from '../core/math';
 import type { BBox, Layer, Scene } from '../core/types';
-import { getEffectsPadding, resolveEffectivePathGeometry } from '../engine/effects';
-import { computeTextOnPathLocalBBox, resolveHostPathLayer } from '../engine/textOnPath';
+import { getEffectsPadding } from '../engine/effects';
+import { resolveLayerPaintedLocalBBox } from '../engine/geometryBounds';
 import {
   applyMatrix,
   canvasToBytes,
@@ -131,6 +131,7 @@ export async function rasterizeComposite(
   scaleOrOptions: number | CompositeRasterOptions = 1,
   paintLayer: (ctx: CanvasRenderingContext2D, layer: Layer, sceneLayers?: Layer[]) => Promise<void> | void = defaultPaintLayer
 ): Promise<HTMLCanvasElement> {
+  await prepareExportText(scene.layers);
   const opts: CompositeRasterOptions =
     typeof scaleOrOptions === 'number' ? { scale: scaleOrOptions } : scaleOrOptions;
   const baseScene = opts.artboardId
@@ -208,27 +209,7 @@ export function rasterizeLayerLocalWithEffects(
 ): { canvas: HTMLCanvasElement; centerX: number; centerY: number; scale: number } | null {
   if (!isCanvas2dSupported()) return null;
 
-  let localBox: BBox;
-  if (layer.type === 'path') {
-    const geom = resolveEffectivePathGeometry(layer);
-    localBox = computeSubPathsBBox(geom.subpaths);
-    const strokePad = layer.stroke ? layer.stroke.width : 0;
-    if (strokePad > 0) {
-      localBox = {
-        x: localBox.x - strokePad,
-        y: localBox.y - strokePad,
-        width: localBox.width + strokePad * 2,
-        height: localBox.height + strokePad * 2,
-      };
-    }
-  } else if (layer.type === 'text' && sceneLayers) {
-    const hostPath = resolveHostPathLayer(sceneLayers, layer.pathId);
-    localBox = hostPath
-      ? computeTextOnPathLocalBBox(layer, hostPath, sceneLayers)
-      : computeLayerLocalBBox(layer);
-  } else {
-    localBox = computeLayerLocalBBox(layer);
-  }
+  const localBox = resolveLayerPaintedLocalBBox(layer, sceneLayers ?? []);
 
   const pad = getEffectsPadding(layer.effects);
   const w = Math.max(1, localBox.width + pad * 2);

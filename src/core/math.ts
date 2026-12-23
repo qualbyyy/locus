@@ -448,7 +448,7 @@ export function normalizePathLayer(layer: PathLayer): PathLayer {
 function estimateTextLocalBBox(layer: TextLayer): BBox {
   const layout = layoutTextLayer(layer);
   const halfStroke =
-    layer.stroke && layer.stroke.width > 0 ? layer.stroke.width / 2 : 0;
+    !layer.boxWidth && layer.stroke && layer.stroke.width > 0 ? layer.stroke.width / 2 : 0;
 
   return {
     x: layout.boxX - halfStroke,

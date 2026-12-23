@@ -31,7 +31,7 @@ export const POPULAR_GOOGLE_FONTS: GoogleFontSuggestion[] = [
 
 export interface ParsedFontFace {
   family: string;
-  weight: 400 | 700;
+  weight: number;
   style: FontStyle;
   url: string;
   unicodeRange?: string;
@@ -104,7 +104,9 @@ export function parseFontFaceCss(cssText: string, baseUrl: string): ParsedFontFa
 
     const family = familyMatch ? unquoteCssValue(familyMatch[1].split(',')[0]) : '';
     const weightNum = weightMatch ? parseInt(weightMatch[1].trim(), 10) : 400;
-    const weight: 400 | 700 = weightNum >= 600 ? 700 : 400;
+    const weight = Number.isFinite(weightNum)
+      ? Math.max(1, Math.min(1000, Math.round(weightNum)))
+      : 400;
     const style: FontStyle =
       styleMatch && /italic|oblique/i.test(styleMatch[1]) ? 'italic' : 'normal';
 
@@ -253,7 +255,7 @@ export async function importFontFromUrl(params: {
 
 function buildGoogleFontCssUrl(
   encodedFamily: string,
-  weights: Array<400 | 700>,
+  weights: number[],
   includeItalic: boolean
 ): string {
   const uniqueWeights = Array.from(new Set(weights)).sort((a, b) => a - b);
@@ -269,14 +271,14 @@ function buildGoogleFontCssUrl(
 
 export async function importGoogleFont(params: {
   family: string;
-  weights: Array<400 | 700>;
+  weights: number[];
   includeItalic: boolean;
 }): Promise<ProjectFontEntry[]> {
   const cleanFamily = params.family.trim();
   if (!cleanFamily) {
     throw new Error('Введите название шрифта из Google Fonts');
   }
-  const weights = params.weights.length > 0 ? params.weights : ([400] as Array<400 | 700>);
+  const weights = params.weights.length > 0 ? params.weights : [400];
   const encodedFamily = encodeURIComponent(cleanFamily).replace(/%20/g, '+');
 
   // Google Fonts CSS2 returns HTTP 400 if any requested weight/italic variant does not exist

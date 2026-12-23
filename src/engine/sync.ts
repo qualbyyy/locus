@@ -18,6 +18,7 @@ import {
   type Matrix2D,
 } from '../core/math';
 import {
+  hasCustomStrokeGeometry,
   normalizeGradientStops,
   resolveGradientEndpoints,
   resolveLayerFills,
@@ -34,10 +35,12 @@ import type {
   Paint,
   PathLayer,
   Scene,
+  StrokeEntry,
   SubPath,
   TextLayer,
 } from '../core/types';
 import { buildRoundedRectSubPath } from './geometry';
+import { computeLocalStrokeGeometry } from './strokeGeometry';
 import {
   commitActiveEffectCacheKeys,
   getOrRenderEffectRaster,
@@ -53,8 +56,7 @@ import {
   computeTextOnPathPlacements,
   resolveHostPathLayer,
 } from './textOnPath';
-import { sliceTextIntoStyledRuns } from '../core/textSpans';
-import { applyTextTransform, layoutTextLayer, measureTextRunWidth } from './textLayout';
+import { applyTextTransform, layoutTextLayer, underlineRect } from './textLayout';
 
 export function applyLayerMatrixToItem(
   scope: paper.PaperScope,
@@ -149,6 +151,101 @@ export function toPaperColor(
   );
 }
 
+function buildStrokePaperItems(
+  scope: paper.PaperScope,
+  subpaths: SubPath[],
+  fillRule: 'nonzero' | 'evenodd',
+  layerId: string,
+  entry: StrokeEntry,
+  localBox: BBox,
+  paintMatrix: Matrix2D,
+  strokeIndex: number
+): paper.Item[] {
+  const stroke = entry.stroke;
+  const opacity = clamp(entry.opacity, 0, 1);
+  if (!hasCustomStrokeGeometry(stroke)) {
+    const sItem = buildPaperPathFromSubPaths(scope, subpaths, fillRule, layerId);
+    sItem.fillColor = null;
+    sItem.strokeColor = toPaperColor(scope, stroke.color, localBox, paintMatrix);
+    sItem.strokeWidth = stroke.width;
+    sItem.strokeCap = stroke.lineCap ?? 'round';
+    sItem.strokeJoin = stroke.lineJoin ?? 'round';
+    sItem.dashArray = sanitizeDashArray(stroke.dashArray) ?? [];
+    sItem.dashOffset = stroke.dashOffset ?? 0;
+    sItem.opacity = opacity;
+    sItem.data = {
+      layerId,
+      strokeIndex,
+      strokePaintKind: 'stroke',
+    };
+    return [sItem];
+  }
+
+  const geom = computeLocalStrokeGeometry(subpaths, fillRule, stroke);
+  const items: paper.Item[] = [];
+
+  if (geom.filledStrokeSubPaths.length > 0) {
+    const bandItem = buildPaperPathFromSubPaths(
+      scope,
+      geom.filledStrokeSubPaths,
+      'evenodd',
+      layerId
+    );
+    bandItem.fillColor = toPaperColor(scope, stroke.color, localBox, paintMatrix);
+    bandItem.strokeColor = null;
+    bandItem.opacity = opacity;
+    bandItem.data = {
+      layerId,
+      strokeIndex,
+      strokePaintKind: 'fill',
+    };
+    items.push(bandItem);
+  }
+
+  if (geom.centerStrokeSubPaths.length > 0) {
+    const lineItem = buildPaperPathFromSubPaths(
+      scope,
+      geom.centerStrokeSubPaths,
+      fillRule,
+      layerId
+    );
+    lineItem.fillColor = null;
+    lineItem.strokeColor = toPaperColor(scope, stroke.color, localBox, paintMatrix);
+    lineItem.strokeWidth = stroke.width;
+    lineItem.strokeCap = stroke.lineCap ?? 'round';
+    lineItem.strokeJoin = stroke.lineJoin ?? 'round';
+    lineItem.dashArray = sanitizeDashArray(stroke.dashArray) ?? [];
+    lineItem.dashOffset = stroke.dashOffset ?? 0;
+    lineItem.opacity = opacity;
+    lineItem.data = {
+      layerId,
+      strokeIndex,
+      strokePaintKind: 'stroke',
+    };
+    items.push(lineItem);
+  }
+
+  if (geom.markerFillSubPaths.length > 0) {
+    const markerItem = buildPaperPathFromSubPaths(
+      scope,
+      geom.markerFillSubPaths,
+      'nonzero',
+      layerId
+    );
+    markerItem.fillColor = toPaperColor(scope, stroke.color, localBox, paintMatrix);
+    markerItem.strokeColor = null;
+    markerItem.opacity = opacity;
+    markerItem.data = {
+      layerId,
+      strokeIndex,
+      strokePaintKind: 'fill',
+    };
+    items.push(markerItem);
+  }
+
+  return items;
+}
+
 export function applyPathStyleToPaperItem(
   scope: paper.PaperScope,
   item: paper.Item,
@@ -171,32 +268,45 @@ export function applyPathStyleToPaperItem(
     (s) => s.visible && s.stroke.width > 0
   );
 
-  if (item instanceof scope.Group && item.data?.isMultiPaintStack) {
-    const children = item.children;
-    let idx = 0;
-    for (const f of visibleFills) {
-      const child = children[idx++];
-      if (!child) break;
-      child.fillColor = toPaperColor(scope, f.paint, resolvedBox, effectiveMatrix);
-      child.strokeColor = null;
-      child.opacity = clamp(f.opacity, 0, 1);
-    }
-    for (const s of visibleStrokes) {
-      const child = children[idx++];
-      if (!child) break;
-      child.fillColor = null;
-      child.strokeColor = toPaperColor(
-        scope,
-        s.stroke.color,
-        resolvedBox,
-        effectiveMatrix
-      );
-      child.strokeWidth = s.stroke.width;
-      child.strokeCap = s.stroke.lineCap ?? 'round';
-      child.strokeJoin = s.stroke.lineJoin ?? 'round';
-      child.dashArray = sanitizeDashArray(s.stroke.dashArray) ?? [];
-      child.dashOffset = s.stroke.dashOffset ?? 0;
-      child.opacity = clamp(s.opacity, 0, 1);
+  if (target instanceof scope.Group && target.data?.isMultiPaintStack) {
+    for (const child of target.children) {
+      const fillIdx = child.data?.fillIndex;
+      if (typeof fillIdx === 'number') {
+        const f = visibleFills[fillIdx];
+        if (!f) continue;
+        child.fillColor = toPaperColor(scope, f.paint, resolvedBox, effectiveMatrix);
+        child.strokeColor = null;
+        child.opacity = clamp(f.opacity, 0, 1);
+        continue;
+      }
+      const strokeIdx = child.data?.strokeIndex;
+      if (typeof strokeIdx === 'number') {
+        const s = visibleStrokes[strokeIdx];
+        if (!s) continue;
+        if (child.data?.strokePaintKind === 'fill') {
+          child.fillColor = toPaperColor(
+            scope,
+            s.stroke.color,
+            resolvedBox,
+            effectiveMatrix
+          );
+          child.strokeColor = null;
+        } else {
+          child.fillColor = null;
+          child.strokeColor = toPaperColor(
+            scope,
+            s.stroke.color,
+            resolvedBox,
+            effectiveMatrix
+          );
+          child.strokeWidth = s.stroke.width;
+          child.strokeCap = s.stroke.lineCap ?? 'round';
+          child.strokeJoin = s.stroke.lineJoin ?? 'round';
+          child.dashArray = sanitizeDashArray(s.stroke.dashArray) ?? [];
+          child.dashOffset = s.stroke.dashOffset ?? 0;
+        }
+        child.opacity = clamp(s.opacity, 0, 1);
+      }
     }
     return;
   }
@@ -272,7 +382,11 @@ function buildPathLayerItem(
   const visibleStrokes = resolveLayerStrokes(layer).filter(
     (s) => s.visible && s.stroke.width > 0
   );
-  const useMultiPaintStack = visibleFills.length > 1 || visibleStrokes.length > 1;
+  const hasCustomStroke = visibleStrokes.some((s) =>
+    hasCustomStrokeGeometry(s.stroke)
+  );
+  const useMultiPaintStack =
+    visibleFills.length > 1 || visibleStrokes.length > 1 || hasCustomStroke;
   const paintMatrix =
     extrudeFaces.length > 0 || useMultiPaintStack
       ? IDENTITY_MATRIX
@@ -281,26 +395,42 @@ function buildPathLayerItem(
   let frontStyled: paper.Item = frontItem;
   if (useMultiPaintStack) {
     const stackChildren: paper.Item[] = [];
-    for (const f of visibleFills) {
-      const fItem = buildPaperPathFromSubPaths(scope, subpaths, layer.fillRule, layer.id);
-      fItem.fillColor = toPaperColor(scope, f.paint, localBox, paintMatrix);
-      fItem.strokeColor = null;
-      fItem.opacity = clamp(f.opacity, 0, 1);
-      fItem.data = { ...fItem.data, layerId: layer.id };
-      stackChildren.push(fItem);
-    }
-    for (const s of visibleStrokes) {
-      const sItem = buildPaperPathFromSubPaths(scope, subpaths, layer.fillRule, layer.id);
-      sItem.fillColor = null;
-      sItem.strokeColor = toPaperColor(scope, s.stroke.color, localBox, paintMatrix);
-      sItem.strokeWidth = s.stroke.width;
-      sItem.strokeCap = s.stroke.lineCap ?? 'round';
-      sItem.strokeJoin = s.stroke.lineJoin ?? 'round';
-      sItem.dashArray = sanitizeDashArray(s.stroke.dashArray) ?? [];
-      sItem.dashOffset = s.stroke.dashOffset ?? 0;
-      sItem.opacity = clamp(s.opacity, 0, 1);
-      sItem.data = { ...sItem.data, layerId: layer.id };
-      stackChildren.push(sItem);
+    const appendFills = () => {
+      visibleFills.forEach((f, fillIndex) => {
+        const fItem = buildPaperPathFromSubPaths(
+          scope,
+          subpaths,
+          layer.fillRule,
+          layer.id
+        );
+        fItem.fillColor = toPaperColor(scope, f.paint, localBox, paintMatrix);
+        fItem.strokeColor = null;
+        fItem.opacity = clamp(f.opacity, 0, 1);
+        fItem.data = { layerId: layer.id, fillIndex };
+        stackChildren.push(fItem);
+      });
+    };
+    const appendStrokes = () => {
+      visibleStrokes.forEach((s, strokeIndex) => {
+        const strokeItems = buildStrokePaperItems(
+          scope,
+          subpaths,
+          layer.fillRule,
+          layer.id,
+          s,
+          localBox,
+          paintMatrix,
+          strokeIndex
+        );
+        stackChildren.push(...strokeItems);
+      });
+    };
+    if (layer.paintOrder === 'stroke') {
+      appendStrokes();
+      appendFills();
+    } else {
+      appendFills();
+      appendStrokes();
     }
     frontItem.remove();
     frontStyled = new scope.Group({
@@ -356,7 +486,7 @@ function appendTextPointPair(
       content,
       point: opts.point,
       fontFamily: layer.fontFamily,
-      fontWeight: layer.fontWeight === 700 ? 'bold' : 'normal',
+      fontWeight: String(layer.fontWeight),
       fontSize: layer.fontSize,
       justification: opts.justification === 'justify' ? 'left' : opts.justification,
       applyMatrix: false,
@@ -469,98 +599,33 @@ export function buildTextLayerItem(
 
   const layout = layoutTextLayer(layer);
   const localBox = computeLayerLocalBBox(layer);
-  const tracking =
-    Math.abs(layer.letterSpacing ?? 0) > 1e-4
-      ? ((layer.letterSpacing ?? 0) / Math.max(1, layer.fontSize)) * 1000
-      : 0;
-  const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
-  const hasSpans = Boolean(layer.spans && layer.spans.length > 0);
-
-  const strokePass: paper.PointText[] = [];
-  const fillPass: paper.PointText[] = [];
-  layout.lines.forEach((line) => {
-    const itemsToDraw: Array<{
-      text: string;
-      x: number;
-      just: TextLayer['align'];
-      startOffset: number;
-    }> = line.justified
-      ? line.words.map((w) => ({
-          text: w.text,
-          x: w.x,
-          just: 'left',
-          startOffset: w.startOffset,
-        }))
-      : hasBox || layer.align === 'justify' || hasSpans
-        ? [{ text: line.text, x: line.x, just: 'left', startOffset: line.startOffset }]
-        : [{ text: line.text, x: 0, just: layer.align, startOffset: line.startOffset }];
-
-    for (const part of itemsToDraw) {
-      if (hasSpans && part.text.length > 0) {
-        const runs = sliceTextIntoStyledRuns(layer, part.text, part.startOffset);
-        let curX = part.x;
-        for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
-          const run = runs[rIdx];
-          const runLayer: TextLayer = {
-            ...layer,
-            fill: run.fill,
-            fontSize: run.fontSize,
-            fontWeight: run.fontWeight,
-            fontStyle: run.fontStyle,
-            fontFamily: run.fontFamily,
-            letterSpacing: run.letterSpacing,
-          };
-          const runTracking =
-            Math.abs(run.letterSpacing) > 1e-4
-              ? (run.letterSpacing / Math.max(1, run.fontSize)) * 1000
-              : 0;
-          const tempGroup = new scope.Group({ applyMatrix: false });
-          appendTextPointPair(scope, tempGroup, runLayer, run.text, {
-            point: new scope.Point(curX, line.baselineY),
-            justification: 'left',
-            localBox,
-            tracking: runTracking,
-          });
-          for (const child of tempGroup.removeChildren()) {
-            if (child instanceof scope.PointText) {
-              if (child.data?.textPass === 'stroke') {
-                strokePass.push(child);
-              } else {
-                fillPass.push(child);
-              }
-            }
-          }
-          tempGroup.remove();
-          curX += measureTextRunWidth(run, run.text);
-          if (rIdx < runs.length - 1) {
-            curX += run.letterSpacing;
-          }
-        }
-        continue;
+  if (layer.boxWidth) {
+    const clip = new scope.Path.Rectangle(new scope.Rectangle(layout.boxX, 0, layout.width, layout.height));
+    clip.clipMask = true;
+    group.addChild(clip);
+  }
+  const fillPass: paper.Item[] = [];
+  for (const line of layout.lines) {
+    for (const run of line.runs) {
+      const style = { ...layer, ...run };
+      const parts = run.letterSpacing ? run.clusters : [run];
+      for (const part of parts) {
+        appendTextPointPair(scope, group, style, part.text, {
+          point: new scope.Point(part.x, run.baselineY), justification: 'left', localBox,
+        });
+        const fill = group.lastChild;
+        fill.remove();
+        fillPass.push(fill);
       }
-
-      const tempGroup = new scope.Group({ applyMatrix: false });
-      appendTextPointPair(scope, tempGroup, layer, part.text, {
-        point: new scope.Point(part.x, line.baselineY),
-        justification: part.just,
-        localBox,
-        tracking,
-      });
-      for (const child of tempGroup.removeChildren()) {
-        if (child instanceof scope.PointText) {
-          if (child.data?.textPass === 'stroke') {
-            strokePass.push(child);
-          } else {
-            fillPass.push(child);
-          }
-        }
+      if (run.underline) {
+        const rect = underlineRect(run);
+        const bar = new scope.Path.Rectangle(new scope.Rectangle(rect.x, rect.y, rect.width, rect.height));
+        bar.fillColor = toPaperColor(scope, run.fill, localBox);
+        fillPass.push(bar);
       }
-      tempGroup.remove();
     }
-  });
-
-  for (const item of strokePass) group.addChild(item);
-  for (const item of fillPass) group.addChild(item);
+  }
+  group.addChildren(fillPass);
 
   group.opacity = clamp(layer.opacity, 0, 1);
   group.blendMode = layer.blendMode ?? 'normal';
@@ -893,15 +958,21 @@ function canPatchLeafInPlace(prev: Layer, next: Layer): boolean {
       prev.fontFamily === next.fontFamily &&
       prev.fontSize === next.fontSize &&
       prev.fontWeight === next.fontWeight &&
+      prev.fontFaceId === next.fontFaceId &&
+      prev.fontAxes === next.fontAxes &&
       prev.fontStyle === next.fontStyle &&
       prev.textTransform === next.textTransform &&
       prev.align === next.align &&
       prev.lineHeight === next.lineHeight &&
       prev.letterSpacing === next.letterSpacing &&
       prev.boxWidth === next.boxWidth &&
+      prev.boxHeight === next.boxHeight &&
+      prev.underline === next.underline &&
       prev.spans === next.spans &&
       prev.fill === next.fill &&
-      prev.stroke === next.stroke
+      prev.stroke === next.stroke &&
+      prev.fills === next.fills &&
+      prev.strokes === next.strokes
     );
   }
   if (prev.type === 'image' && next.type === 'image') {
@@ -928,6 +999,9 @@ function canReuseContainerShell(prev: Layer, next: Layer): boolean {
   if (prev.effects !== next.effects || prev.clipMaskId !== next.clipMaskId) {
     return false;
   }
+  // Reconcile changed children individually. A clipped shell also owns its mask.
+  if ('children' in prev && 'children' in next && prev.children !== next.children &&
+      next.clipMaskId) return false;
   if (prev.type === 'group' && next.type === 'group') {
     return !hasRasterEffects(next.effects);
   }
@@ -941,6 +1015,8 @@ function canReuseContainerShell(prev: Layer, next: Layer): boolean {
       prev.height === next.height &&
       prev.fill === next.fill &&
       prev.stroke === next.stroke &&
+      prev.fills === next.fills &&
+      prev.strokes === next.strokes &&
       prev.cornerRadius === next.cornerRadius &&
       (prev.clipContent ?? true) === (next.clipContent ?? true) &&
       (prev.type === 'frame' && next.type === 'frame'
@@ -1158,6 +1234,7 @@ function setupFreshFrameShell(
 
   const bgPath = buildPaperPathFromSubPaths(scope, [rectSubPath], 'nonzero');
   bgPath.data = { isFrameBg: true };
+  const frameStrokeItems: paper.Item[] = [];
   if (options.outlineMode) {
     bgPath.fillColor = null;
     bgPath.strokeColor = new scope.Color(
@@ -1170,16 +1247,40 @@ function setupFreshFrameShell(
     bgPath.fillColor = layer.fill
       ? toPaperColor(scope, layer.fill, localBox)
       : new scope.Color(0, 0, 0, 0);
-    if (layer.stroke && layer.stroke.width > 0) {
-      bgPath.strokeColor = toPaperColor(scope, layer.stroke.color, localBox);
-      bgPath.strokeWidth = layer.stroke.width;
-      bgPath.strokeCap = layer.stroke.lineCap ?? 'round';
-      bgPath.strokeJoin = layer.stroke.lineJoin ?? 'round';
-      bgPath.dashArray = sanitizeDashArray(layer.stroke.dashArray) ?? [];
-      bgPath.dashOffset = layer.stroke.dashOffset ?? 0;
+    const frameStrokes = resolveLayerStrokes(layer).filter(
+      (s) => s.visible && s.stroke.width > 0
+    );
+    const hasCustomFrameStroke =
+      frameStrokes.length > 1 ||
+      frameStrokes.some((s) => hasCustomStrokeGeometry(s.stroke));
+    if (!hasCustomFrameStroke && frameStrokes.length === 1) {
+      const s = frameStrokes[0].stroke;
+      bgPath.strokeColor = toPaperColor(scope, s.color, localBox);
+      bgPath.strokeWidth = s.width;
+      bgPath.strokeCap = s.lineCap ?? 'round';
+      bgPath.strokeJoin = s.lineJoin ?? 'round';
+      bgPath.dashArray = sanitizeDashArray(s.dashArray) ?? [];
+      bgPath.dashOffset = s.dashOffset ?? 0;
+    } else if (hasCustomFrameStroke) {
+      frameStrokes.forEach((entry, idx) => {
+        const items = buildStrokePaperItems(
+          scope,
+          [rectSubPath],
+          'nonzero',
+          layer.id,
+          entry,
+          localBox,
+          IDENTITY_MATRIX,
+          idx
+        );
+        frameStrokeItems.push(...items);
+      });
     }
   }
   group.addChild(bgPath);
+  for (const sItem of frameStrokeItems) {
+    group.addChild(sItem);
+  }
 
   const shouldClip = layer.clipContent ?? true;
   if (shouldClip) {

@@ -22,6 +22,8 @@ import {
   updateLayers,
   updatePathSubpaths,
 } from '../src/core/commands';
+import { prepareTextFace } from '../src/engine/textFaces';
+import { layoutTextLayer } from '../src/engine/textLayout';
 import { primeFontBytesCache } from '../src/core/fonts';
 import {
   computeLayerBBoxWithMatrix,
@@ -68,6 +70,33 @@ describe('Stage 3.5: Text-to-Outlines, Typography & Illustrator Vector Ops', () 
     useEditorStore.getState().setActiveTool('select');
     useEditorStore.getState().setSelectedIds([]);
     useEditorStore.getState().setSelectedNode(null);
+  });
+
+  it('converts the visible line with its underline and excludes hidden glyphs', async () => {
+    const layer = createTextLayer({ x: 0, y: 0, fontFamily: 'Inter', fontWeight: 700,
+      fontSize: 40, boxWidth: 180, boxHeight: 48, underline: true, content: 'Я\nZ' });
+    const [path] = await convertTextLayersToOutlines([layer.id]);
+    expect(path.glyphGroups?.map(g => g.char)).toEqual(['Я', 'Подчёркивание']);
+    undoCommand();
+    expect(useEditorStore.getState().scene.layers[0]).toMatchObject({ content: 'Я\nZ', boxHeight: 48 });
+  });
+
+  it('uses the prepared face for kerning, ligatures and the final caret', async () => {
+    const text = createTextLayer({ x: 0, y: 0, fontFamily: 'Inter', fontWeight: 700,
+      fontSize: 42, content: 'AV office Я' });
+    const face = await prepareTextFace(text);
+    const shape = face.layout(text.content);
+    const line = layoutTextLayer(text).lines[0];
+    const run = line.runs[0];
+    const scale = text.fontSize / face.unitsPerEm;
+    expect(run.glyphs).toHaveLength(shape.glyphs.length);
+    let x = 0;
+    for (const [i, glyph] of run.glyphs.entries()) {
+      expect(Math.abs(glyph.x - x - shape.positions[i].xOffset * scale)).toBeLessThan(0.25);
+      x += shape.positions[i].xAdvance * scale;
+    }
+    expect(line.carets.at(-1)?.x).toBeCloseTo(x, 3);
+    expect(line.carets.map(c => c.offset)).toEqual(Array.from({ length: text.content.length + 1 }, (_, i) => i));
   });
 
   it('converts rotated Cyrillic text with letterSpacing to outlines and undoes in 1 step', async () => {

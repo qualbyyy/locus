@@ -1,5 +1,4 @@
 import {
-  deleteAnchor,
   insertAnchorOnSegment,
   toggleAnchorSmooth,
   updatePathSubpaths,
@@ -47,6 +46,11 @@ type NodeDragState =
       subpathIndex: number;
       anchorIndex: number;
       initialAnchorWorld: Point2D;
+      movingNodes: Array<{
+        subpathIndex: number;
+        anchorIndex: number;
+        initialWorld: Point2D;
+      }>;
       draftSubpaths: SubPath[];
       hasMoved: boolean;
       insertedFromScene?: Scene;
@@ -205,29 +209,45 @@ export function createNodeTool(): CanvasToolController {
           const anchor = sp?.anchors[hitNode.anchorIndex];
           if (sp && anchor) {
             if (hitNode.kind === 'anchor' && event.detail >= 2) {
-              if (event.altKey) {
-                toggleAnchorSmooth(
-                  targetLayer.id,
-                  hitNode.subpathIndex,
-                  hitNode.anchorIndex
-                );
-              } else {
-                deleteAnchor(
-                  targetLayer.id,
-                  hitNode.subpathIndex,
-                  hitNode.anchorIndex,
-                  { preserveCurve: true }
-                );
-              }
+              toggleAnchorSmooth(
+                targetLayer.id,
+                hitNode.subpathIndex,
+                hitNode.anchorIndex
+              );
               drag = null;
               return;
             }
 
-            state.setSelectedNode({
+            const clickedRef = {
               layerId: targetLayer.id,
               subpathIndex: hitNode.subpathIndex,
               anchorIndex: hitNode.anchorIndex,
-            });
+            };
+            let nextSelectedNodes = state.selectedNodes.filter(
+              (n) => n.layerId === targetLayer.id
+            );
+            const alreadySelected = nextSelectedNodes.some(
+              (n) =>
+                n.subpathIndex === clickedRef.subpathIndex &&
+                n.anchorIndex === clickedRef.anchorIndex
+            );
+            if (event.shiftKey && hitNode.kind === 'anchor') {
+              if (alreadySelected && nextSelectedNodes.length > 1) {
+                nextSelectedNodes = nextSelectedNodes.filter(
+                  (n) =>
+                    !(
+                      n.subpathIndex === clickedRef.subpathIndex &&
+                      n.anchorIndex === clickedRef.anchorIndex
+                    )
+                );
+              } else if (!alreadySelected) {
+                nextSelectedNodes = [...nextSelectedNodes, clickedRef];
+              }
+              state.setSelectedNodes(nextSelectedNodes);
+            } else if (!alreadySelected || hitNode.kind !== 'anchor') {
+              nextSelectedNodes = [clickedRef];
+              state.setSelectedNodes(nextSelectedNodes);
+            }
 
             const worldM = getLayerWorldMatrix(state.scene.layers, targetLayer.id);
             const invWorldM = invertMatrix(worldM);
@@ -237,6 +257,17 @@ export function createNodeTool(): CanvasToolController {
             });
 
             if (hitNode.kind === 'anchor') {
+              const movingNodes = nextSelectedNodes
+                .map((ref) => {
+                  const a = targetLayer.subpaths[ref.subpathIndex]?.anchors[ref.anchorIndex];
+                  if (!a) return null;
+                  return {
+                    subpathIndex: ref.subpathIndex,
+                    anchorIndex: ref.anchorIndex,
+                    initialWorld: applyMatrixToPoint(worldM, { x: a.x, y: a.y }),
+                  };
+                })
+                .filter((x): x is NonNullable<typeof x> => x !== null);
               drag = {
                 kind: 'anchor',
                 layer: targetLayer,
@@ -244,6 +275,16 @@ export function createNodeTool(): CanvasToolController {
                 subpathIndex: hitNode.subpathIndex,
                 anchorIndex: hitNode.anchorIndex,
                 initialAnchorWorld: anchorWorld,
+                movingNodes:
+                  movingNodes.length > 0
+                    ? movingNodes
+                    : [
+                        {
+                          subpathIndex: hitNode.subpathIndex,
+                          anchorIndex: hitNode.anchorIndex,
+                          initialWorld: anchorWorld,
+                        },
+                      ],
                 draftSubpaths: cloneSubPaths(targetLayer.subpaths),
                 hasMoved: false,
               };
@@ -331,6 +372,16 @@ export function createNodeTool(): CanvasToolController {
                   x: insertedAnchor.x,
                   y: insertedAnchor.y,
                 }),
+                movingNodes: [
+                  {
+                    subpathIndex: inserted.subpathIndex,
+                    anchorIndex: inserted.anchorIndex,
+                    initialWorld: applyMatrixToPoint(nextWorldM, {
+                      x: insertedAnchor.x,
+                      y: insertedAnchor.y,
+                    }),
+                  },
+                ],
                 draftSubpaths: cloneSubPaths(updatedLayer.subpaths),
                 hasMoved: false,
                 insertedFromScene: baseSceneBeforeInsert,
@@ -379,13 +430,18 @@ export function createNodeTool(): CanvasToolController {
           drag.hasMoved = true;
         }
 
-        const targetWorld: Point2D = {
-          x: drag.initialAnchorWorld.x + delta.x,
-          y: drag.initialAnchorWorld.y + delta.y,
-        };
-        const localPt = applyMatrixToPoint(drag.invWorldM, targetWorld);
-        anchor.x = localPt.x;
-        anchor.y = localPt.y;
+        for (const mn of drag.movingNodes) {
+          const targetAnchor =
+            drag.draftSubpaths[mn.subpathIndex]?.anchors[mn.anchorIndex];
+          if (!targetAnchor) continue;
+          const targetWorld: Point2D = {
+            x: mn.initialWorld.x + delta.x,
+            y: mn.initialWorld.y + delta.y,
+          };
+          const localPt = applyMatrixToPoint(drag.invWorldM, targetWorld);
+          targetAnchor.x = localPt.x;
+          targetAnchor.y = localPt.y;
+        }
       } else {
         let vecWorld: Point2D = {
           x: event.point.x - drag.anchorWorld.x,

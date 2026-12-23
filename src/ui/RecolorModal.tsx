@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Contrast, Palette, RotateCcw, SwatchBook, X } from 'lucide-react';
+import { ArrowRight, Contrast, Palette, RotateCcw, SwatchBook } from 'lucide-react';
 import { normalizeHexColor } from '../core/colorCmyk';
 import {
   applyRecolorMap,
   collectUniqueColors,
   invertHexLightness,
+  shiftHexHsl,
   type CollectedColor,
   type RecolorScope,
 } from '../core/recolor';
 import { useEditorStore } from '../core/store';
 import type { ColorSwatch } from '../core/types';
+import { Button, Dialog } from './primitives';
 
 const EMPTY_SWATCHES: ColorSwatch[] = [];
 
@@ -25,6 +27,7 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
   const [colors, setColors] = useState<CollectedColor[]>([]);
   const [draftMap, setDraftMap] = useState<Record<string, string>>({});
   const [hexInputs, setHexInputs] = useState<Record<string, string>>({});
+  const [hslShift, setHslShift] = useState({ h: 0, s: 0, l: 0 });
   const [hasSelection, setHasSelection] = useState(false);
 
   const onCloseRef = useRef(onClose);
@@ -47,6 +50,7 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
     setColors(collected);
     setDraftMap(nextDraft);
     setHexInputs(nextInputs);
+    setHslShift({ h: 0, s: 0, l: 0 });
   };
 
   useEffect(() => {
@@ -71,16 +75,23 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
+  const effectiveMap = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const c of colors) {
+      const base = draftMap[c.hex] ?? c.hex;
+      out[c.hex] = shiftHexHsl(base, hslShift.h, hslShift.s, hslShift.l);
+    }
+    return out;
+  }, [colors, draftMap, hslShift]);
+
   const changedCount = useMemo(() => {
     let count = 0;
     for (const c of colors) {
-      const target = normalizeHexColor(draftMap[c.hex] ?? c.hex);
+      const target = normalizeHexColor(effectiveMap[c.hex] ?? c.hex);
       if (target && target !== c.hex) count += 1;
     }
     return count;
-  }, [colors, draftMap]);
-
-  if (!open) return null;
+  }, [colors, effectiveMap]);
 
   const handleScopeChange = (nextScope: RecolorScope) => {
     if (nextScope === 'selection' && !hasSelection) return;
@@ -133,10 +144,11 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
     }
     setDraftMap(nextDraft);
     setHexInputs(nextInputs);
+    setHslShift({ h: 0, s: 0, l: 0 });
   };
 
   const handleApply = () => {
-    const replaced = applyRecolorMap(draftMap, scope);
+    const replaced = applyRecolorMap(effectiveMap, scope);
     if (replaced > 0) {
       onNotice?.(`Перекрашено элементов: ${replaced} (можно отменить Ctrl+Z)`);
       onClose();
@@ -146,37 +158,33 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
   };
 
   return (
-    <div
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Перекрасить макет"
-        className="animate-modal-in flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
-      >
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Перекрасить макет"
+      ariaLabel="Перекрасить макет"
+      icon={<Palette className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />}
+      size="md"
+      footer={
+        <>
+          <span />
           <div className="flex items-center gap-2">
-            <Palette className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span className="text-[13px] font-semibold text-paper-ink">
-              Перекрасить макет
-            </span>
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={changedCount === 0}
+              onClick={handleApply}
+            >
+              Применить{changedCount > 0 ? ` (${changedCount})` : ''}
+            </Button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Закрыть"
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink"
-          >
-            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-3 p-4">
-          <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
+        </>
+      }
+    >
+      <div className="ui-seg-track grid grid-cols-2 gap-1 rounded-lg p-0.5">
             <button
               type="button"
               disabled={!hasSelection}
@@ -232,7 +240,56 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
             </button>
           </div>
 
-          <div className="h-72 overflow-y-auto rounded-xl border border-paper-border bg-paper-bg/60">
+          {colors.length > 0 && (
+            <div className="mt-2.5 flex flex-col gap-1.5 rounded-xl border border-paper-border bg-paper-bg/60 p-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium text-paper-muted">
+                <span>Глобальная коррекция HSL</span>
+                {(hslShift.h !== 0 || hslShift.s !== 0 || hslShift.l !== 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setHslShift({ h: 0, s: 0, l: 0 })}
+                    className="text-[10.5px] text-paper-accent hover:underline"
+                  >
+                    Сбросить HSL
+                  </button>
+                )}
+              </div>
+              {(
+                [
+                  { key: 'h', label: 'Тон (H)', min: -180, max: 180, unit: '°' },
+                  { key: 's', label: 'Насыщенность (S)', min: -100, max: 100, unit: '%' },
+                  { key: 'l', label: 'Яркость (L)', min: -100, max: 100, unit: '%' },
+                ] as const
+              ).map(({ key, label, min, max, unit }) => (
+                <label
+                  key={key}
+                  className="grid grid-cols-[118px_1fr_42px] items-center gap-2 text-[11px]"
+                >
+                  <span className="text-paper-muted">{label}</span>
+                  <input
+                    type="range"
+                    min={min}
+                    max={max}
+                    step={1}
+                    value={hslShift[key]}
+                    onChange={(e) =>
+                      setHslShift((prev) => ({
+                        ...prev,
+                        [key]: Number(e.target.value),
+                      }))
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-sky-400"
+                  />
+                  <span className="text-right font-mono text-[10.5px] text-paper-ink tabular-nums">
+                    {hslShift[key] > 0 ? `+${hslShift[key]}` : hslShift[key]}
+                    {unit}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-2.5 h-60 overflow-y-auto rounded-xl border border-paper-border bg-paper-bg/60">
             {colors.length === 0 ? (
               <div className="flex h-full items-center justify-center px-4 text-center text-[12px] text-paper-muted">
                 В выбранной области нет векторных или текстовых цветов для замены.
@@ -240,7 +297,7 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
             ) : (
               <div className="divide-y divide-paper-border">
                 {colors.map((item) => {
-                  const currentTarget = draftMap[item.hex] ?? item.hex;
+                  const currentTarget = effectiveMap[item.hex] ?? item.hex;
                   const isModified = currentTarget !== item.hex;
                   return (
                     <div
@@ -307,26 +364,6 @@ export function RecolorModal({ open, onClose, onNotice }: RecolorModalProps) {
               </div>
             )}
           </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-7 rounded-lg border border-paper-border bg-paper-bg px-3 text-[12px] text-paper-ink hover:bg-paper-hover"
-          >
-            Отмена
-          </button>
-          <button
-            type="button"
-            disabled={changedCount === 0}
-            onClick={handleApply}
-            className="h-7 rounded-lg ui-cta px-3.5 text-[12px] font-medium hover:opacity-90 disabled:opacity-40"
-          >
-            Применить{changedCount > 0 ? ` (${changedCount})` : ''}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

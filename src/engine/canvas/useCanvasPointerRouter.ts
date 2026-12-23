@@ -3,6 +3,7 @@ import { findArtboardAtPoint, findArtboardForLayer } from '../../core/artboards'
 import { commitImageCrop } from '../../core/commands';
 import { resolvePerformanceConfig } from '../../core/performance';
 import { useSettingsStore } from '../../core/settings';
+import { addReviewPin } from '../../core/commands/reviewPins';
 import { useEditorStore } from '../../core/store';
 import type { Point2D, Scene, SelectedNodeRef, ToolType } from '../../core/types';
 import { useReviewStore } from '../../education/reviewStore';
@@ -182,6 +183,19 @@ export function useCanvasPointerRouter({
     controllersRef.current?.[activeToolRef.current]?.cancel?.(buildToolContext(rig));
   };
 
+  const cancelActiveTool = useCallback((): boolean => {
+    if (editingTextRef.current) {
+      commitTextEditing();
+      return true;
+    }
+    const rig = rigRef.current;
+    if (!rig || !controllersRef.current) return false;
+    const controller = controllersRef.current[activeToolRef.current];
+    if (!controller?.cancel) return false;
+    controller.cancel(buildToolContext(rig));
+    return false;
+  }, [activeToolRef, buildToolContext, commitTextEditing, editingTextRef, rigRef]);
+
   const finishActiveTool = useCallback((): boolean => {
     if (editingTextRef.current) {
       commitTextEditing();
@@ -279,21 +293,31 @@ export function useCanvasPointerRouter({
         return;
       }
       const worldPt = toWorldPoint(event);
+      const editorState = useEditorStore.getState();
       const reviewState = useReviewStore.getState();
-      if (reviewState.activeSubmission) {
+      const activePins =
+        editorState.scene.reviewPins ?? reviewState.activeSubmission?.reviewNotes;
+      if (activePins && activePins.length > 0) {
         const hitPin = hitTestReviewPin(
           worldPt,
-          reviewState.activeSubmission.reviewNotes,
-          rig.scope.view.zoom
+          activePins,
+          rig.scope.view.zoom,
+          editorState.showResolvedPins
         );
         if (hitPin) {
-          reviewState.setActivePinId(hitPin.id);
+          editorState.setActivePinId(hitPin.id);
+          if (reviewState.activeSubmission) {
+            reviewState.setActivePinId(hitPin.id);
+          }
           return;
         }
-        if (reviewState.pinMode) {
-          reviewState.addReviewNote(worldPt.x, worldPt.y, '');
-          return;
+      }
+      if (editorState.pinMode || (reviewState.activeSubmission && reviewState.pinMode)) {
+        const created = addReviewPin(worldPt.x, worldPt.y, '');
+        if (created && reviewState.activeSubmission) {
+          reviewState.setActivePinId(created.id);
         }
+        return;
       }
       if (reviewState.isReviewReadOnly) {
         const hit = findTopLayerAtPoint(buildToolContext(rig), worldPt);
@@ -715,6 +739,7 @@ export function useCanvasPointerRouter({
     isDraggingPan,
     cursorProjectPos,
     finishActiveTool,
+    cancelActiveTool,
     handleContainerPointerMove,
     handleContainerPointerLeave,
   };

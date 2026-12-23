@@ -1,20 +1,30 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  addReviewPin,
+  applyColorStyleToLayers,
   applyTextStyle,
+  createColorStyle,
   createShapeLayer,
   createTextLayer,
   createTextStyle,
+  deleteColorStyle,
+  deleteReviewPin,
   detachTextStyle,
   resetDocument,
+  toggleReviewPinResolved,
+  updateColorStyle,
   updateLayers,
+  updateReviewPin,
   updateTextStyle,
 } from '../src/core/commands';
 import { findLayerById } from '../src/core/layerTree';
 import { resolveLayerFills, resolveLayerStrokes } from '../src/core/paint';
 import { useEditorStore } from '../src/core/store';
 import type { PathLayer, Scene, TextLayer } from '../src/core/types';
+import { parseSvgToLayers } from '../src/export/importSvg';
 import { buildLocusArchive, migrateScene, parseLocusArchive } from '../src/export/projectFile';
 import { sceneToSvg } from '../src/export/toSvg';
+import { buildCatalogIconSvg, LUCIDE_ICON_CATALOG } from '../src/ui/iconCatalog';
 
 describe('TextStyles, Paint Stack & .locus Migration', () => {
   beforeEach(() => {
@@ -92,5 +102,49 @@ describe('TextStyles, Paint Stack & .locus Migration', () => {
     const parsed = await parseLocusArchive(bytes);
     const roundPath = parsed.scene.layers[0] as PathLayer;
     expect(roundPath.fills).toHaveLength(2);
+  });
+
+  it('manages colorStyles (two styles with same HEX), universal reviewPins with resolved, and Lucide icon catalog', async () => {
+    const r1 = createShapeLayer({ preset: 'rect', x: 50, y: 50, width: 60, height: 40, fill: '#2563eb' });
+    const r2 = createShapeLayer({ preset: 'rect', x: 150, y: 50, width: 60, height: 40, fill: '#2563eb' });
+
+    const s1 = createColorStyle('Primary Blue', '#2563eb');
+    const s2 = createColorStyle('Accent Blue', '#2563eb');
+    applyColorStyleToLayers([r1.id], s1.id, 'fill');
+    applyColorStyleToLayers([r2.id], s2.id, 'fill');
+
+    // Updating s1 only changes r1, NOT r2 (even though both had same HEX)
+    updateColorStyle(s1.id, { paint: '#10b981' });
+    const l1 = findLayerById(useEditorStore.getState().scene.layers, r1.id) as PathLayer;
+    const l2 = findLayerById(useEditorStore.getState().scene.layers, r2.id) as PathLayer;
+    expect(l1.fill).toBe('#10b981');
+    expect(l2.fill).toBe('#2563eb');
+
+    // Deleting s1 keeps visual color on r1
+    deleteColorStyle(s1.id);
+    const l1AfterDel = findLayerById(useEditorStore.getState().scene.layers, r1.id) as PathLayer;
+    expect(l1AfterDel.fill).toBe('#10b981');
+    expect(l1AfterDel.fills?.[0]?.colorStyleId).toBeUndefined();
+
+    // Universal reviewPins with resolved & .locus round-trip
+    const pin = addReviewPin(120, 80, 'Проверить отступ');
+    expect(pin).not.toBeNull();
+    updateReviewPin(pin!.id, { text: 'Отступ 16px' });
+    toggleReviewPinResolved(pin!.id);
+    expect(useEditorStore.getState().scene.reviewPins?.[0]?.resolved).toBe(true);
+
+    const bytes = await buildLocusArchive(useEditorStore.getState().scene);
+    const parsed = await parseLocusArchive(bytes);
+    expect(parsed.scene.reviewPins).toHaveLength(1);
+    expect(parsed.scene.reviewPins?.[0]?.text).toBe('Отступ 16px');
+    expect(parsed.scene.reviewPins?.[0]?.resolved).toBe(true);
+
+    deleteReviewPin(pin!.id);
+    expect(useEditorStore.getState().scene.reviewPins).toEqual([]);
+
+    // Local Lucide icon catalog parses to editable vector layers offline
+    const iconSvg = buildCatalogIconSvg(LUCIDE_ICON_CATALOG[0], 48);
+    const imported = await parseSvgToLayers(iconSvg);
+    expect(imported.layers.length).toBeGreaterThan(0);
   });
 });

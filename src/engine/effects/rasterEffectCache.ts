@@ -78,15 +78,21 @@ export function buildEffectCacheKey(
       `ff${layer.fontFamily}`,
       `fs${layer.fontSize}`,
       `fw${layer.fontWeight}`,
+      `ffi${layer.fontFaceId ?? ''}`,
+      `fax${getObjectId(layer.fontAxes)}`,
       `fst${layer.fontStyle ?? 'normal'}`,
       `tt${layer.textTransform ?? 'none'}`,
       `al${layer.align}`,
       `lh${layer.lineHeight ?? 1.2}`,
       `ls${layer.letterSpacing ?? 0}`,
       `bw${layer.boxWidth ?? 0}`,
+      `bh${layer.boxHeight ?? 0}`,
+      `ul${layer.underline ? 1 : 0}`,
       `spn${getObjectId(layer.spans)}`,
       `f${getObjectId(layer.fill)}`,
       `s${getObjectId(layer.stroke)}`,
+      `fs${getObjectId(layer.fills)}`,
+      `ss${getObjectId(layer.strokes)}`,
       `pid${layer.pathId ?? ''}`,
       `po${layer.pathOffset ?? 0}`,
       `pbo${layer.pathBaselineOffset ?? 0}`,
@@ -107,7 +113,7 @@ export function buildEffectCacheKey(
     return `${base}|vis${layer.visible ? 1 : 0}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}`;
   }
 
-  return `${base}|vis${layer.visible ? 1 : 0}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}|w${layer.width}|h${layer.height}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|cr${getObjectId(layer.cornerRadius)}|cc${layer.clipContent === false ? 0 : 1}`;
+  return `${base}|vis${layer.visible ? 1 : 0}|ae${assetEpoch}|fe${fontEpoch}|ch${getObjectId(layer.children)}|w${layer.width}|h${layer.height}|f${getObjectId(layer.fill)}|s${getObjectId(layer.stroke)}|fs${getObjectId(layer.fills)}|ss${getObjectId(layer.strokes)}|cr${getObjectId(layer.cornerRadius)}|cc${layer.clipContent === false ? 0 : 1}`;
 }
 
 function isKeyPinned(key: string): boolean {

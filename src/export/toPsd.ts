@@ -1,3 +1,4 @@
+import { prepareExportText } from '../engine/textFaces';
 import {
   initializeCanvas,
   readPsd,
@@ -17,7 +18,7 @@ import {
   type Matrix2D,
 } from '../core/math';
 import { getEffectsPadding } from '../engine/effects';
-import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
+import { applyTextTransform, layoutTextLayer, needsFlattenedText } from '../engine/textLayout';
 import { getPrimaryColor } from '../core/paint';
 import type {
   BlendMode,
@@ -146,7 +147,7 @@ async function buildPsdLeafLayer(
   if (raster) {
     psdLayer.canvas = raster.canvas;
   }
-  if (layer.type === 'text') {
+  if (layer.type === 'text' && !needsFlattenedText(layer)) {
     psdLayer.text = textLayerData(layer, parentMatrix);
   }
   return psdLayer;
@@ -257,6 +258,7 @@ async function buildChildren(
  * Экспорт сцены в `.psd` (ag-psd): послойные растры, папки групп и композитный `canvas`.
  */
 export async function sceneToPsd(scene: Scene, options: PsdExportOptions = {}): Promise<Psd> {
+  await prepareExportText(scene.layers);
   const targetScene = options.artboardId
     ? extractArtboardScene(scene, getActiveArtboard(scene, options.artboardId))
     : scene;

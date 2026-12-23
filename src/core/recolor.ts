@@ -481,6 +481,81 @@ export function invertHexLightness(rawHex: string): string {
 }
 
 /** Создаёт на активном артборде карточку палитры (GroupLayer из цветных плашек и HEX-подписей). */
+export function shiftHexHsl(
+  hex: string,
+  deltaH: number,
+  deltaS: number,
+  deltaL: number
+): string {
+  const norm = normalizeHexColor(hex);
+  if (!norm) return hex;
+  if (
+    Math.abs(deltaH) < 1e-6 &&
+    Math.abs(deltaS) < 1e-6 &&
+    Math.abs(deltaL) < 1e-6
+  ) {
+    return norm;
+  }
+
+  const r = parseInt(norm.slice(1, 3), 16) / 255;
+  const g = parseInt(norm.slice(3, 5), 16) / 255;
+  const b = parseInt(norm.slice(5, 7), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (d > 1e-6) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+        break;
+      case g:
+        h = ((b - r) / d + 2) * 60;
+        break;
+      case b:
+        h = ((r - g) / d + 4) * 60;
+        break;
+    }
+  }
+
+  const nextH = (((h + deltaH) % 360) + 360) % 360;
+  const nextS = clamp(s * 100 + deltaS, 0, 100) / 100;
+  const nextL = clamp(l * 100 + deltaL, 0, 100) / 100;
+
+  const hue2rgb = (p: number, q: number, tRaw: number): number => {
+    let t = tRaw;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+
+  let outR = nextL;
+  let outG = nextL;
+  let outB = nextL;
+  if (nextS > 1e-6) {
+    const q = nextL < 0.5 ? nextL * (1 + nextS) : nextL + nextS - nextL * nextS;
+    const p = 2 * nextL - q;
+    const hNorm = nextH / 360;
+    outR = hue2rgb(p, q, hNorm + 1 / 3);
+    outG = hue2rgb(p, q, hNorm);
+    outB = hue2rgb(p, q, hNorm - 1 / 3);
+  }
+
+  const toHex = (v: number) =>
+    Math.round(clamp(v, 0, 1) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`;
+}
+
 export function createPaletteCardOnArtboard(
   colors: string[],
   activeArtboardId?: string

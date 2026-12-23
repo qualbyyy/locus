@@ -762,10 +762,10 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions) {
           if (useEditorStore.getState().croppingImageId) {
             event.preventDefault();
             cancelImageCrop();
-            canvasRef.current?.finishActiveTool();
+            canvasRef.current?.cancelActiveTool();
             break;
           }
-          const handled = canvasRef.current?.finishActiveTool();
+          const handled = canvasRef.current?.cancelActiveTool();
           if (!handled) {
             const st = useEditorStore.getState();
             if (presentationMode && exitPresentationMode) {

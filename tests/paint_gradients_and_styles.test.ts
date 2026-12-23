@@ -24,6 +24,8 @@ import {
 } from '../src/core/paint';
 import { useEditorStore } from '../src/core/store';
 import type { GradientPaint, PathLayer, StrokeStyle, TextLayer } from '../src/core/types';
+import { resolveLayerPaintedLocalBBox } from '../src/engine/geometryBounds';
+import { computeLocalStrokeGeometry } from '../src/engine/strokeGeometry';
 import { syncSceneToPaper } from '../src/engine/sync';
 import { parseSvgToLayers } from '../src/export/importSvg';
 import { buildLocusArchive, parseLocusArchive } from '../src/export/projectFile';
@@ -385,5 +387,76 @@ describe('Roadmap Stage 1: Gradients, Dashed Strokes, Blend Modes, Style Copy', 
     // Selecting similar by gradient fill matches src, dst, txt
     useEditorStore.getState().setSelectedIds([src.id]);
     expect(selectSimilarLayers('fill')).toBe(3);
+  });
+
+  it('supports strokeAlign (inside/outside), start/end markers, paintedBBox, SVG export and .locus round-trip', async () => {
+    const rect = createShapeLayer({
+      preset: 'rect',
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 60,
+      fill: null,
+      stroke: {
+        color: '#2563eb',
+        width: 10,
+        strokeAlign: 'outside',
+        dashArray: [12, 6],
+      },
+    });
+
+    const outsideGeom = computeLocalStrokeGeometry(rect.subpaths, rect.fillRule, rect.stroke!);
+    expect(outsideGeom.filledStrokeSubPaths.length).toBeGreaterThan(0);
+    expect(outsideGeom.paintedBBox).not.toBeNull();
+    expect(outsideGeom.paintedBBox!.width).toBeGreaterThan(118);
+    expect(outsideGeom.paintedBBox!.height).toBeGreaterThan(78);
+
+    const insideStroke = cloneStroke({ ...rect.stroke!, strokeAlign: 'inside' })!;
+    expect(insideStroke.strokeAlign).toBe('inside');
+    const insideGeom = computeLocalStrokeGeometry(rect.subpaths, rect.fillRule, insideStroke);
+    expect(insideGeom.filledStrokeSubPaths.length).toBeGreaterThan(0);
+    expect(insideGeom.paintedBBox!.width).toBeLessThanOrEqual(100.5);
+    expect(insideGeom.paintedBBox!.height).toBeLessThanOrEqual(60.5);
+
+    const openSubpaths = [
+      {
+        closed: false,
+        anchors: [
+          { x: -50, y: 0, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+          { x: 50, y: 0, handleIn: { x: 0, y: 0 }, handleOut: { x: 0, y: 0 }, smooth: false },
+        ],
+      },
+    ];
+    const markerStroke = cloneStroke({
+      color: '#111114',
+      width: 4,
+      startMarker: { type: 'circle', scale: 1.2 },
+      endMarker: { type: 'arrow', scale: 1.5 },
+    })!;
+    expect(markerStroke.startMarker?.type).toBe('circle');
+    expect(markerStroke.endMarker?.type).toBe('arrow');
+
+    const lineGeom = computeLocalStrokeGeometry(openSubpaths, 'nonzero', markerStroke);
+    expect(lineGeom.markerFillSubPaths).toHaveLength(2);
+    expect(lineGeom.centerStrokeSubPaths).toHaveLength(1);
+    expect(lineGeom.paintedBBox).not.toBeNull();
+    expect(lineGeom.paintedBBox!.height).toBeGreaterThan(8);
+
+    // Closed path ignores markers
+    const closedWithMarkers = computeLocalStrokeGeometry(rect.subpaths, 'nonzero', markerStroke);
+    expect(closedWithMarkers.markerFillSubPaths).toHaveLength(0);
+
+    // Painted local BBox reflects outside stroke
+    const paintedBox = resolveLayerPaintedLocalBBox(rect, useEditorStore.getState().scene.layers);
+    expect(paintedBox.width).toBeGreaterThan(118);
+
+    // SVG export & .locus v1 round-trip
+    const scene = useEditorStore.getState().scene;
+    const svg = await sceneToSvg(scene);
+    expect(svg).toContain('fill-rule="evenodd"');
+    const archive = await buildLocusArchive(scene);
+    const parsed = await parseLocusArchive(archive);
+    const parsedRect = parsed.scene.layers.find((l) => l.id === rect.id) as PathLayer;
+    expect(parsedRect.stroke?.strokeAlign).toBe('outside');
   });
 });

@@ -10,8 +10,9 @@ import {
   type Matrix2D,
 } from '../core/math';
 import { getParentWorldMatrix } from '../core/layerTree';
-import { getPrimaryColor, sanitizeDashArray } from '../core/paint';
+import { getPrimaryColor, hasCustomStrokeGeometry, sanitizeDashArray } from '../core/paint';
 import type { AnchorPoint, Layer, PathLayer, SubPath } from '../core/types';
+import { computeLocalStrokeGeometry } from './strokeGeometry';
 
 export type BooleanOp =
   | 'unite'
@@ -551,6 +552,92 @@ export function computeCombineCompoundPath(
   });
 }
 
+/** Removes exact duplicate and strictly collinear straight-line intermediate anchors without distorting curves or corners. */
+export function pruneRedundantSubPathAnchors(
+  subpaths: SubPath[],
+  maxDev = 0.2
+): SubPath[] {
+  const isZeroHandle = (h: { x: number; y: number }) =>
+    Math.hypot(h.x, h.y) <= 0.01;
+
+  return subpaths.map((sp) => {
+    if (sp.anchors.length <= (sp.closed ? 3 : 2)) return sp;
+
+    // 1. Remove consecutive duplicate points (keeping outgoing handle of newer point)
+    const deduped: SubPath['anchors'] = [];
+    for (let i = 0; i < sp.anchors.length; i += 1) {
+      const cur = sp.anchors[i];
+      const prev = deduped[deduped.length - 1];
+      if (
+        prev &&
+        Math.hypot(cur.x - prev.x, cur.y - prev.y) <= 0.05 &&
+        isZeroHandle(prev.handleOut) &&
+        isZeroHandle(cur.handleIn)
+      ) {
+        deduped[deduped.length - 1] = {
+          ...prev,
+          handleOut: cur.handleOut,
+        };
+      } else {
+        deduped.push(cur);
+      }
+    }
+    if (sp.closed && deduped.length > 3) {
+      const first = deduped[0];
+      const last = deduped[deduped.length - 1];
+      if (
+        Math.hypot(first.x - last.x, first.y - last.y) <= 0.05 &&
+        isZeroHandle(last.handleOut) &&
+        isZeroHandle(first.handleIn)
+      ) {
+        deduped[0] = { ...first, handleIn: last.handleIn };
+        deduped.pop();
+      }
+    }
+
+    // 2. Remove strictly collinear intermediate straight-line anchors within maxDev
+    const minKeep = sp.closed ? 3 : 2;
+    let out = deduped;
+    let changed = true;
+    while (changed && out.length > minKeep) {
+      changed = false;
+      const next: SubPath['anchors'] = [];
+      const n = out.length;
+      for (let i = 0; i < n; i += 1) {
+        if ((!sp.closed && (i === 0 || i === n - 1)) || out.length - (i - next.length) <= minKeep) {
+          next.push(out[i]);
+          continue;
+        }
+        const prev = next.length > 0 ? next[next.length - 1] : out[n - 1];
+        const cur = out[i];
+        const after = out[(i + 1) % n];
+        const straight =
+          isZeroHandle(prev.handleOut) &&
+          isZeroHandle(cur.handleIn) &&
+          isZeroHandle(cur.handleOut) &&
+          isZeroHandle(after.handleIn);
+        if (straight) {
+          const dx = after.x - prev.x;
+          const dy = after.y - prev.y;
+          const segLen = Math.hypot(dx, dy);
+          if (segLen > 1e-4) {
+            const t = ((cur.x - prev.x) * dx + (cur.y - prev.y) * dy) / (segLen * segLen);
+            const dist = Math.abs((cur.x - prev.x) * dy - (cur.y - prev.y) * dx) / segLen;
+            if (t >= 0 && t <= 1 && dist <= maxDev) {
+              changed = true;
+              continue;
+            }
+          }
+        }
+        next.push(cur);
+      }
+      out = next;
+    }
+
+    return out.length === sp.anchors.length ? sp : { closed: sp.closed, anchors: out };
+  });
+}
+
 export function computeOffsetPath(
   layer: PathLayer,
   distance: number,
@@ -577,7 +664,7 @@ export function computeOffsetPath(
       miterLimit: 10,
       insert: false,
     });
-    const worldSubpaths = extractSubPathsFromItem(scope, res);
+    const worldSubpaths = pruneRedundantSubPathAnchors(extractSubPathsFromItem(scope, res));
     return normalizeResult(
       worldSubpaths,
       worldSubpaths.length > 1 ? 'evenodd' : layer.fillRule
@@ -630,7 +717,7 @@ export function computeLocalOffsetSubPaths(
       miterLimit: 10,
       insert: false,
     });
-    const localSubpaths = extractSubPathsFromItem(scope, res);
+    const localSubpaths = pruneRedundantSubPathAnchors(extractSubPathsFromItem(scope, res));
     return localSubpaths.length > 0 ? localSubpaths : null;
   });
 }
@@ -641,6 +728,58 @@ export function computeOutlineStroke(layer: PathLayer): BooleanResult | null {
   }
 
   const stroke = layer.stroke;
+  if (hasCustomStrokeGeometry(stroke)) {
+    const geom = computeLocalStrokeGeometry(layer.subpaths, layer.fillRule, stroke);
+    const localParts: SubPath[] = [
+      ...geom.filledStrokeSubPaths,
+      ...geom.markerFillSubPaths,
+    ];
+    if (geom.centerStrokeSubPaths.length > 0) {
+      const centerLayer: PathLayer = {
+        ...layer,
+        x: 0,
+        y: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        subpaths: geom.centerStrokeSubPaths,
+        stroke: {
+          ...stroke,
+          strokeAlign: 'center',
+          startMarker: undefined,
+          endMarker: undefined,
+        },
+      };
+      const centerOutlined = computeOutlineStroke(centerLayer);
+      if (centerOutlined) {
+        const shifted = centerOutlined.subpaths.map((sp) => ({
+          closed: sp.closed,
+          anchors: sp.anchors.map((a) => ({
+            ...a,
+            x: a.x + centerOutlined.x,
+            y: a.y + centerOutlined.y,
+          })),
+        }));
+        localParts.push(...shifted);
+      }
+    }
+    if (localParts.length === 0) return null;
+    const worldMatrix = getLayerMatrix(layer);
+    const worldSubpaths = localParts.map((sp) => ({
+      closed: sp.closed,
+      anchors: sp.anchors.map((a) => {
+        const p = applyMatrixToPoint(worldMatrix, { x: a.x, y: a.y });
+        const hi = applyMatrixToVector(worldMatrix, a.handleIn);
+        const ho = applyMatrixToVector(worldMatrix, a.handleOut);
+        return { x: p.x, y: p.y, handleIn: hi, handleOut: ho, smooth: a.smooth };
+      }),
+    }));
+    return normalizeResult(
+      pruneRedundantSubPathAnchors(worldSubpaths),
+      worldSubpaths.length > 1 ? 'evenodd' : 'nonzero'
+    );
+  }
+
   return withHeadlessProject((scope) => {
     const item = buildWorldPathItem(scope, layer, false);
     if (!item) return null;
@@ -671,7 +810,7 @@ export function computeOutlineStroke(layer: PathLayer): BooleanResult | null {
       miterLimit: 10,
       insert: false,
     });
-    const worldSubpaths = extractSubPathsFromItem(scope, res);
+    const worldSubpaths = pruneRedundantSubPathAnchors(extractSubPathsFromItem(scope, res));
     return normalizeResult(
       worldSubpaths,
       worldSubpaths.length > 1 ? 'evenodd' : 'nonzero'

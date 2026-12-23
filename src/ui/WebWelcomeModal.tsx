@@ -77,7 +77,7 @@ export function WebWelcomeModal({
           onDismiss();
         }
       }}
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="animate-fade-in ui-backdrop fixed inset-0 z-[50] flex items-center justify-center bg-black/55 p-4"
       style={{
         backgroundImage:
           'radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px)',

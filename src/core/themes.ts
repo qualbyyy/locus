@@ -96,7 +96,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       borderSoft: 'rgba(0, 0, 0, 0.08)',
       ink: '#111114',
       muted: '#63636f',
-      danger: '#e11d48',
+      danger: '#be123c',
     },
   },
 ];
@@ -244,28 +244,18 @@ export function applyThemeToDom(opts: {
       : tokens.canvas;
 
   const root = document.documentElement;
-  // Legacy Tailwind tokens mapped to silver-monochrome palette
-  root.style.setProperty('--color-ui-shell', tokens.shell);
-  root.style.setProperty('--color-paper-bg', tokens.bg);
-  root.style.setProperty('--color-paper-canvas', canvasBg);
-  root.style.setProperty('--color-paper-panel', tokens.panel);
-  root.style.setProperty('--color-ui-control', tokens.control);
-  root.style.setProperty('--color-ui-elevated', tokens.elevated);
-  root.style.setProperty('--color-paper-hover', tokens.hover);
-  root.style.setProperty('--color-paper-border', tokens.border);
-  root.style.setProperty('--color-ui-border-soft', tokens.borderSoft);
-  root.style.setProperty('--color-paper-accent', accent);
-  root.style.setProperty('--color-paper-accent-hover', accentHover);
-  root.style.setProperty('--color-paper-ink', tokens.ink);
-  root.style.setProperty('--color-paper-muted', tokens.muted);
-  root.style.setProperty('--color-paper-danger', tokens.danger);
-
-  // Unified semantic UI3 tokens
+  // Single source of truth: semantic tokens only (Tailwind @theme inline aliases --color-*)
   root.style.setProperty('--bg-shell', tokens.shell);
   root.style.setProperty('--bg-chrome', tokens.bg);
   root.style.setProperty('--bg-panel', tokens.panel);
   root.style.setProperty('--bg-modal', tokens.elevated);
+  root.style.setProperty('--bg-elevated', tokens.elevated);
   root.style.setProperty('--bg-field', tokens.control);
+  root.style.setProperty('--bg-hover', tokens.hover);
+  root.style.setProperty('--border-default', tokens.border);
+  root.style.setProperty('--accent-primary', accent);
+  root.style.setProperty('--accent-hover', accentHover);
+  root.style.setProperty('--text-danger', tokens.danger);
   root.style.setProperty(
     '--field-shadow',
     preset.isDark
@@ -412,7 +402,7 @@ export function applyThemeToDom(opts: {
   root.style.setProperty('--tool-active-bg', preset.isDark ? '#f4f4f6' : '#18181b');
   root.style.setProperty('--tool-active-fg', preset.isDark ? '#09090b' : '#ffffff');
   root.style.setProperty('--canvas-selection', getCanvasSelectionColor(preset.id));
-  root.style.setProperty('--canvas-guide-bleed', preset.isDark ? '#f43f5e' : '#e11d48');
+  root.style.setProperty('--canvas-guide-bleed', tokens.danger);
   root.style.setProperty('--canvas-guide-safe', getCanvasSelectionColor(preset.id));
 
   const scalePct = normalizeUiScale(opts.uiScale);

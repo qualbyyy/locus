@@ -67,10 +67,10 @@ export function CanvasRulers({
 
     const dpr = getEffectiveCanvasDpr(resolvePerformanceConfig(performanceMode));
     const style = getComputedStyle(document.documentElement);
-    const panelBg = style.getPropertyValue('--color-paper-panel').trim() || '#f7f5f0';
-    const borderColor = style.getPropertyValue('--color-paper-border').trim() || '#ded8ce';
-    const mutedColor = style.getPropertyValue('--color-paper-muted').trim() || '#78716c';
-    const accentColor = style.getPropertyValue('--color-paper-accent').trim() || '#da7756';
+    const panelBg = style.getPropertyValue('--bg-panel').trim() || '#f7f7f9';
+    const borderColor = style.getPropertyValue('--border-default').trim() || '#ded8ce';
+    const mutedColor = style.getPropertyValue('--text-muted').trim() || '#63636f';
+    const accentColor = style.getPropertyValue('--accent-primary').trim() || '#18181b';
 
     // Top horizontal ruler (project X)
     {

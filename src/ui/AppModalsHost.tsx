@@ -61,6 +61,9 @@ const BatchExportModal = lazy(() =>
 const QrCodeModal = lazy(() =>
   import('./QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
 );
+const IconCatalogModal = lazy(() =>
+  import('./IconCatalogModal').then((m) => ({ default: m.IconCatalogModal }))
+);
 const FontImportModal = lazy(() =>
   import('./FontImportModal').then((m) => ({ default: m.FontImportModal }))
 );
@@ -162,6 +165,8 @@ export interface AppModalsHostProps {
   setBatchExportOpen: (open: boolean) => void;
   qrModalOpen: boolean;
   setQrModalOpen: (open: boolean) => void;
+  iconCatalogOpen: boolean;
+  setIconCatalogOpen: (open: boolean) => void;
   setActiveTool: (tool: ToolType) => void;
   fontImportOpen: boolean;
   setFontImportOpen: (open: boolean) => void;
@@ -242,6 +247,8 @@ export function AppModalsHost({
   setBatchExportOpen,
   qrModalOpen,
   setQrModalOpen,
+  iconCatalogOpen,
+  setIconCatalogOpen,
   setActiveTool,
   fontImportOpen,
   setFontImportOpen,
@@ -288,7 +295,9 @@ export function AppModalsHost({
       {isFileDragHover && !fontImportOpen && (
         <div className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-2xl border border-dashed border-paper-accent bg-paper-bg/85">
           <div className="rounded-xl border border-ui-border-soft bg-paper-panel px-4 py-2 text-[13px] font-medium text-paper-ink ui-surface-shadow">
-            Отпустите .locus, .svg, .ai, .fig, шрифт (.ttf, .otf, .woff2) или изображение (PNG, JPEG, WebP)
+            {IS_WEB_DEMO
+              ? 'Отпустите .locus, .svg, шрифт (.ttf, .otf, .woff2) или изображение (PNG, JPEG, WebP)'
+              : 'Отпустите .locus, .svg, .ai, .fig, шрифт (.ttf, .otf, .woff2) или изображение (PNG, JPEG, WebP)'}
           </div>
         </div>
       )}
@@ -527,6 +536,18 @@ export function AppModalsHost({
             activeArtboardId={activeArtboardId}
             onClose={() => setQrModalOpen(false)}
             onInserted={(msg) => {
+              setActiveTool('select');
+              showNotice(msg);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {iconCatalogOpen && (
+        <Suspense fallback={null}>
+          <IconCatalogModal
+            onClose={() => setIconCatalogOpen(false)}
+            onNotice={(msg) => {
               setActiveTool('select');
               showNotice(msg);
             }}

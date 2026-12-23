@@ -104,19 +104,19 @@ export function readFontFamily(raw: unknown, what: string): FontFamily {
   return match;
 }
 
-export function readFontWeight(raw: unknown, what: string): 400 | 700 {
+export function readFontWeight(raw: unknown, what: string): number {
   const value =
     typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
-  if (value !== 400 && value !== 700) {
-    fail(`${what}: допустимо 400 или 700`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 1000) {
+    fail(`${what}: допустимо число 100–900`);
   }
-  return value;
+  return Math.round(value);
 }
 
 export function optionalFontWeight(
   args: Record<string, unknown>,
   key: string
-): 400 | 700 | undefined {
+): number | undefined {
   const raw = args[key];
   if (raw === undefined || raw === null) return undefined;
   return readFontWeight(raw, key);

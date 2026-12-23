@@ -29,7 +29,7 @@ export interface LocusRoundTripFont {
   id: string;
   family: string;
   fileName: string;
-  weight: 400 | 700;
+  weight: number;
   style?: FontStyle;
   mimeType: string;
   base64: string;
@@ -291,7 +291,10 @@ export async function restoreRoundTripBundle(
           id: font.id,
           family: font.family,
           fileName: font.fileName || `${font.family}.ttf`,
-          weight: font.weight === 700 ? 700 : 400,
+          weight:
+            typeof font.weight === 'number' && Number.isFinite(font.weight)
+              ? Math.max(1, Math.min(1000, Math.round(font.weight)))
+              : 400,
           style: font.style,
           bytes: base64ToBytes(font.base64),
         })

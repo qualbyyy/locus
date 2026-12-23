@@ -18,18 +18,93 @@ pub struct SystemFontRecord {
     pub file_name: String,
     pub weight: u16,
     pub style: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_variable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wght_min: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wght_max: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wght_default: Option<u16>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_ital_axis: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_slnt_axis: bool,
 }
 
 #[derive(Default)]
 pub struct SystemFontsState(pub Mutex<HashMap<String, PathBuf>>);
 
+#[derive(Clone, Debug, Default)]
+struct FvarAxisInfo {
+    wght_min: Option<u16>,
+    wght_max: Option<u16>,
+    wght_default: Option<u16>,
+    has_ital_axis: bool,
+    has_slnt_axis: bool,
+}
+
 #[derive(Clone, Debug)]
 struct ParsedFontMeta {
     family: String,
     raw_weight: u16,
-    weight_bucket: u16,
     style: String,
     is_variable: bool,
+    fvar: FvarAxisInfo,
+}
+
+fn read_fixed_16_16(bytes: &[u8], offset: usize) -> Option<f32> {
+    let raw = read_u32_be(bytes, offset)? as i32;
+    Some(raw as f32 / 65536.0)
+}
+
+fn parse_fvar_axes(buf: &[u8]) -> FvarAxisInfo {
+    let mut info = FvarAxisInfo::default();
+    if buf.len() < 16 {
+        return info;
+    }
+    let Some(axes_array_offset) = read_u16_be(buf, 4).map(|v| v as usize) else {
+        return info;
+    };
+    let Some(axis_count) = read_u16_be(buf, 8).map(|v| v as usize) else {
+        return info;
+    };
+    let Some(axis_size) = read_u16_be(buf, 10).map(|v| v as usize) else {
+        return info;
+    };
+    if axis_size < 20 || axis_count > 64 {
+        return info;
+    }
+    for i in 0..axis_count {
+        let Some(off) = axes_array_offset.checked_add(i.saturating_mul(axis_size)) else {
+            break;
+        };
+        let Some(tag) = buf.get(off..off + 4) else {
+            break;
+        };
+        if tag == b"wght" {
+            let min_v = read_fixed_16_16(buf, off + 4).unwrap_or(400.0).round().clamp(1.0, 1000.0) as u16;
+            let def_v = read_fixed_16_16(buf, off + 8).unwrap_or(400.0).round().clamp(1.0, 1000.0) as u16;
+            let max_v = read_fixed_16_16(buf, off + 12).unwrap_or(400.0).round().clamp(1.0, 1000.0) as u16;
+            if max_v >= min_v {
+                info.wght_min = Some(min_v);
+                info.wght_max = Some(max_v);
+                info.wght_default = Some(def_v.clamp(min_v, max_v));
+            }
+        } else if tag == b"ital" {
+            let max_v = read_fixed_16_16(buf, off + 12).unwrap_or(0.0);
+            if max_v > 0.0 {
+                info.has_ital_axis = true;
+            }
+        } else if tag == b"slnt" {
+            let min_v = read_fixed_16_16(buf, off + 4).unwrap_or(0.0);
+            let max_v = read_fixed_16_16(buf, off + 12).unwrap_or(0.0);
+            if (max_v - min_v).abs() > 0.1 {
+                info.has_slnt_axis = true;
+            }
+        }
+    }
+    info
 }
 
 fn fnv1a_hex(text: &str) -> String {
@@ -196,7 +271,7 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
 
     let mut name_table_loc: Option<(u32, u32)> = None;
     let mut os2_table_loc: Option<(u32, u32)> = None;
-    let mut has_fvar = false;
+    let mut fvar_table_loc: Option<(u32, u32)> = None;
 
     for i in 0..num_tables {
         let base = i * 16;
@@ -208,9 +283,23 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
         } else if tag == b"OS/2" {
             os2_table_loc = Some((offset, length));
         } else if tag == b"fvar" && length >= 16 {
-            has_fvar = true;
+            fvar_table_loc = Some((offset, length));
         }
     }
+    let has_fvar = fvar_table_loc.is_some();
+    let fvar = if let Some((fvar_offset, fvar_length)) = fvar_table_loc {
+        let fvar_len = (fvar_length as usize).min(16_384);
+        let mut fvar_buf = vec![0u8; fvar_len];
+        if reader.seek(SeekFrom::Start(fvar_offset as u64)).is_ok()
+            && reader.read_exact(&mut fvar_buf).is_ok()
+        {
+            parse_fvar_axes(&fvar_buf)
+        } else {
+            FvarAxisInfo::default()
+        }
+    } else {
+        FvarAxisInfo::default()
+    };
 
     let (name_offset, name_length) = name_table_loc?;
     let name_len = (name_length as usize).min(MAX_NAME_TABLE_BYTES);
@@ -245,39 +334,47 @@ fn parse_sfnt_from_reader<R: Read + Seek>(
     .to_ascii_lowercase();
 
     if raw_weight == 0 {
-        raw_weight = if hint_lower.contains("bold")
-            || hint_lower.contains("semibold")
-            || hint_lower.contains("demibold")
-            || hint_lower.contains("black")
-            || hint_lower.contains("heavy")
-            || hint_lower.contains("700")
-            || hint_lower.contains("800")
-            || hint_lower.contains("900")
-        {
+        raw_weight = if hint_lower.contains("black") || hint_lower.contains("heavy") || hint_lower.contains("900") {
+            900
+        } else if hint_lower.contains("extrabold") || hint_lower.contains("ultrabold") || hint_lower.contains("800") {
+            800
+        } else if hint_lower.contains("semibold") || hint_lower.contains("demibold") || hint_lower.contains("600") {
+            600
+        } else if hint_lower.contains("bold") || hint_lower.contains("700") {
             700
+        } else if hint_lower.contains("medium") || hint_lower.contains("500") {
+            500
+        } else if hint_lower.contains("light") || hint_lower.contains("300") {
+            300
+        } else if hint_lower.contains("extralight") || hint_lower.contains("ultralight") || hint_lower.contains("200") {
+            200
+        } else if hint_lower.contains("thin") || hint_lower.contains("hairline") || hint_lower.contains("100") {
+            100
         } else {
             400
         };
     }
+    let raw_weight = raw_weight.clamp(1, 1000);
 
     let is_italic = (fs_selection & 0x0001) != 0
         || (fs_selection & 0x0200) != 0
         || hint_lower.contains("italic")
         || hint_lower.contains("oblique");
 
-    let weight_bucket = if raw_weight >= 600 { 700 } else { 400 };
     let style = if is_italic {
         "italic".to_string()
     } else {
         "normal".to_string()
     };
 
+    let effective_weight = fvar.wght_default.unwrap_or(raw_weight);
+
     Some(ParsedFontMeta {
         family,
-        raw_weight,
-        weight_bucket,
+        raw_weight: effective_weight,
         style,
         is_variable: has_fvar,
+        fvar,
     })
 }
 
@@ -412,36 +509,31 @@ pub fn scan_system_fonts() -> (Vec<SystemFontRecord>, HashMap<String, PathBuf>) 
             };
 
             let id = fnv1a_hex(&path.to_string_lossy());
-            let buckets: &[(u16, i32)] = if parsed.is_variable {
-                &[(400, 10), (700, 10)]
-            } else {
-                &[(
-                    parsed.weight_bucket,
-                    (parsed.raw_weight as i32 - parsed.weight_bucket as i32).abs(),
-                )]
+            let key = (
+                parsed.family.to_lowercase(),
+                parsed.raw_weight,
+                parsed.style.clone(),
+            );
+            let record = SystemFontRecord {
+                id: id.clone(),
+                family: parsed.family.clone(),
+                file_name: file_name.clone(),
+                weight: parsed.raw_weight,
+                style: parsed.style.clone(),
+                is_variable: parsed.is_variable,
+                wght_min: parsed.fvar.wght_min,
+                wght_max: parsed.fvar.wght_max,
+                wght_default: parsed.fvar.wght_default,
+                has_ital_axis: parsed.fvar.has_ital_axis,
+                has_slnt_axis: parsed.fvar.has_slnt_axis,
             };
-
-            for &(bucket, dist) in buckets {
-                let key = (
-                    parsed.family.to_lowercase(),
-                    bucket,
-                    parsed.style.clone(),
-                );
-                let record = SystemFontRecord {
-                    id: id.clone(),
-                    family: parsed.family.clone(),
-                    file_name: file_name.clone(),
-                    weight: bucket,
-                    style: parsed.style.clone(),
-                };
-
-                let replace = match best_by_variant.get(&key) {
-                    Some((best_dist, _, _)) => dist < *best_dist,
-                    None => true,
-                };
-                if replace {
-                    best_by_variant.insert(key, (dist, record, path.clone()));
-                }
+            let priority = if parsed.is_variable && parsed.fvar.wght_min.is_some() { 0 } else { 1 };
+            let replace = match best_by_variant.get(&key) {
+                Some((best_prio, _, _)) => priority < *best_prio,
+                None => true,
+            };
+            if replace {
+                best_by_variant.insert(key, (priority, record, path.clone()));
             }
         }
     }
@@ -552,8 +644,21 @@ mod tests {
         let parsed = parse_sfnt_from_reader(&mut cursor, "RobotoFlex-BoldItalic.ttf")
             .expect("should parse valid SFNT");
         assert_eq!(parsed.family, "Roboto Flex");
-        assert_eq!(parsed.weight_bucket, 700);
+        assert_eq!(parsed.raw_weight, 700);
         assert_eq!(parsed.style, "italic");
+        assert!(!parsed.is_variable);
+    }
+
+    #[test]
+    fn preserves_exact_static_weights_350_600_900() {
+        for w in [350u16, 600, 900] {
+            let bytes = build_synthetic_sfnt("Sample Sans", "Custom", w, false);
+            let mut cursor = Cursor::new(bytes);
+            let parsed = parse_sfnt_from_reader(&mut cursor, "SampleSans.ttf")
+                .expect("should parse valid SFNT");
+            assert_eq!(parsed.raw_weight, w);
+            assert_eq!(parsed.style, "normal");
+        }
     }
 
     #[test]

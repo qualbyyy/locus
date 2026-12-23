@@ -3,9 +3,65 @@ import { isTauri } from '../platform/io';
 import { updateLayers } from './commands/layerCrud';
 import { findLayerById } from './layerTree';
 import { useEditorStore } from './store';
-import type { BuiltinFontFamily, FontFamily, FontStyle } from './types';
+import type { BuiltinFontFamily, FontFamily, FontStyle, FontWeight, Scene } from './types';
+import { flattenLayers } from './layerTree';
 
 export const FONT_FILE_REGEX = /\.(ttf|otf|woff2)$/i;
+
+export const FONT_WEIGHT_LABELS: Record<number, string> = {
+  100: 'Thin',
+  200: 'ExtraLight',
+  300: 'Light',
+  400: 'Regular',
+  500: 'Medium',
+  600: 'SemiBold',
+  700: 'Bold',
+  800: 'ExtraBold',
+  900: 'Black',
+};
+
+export function normalizeFontWeight(raw: unknown, fallback = 400): FontWeight {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(1, Math.min(1000, Math.round(raw)));
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return Math.max(1, Math.min(1000, Math.round(n)));
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'bold') return 700;
+    if (lower === 'normal' || lower === 'regular') return 400;
+  }
+  return fallback;
+}
+
+export function formatFontWeightLabel(weight: number): string {
+  const w = normalizeFontWeight(weight);
+  return FONT_WEIGHT_LABELS[w] ?? `W${w}`;
+}
+
+export interface FontFaceOption {
+  key: string;
+  label: string;
+  weight: FontWeight;
+  style: FontStyle;
+  fontFaceId?: string;
+  source: 'builtin' | 'project' | 'system';
+  isVariable?: boolean;
+  isOblique?: boolean;
+}
+
+export class MissingFontError extends Error {
+  constructor(
+    public readonly family: string,
+    public readonly weight: number,
+    public readonly style: FontStyle
+  ) {
+    super(
+      `Шрифт «${family}» (${formatFontWeightLabel(weight)} ${weight}${style === 'italic' ? ' Italic' : ''}) не найден`
+    );
+    this.name = 'MissingFontError';
+  }
+}
 
 export interface ImportLocalFontsResult {
   imported: ProjectFontEntry[];
@@ -16,16 +72,22 @@ export interface ImportLocalFontsResult {
 export interface BuiltinFontDescriptor {
   family: BuiltinFontFamily;
   label: string;
-  files: Record<400 | 700, string>;
-  italicFiles?: Record<400 | 700, string>;
+  files: Partial<Record<FontWeight, string>>;
+  italicFiles?: Partial<Record<FontWeight, string>>;
 }
 
 export interface ProjectFontEntry {
   id: string;
   family: string;
   fileName: string;
-  weight: 400 | 700;
+  weight: FontWeight;
   style?: FontStyle;
+  isVariable?: boolean;
+  wghtMin?: number;
+  wghtMax?: number;
+  wghtDefault?: number;
+  hasItalAxis?: boolean;
+  hasSlntAxis?: boolean;
   mimeType: string;
   bytes: Uint8Array;
 }
@@ -34,8 +96,14 @@ export interface SystemFontVariant {
   id: string;
   family: string;
   fileName: string;
-  weight: 400 | 700;
+  weight: FontWeight;
   style: FontStyle;
+  isVariable?: boolean;
+  wghtMin?: number;
+  wghtMax?: number;
+  wghtDefault?: number;
+  hasItalAxis?: boolean;
+  hasSlntAxis?: boolean;
 }
 
 export const PROJECT_FONT_MAX_BYTES = 10 * 1024 * 1024;
@@ -51,6 +119,8 @@ export const BUILTIN_FONTS: BuiltinFontDescriptor[] = [
     label: 'Lytkin',
     files: {
       400: fontAsset('Lytkin-Regular.ttf'),
+      500: fontAsset('Lytkin-Medium.ttf'),
+      600: fontAsset('Lytkin-SemiBold.ttf'),
       700: fontAsset('Lytkin-Bold.ttf'),
     },
   },
@@ -245,17 +315,19 @@ async function syncBrowserFontFacesForFamily(familyKey: string): Promise<void> {
   for (const entry of entries) {
     try {
       const style: FontStyle = entry.style ?? 'normal';
-      const weightsForStyle = new Set(
-        entries
-          .filter((e) => (e.style ?? 'normal') === style)
-          .map((e) => e.weight)
-      );
+      const weightDescriptor =
+        entry.isVariable &&
+        entry.wghtMin !== undefined &&
+        entry.wghtMax !== undefined &&
+        entry.wghtMax > entry.wghtMin
+          ? `${entry.wghtMin} ${entry.wghtMax}`
+          : String(normalizeFontWeight(entry.weight));
       const bufferCopy = entry.bytes.buffer.slice(
         entry.bytes.byteOffset,
         entry.bytes.byteOffset + entry.bytes.byteLength
       ) as ArrayBuffer;
       const face = new FontFace(entry.family, bufferCopy, {
-        weight: weightsForStyle.size > 1 ? String(entry.weight) : '100 900',
+        weight: weightDescriptor,
         style,
       });
       await face.load();
@@ -274,9 +346,15 @@ export async function prepareProjectFontEntry(params: {
   bytes: Uint8Array;
   fileName: string;
   family?: string;
-  weight?: 400 | 700;
+  weight?: FontWeight;
   style?: FontStyle;
   id?: string;
+  isVariable?: boolean;
+  wghtMin?: number;
+  wghtMax?: number;
+  wghtDefault?: number;
+  hasItalAxis?: boolean;
+  hasSlntAxis?: boolean;
 }): Promise<ProjectFontEntry> {
   if (params.bytes.byteLength > PROJECT_FONT_MAX_BYTES) {
     throw new Error('Файл шрифта превышает ограничение 10 МБ');
@@ -309,12 +387,60 @@ export async function prepareProjectFontEntry(params: {
         fsSelection?: number | { italic?: boolean; oblique?: boolean };
       }
     | undefined;
-  const inferredBold =
-    (os2?.usWeightClass !== undefined && os2.usWeightClass >= 600) ||
-    /bold|semibold|demibold|black|heavy|700|800|900/i.test(
-      `${font.subfamilyName ?? ''} ${params.fileName}`
+  const hint = `${font.subfamilyName ?? ''} ${params.fileName}`.toLowerCase();
+  const inferredFromName = (): number => {
+    if (/\b(black|heavy|900)\b/.test(hint)) return 900;
+    if (/\b(extrabold|ultrabold|800)\b/.test(hint)) return 800;
+    if (/\b(semibold|demibold|600)\b/.test(hint)) return 600;
+    if (/\b(bold|700)\b/.test(hint)) return 700;
+    if (/\b(medium|500)\b/.test(hint)) return 500;
+    if (/\b(light|300)\b/.test(hint)) return 300;
+    if (/\b(extralight|ultralight|200)\b/.test(hint)) return 200;
+    if (/\b(thin|hairline|100)\b/.test(hint)) return 100;
+    return 400;
+  };
+  const variationAxes = (
+    font as unknown as {
+      variationAxes?: Record<string, { min?: number; max?: number; default?: number }>;
+    }
+  ).variationAxes;
+  const wghtAxis = variationAxes?.wght;
+  const isVariable =
+    params.isVariable ?? Boolean(variationAxes && Object.keys(variationAxes).length > 0);
+  const wghtMin =
+    params.wghtMin ??
+    (typeof wghtAxis?.min === 'number' && Number.isFinite(wghtAxis.min)
+      ? Math.max(1, Math.min(1000, Math.round(wghtAxis.min)))
+      : undefined);
+  const wghtMax =
+    params.wghtMax ??
+    (typeof wghtAxis?.max === 'number' && Number.isFinite(wghtAxis.max)
+      ? Math.max(1, Math.min(1000, Math.round(wghtAxis.max)))
+      : undefined);
+  const wghtDefault =
+    params.wghtDefault ??
+    (typeof wghtAxis?.default === 'number' && Number.isFinite(wghtAxis.default)
+      ? Math.max(1, Math.min(1000, Math.round(wghtAxis.default)))
+      : undefined);
+  const hasItalAxis =
+    params.hasItalAxis ?? Boolean(variationAxes?.ital && (variationAxes.ital.max ?? 0) > 0);
+  const hasSlntAxis =
+    params.hasSlntAxis ??
+    Boolean(
+      variationAxes?.slnt &&
+        Math.abs((variationAxes.slnt.max ?? 0) - (variationAxes.slnt.min ?? 0)) > 0.1
     );
-  const weight: 400 | 700 = params.weight ?? (inferredBold ? 700 : 400);
+
+  const os2Weight =
+    typeof os2?.usWeightClass === 'number' &&
+    Number.isFinite(os2.usWeightClass) &&
+    os2.usWeightClass > 0
+      ? normalizeFontWeight(os2.usWeightClass)
+      : undefined;
+  const weight: FontWeight =
+    params.weight !== undefined
+      ? normalizeFontWeight(params.weight)
+      : wghtDefault ?? os2Weight ?? inferredFromName();
   const italicAngle = (font as { italicAngle?: number }).italicAngle;
   const fsSelectionItalic =
     typeof os2?.fsSelection === 'number'
@@ -333,6 +459,12 @@ export async function prepareProjectFontEntry(params: {
     fileName: params.fileName,
     weight,
     style,
+    ...(isVariable ? { isVariable: true } : {}),
+    ...(wghtMin !== undefined ? { wghtMin } : {}),
+    ...(wghtMax !== undefined ? { wghtMax } : {}),
+    ...(wghtDefault !== undefined ? { wghtDefault } : {}),
+    ...(hasItalAxis ? { hasItalAxis: true } : {}),
+    ...(hasSlntAxis ? { hasSlntAxis: true } : {}),
     mimeType,
     bytes: copy,
   };
@@ -355,7 +487,7 @@ export async function registerProjectFontFromBytes(params: {
   bytes: Uint8Array;
   fileName: string;
   family?: string;
-  weight?: 400 | 700;
+  weight?: FontWeight;
   style?: FontStyle;
   id?: string;
 }): Promise<ProjectFontEntry> {
@@ -410,60 +542,57 @@ export function setSystemFontsForTest(variants: SystemFontVariant[]): void {
 
 function findSystemFontVariant(
   family: string,
-  weight: 400 | 700,
+  weight: FontWeight,
   style: FontStyle = 'normal'
 ): SystemFontVariant | undefined {
   const familyKey = family.trim().toLowerCase();
-  let sameStyleFallback: SystemFontVariant | undefined;
-  let sameWeightNormalFallback: SystemFontVariant | undefined;
-  let anyFallback: SystemFontVariant | undefined;
-
-  for (const variant of systemFonts) {
-    if (variant.family.trim().toLowerCase() !== familyKey) continue;
-    if (variant.weight === weight && variant.style === style) {
-      return variant;
-    }
-    if (variant.style === style && !sameStyleFallback) {
-      sameStyleFallback = variant;
-    }
-    if (variant.weight === weight && variant.style === 'normal' && !sameWeightNormalFallback) {
-      sameWeightNormalFallback = variant;
-    }
-    if (!anyFallback) {
-      anyFallback = variant;
-    }
-  }
-  return sameStyleFallback ?? sameWeightNormalFallback ?? anyFallback;
+  const candidates = systemFonts.filter((v) => v.family.trim().toLowerCase() === familyKey);
+  if (candidates.length === 0) return undefined;
+  const exact = candidates.find((v) => v.weight === weight && v.style === style);
+  if (exact) return exact;
+  const variableCover = candidates.find(
+    (v) =>
+      v.style === style &&
+      v.isVariable &&
+      v.wghtMin !== undefined &&
+      v.wghtMax !== undefined &&
+      weight >= v.wghtMin &&
+      weight <= v.wghtMax
+  );
+  if (variableCover) return variableCover;
+  const sameStyle = candidates
+    .filter((v) => v.style === style)
+    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
+  if (sameStyle[0]) return sameStyle[0];
+  const normalClosest = candidates
+    .filter((v) => v.style === 'normal')
+    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
+  return normalClosest[0] ?? candidates[0];
 }
 
 async function registerSystemFontFace(
   variant: SystemFontVariant,
   bytes: Uint8Array
 ): Promise<void> {
-  const familyVariants = systemFonts.filter(
-    (v) => v.family.toLowerCase() === variant.family.toLowerCase() && v.style === variant.style
-  );
-  const uniqueIdsForStyle = new Set(familyVariants.map((v) => v.id));
-  const isSingleFileForStyle = uniqueIdsForStyle.size <= 1;
-  const faceKey = isSingleFileForStyle
-    ? `${variant.id}:${variant.style}:all`
-    : `${variant.id}:${variant.weight}:${variant.style}`;
-
+  const faceKey = `${variant.id}:${variant.weight}:${variant.style}`;
   if (!isBrowserFontLoadingSupported() || loadedSystemFontFaces.has(faceKey)) {
     return;
   }
   loadedSystemFontFaces.add(faceKey);
   try {
-    const weightsForStyle = new Set(familyVariants.map((v) => v.weight));
+    const weightDescriptor =
+      variant.isVariable &&
+      variant.wghtMin !== undefined &&
+      variant.wghtMax !== undefined &&
+      variant.wghtMax > variant.wghtMin
+        ? `${variant.wghtMin} ${variant.wghtMax}`
+        : String(normalizeFontWeight(variant.weight));
     const bufferCopy = bytes.buffer.slice(
       bytes.byteOffset,
       bytes.byteOffset + bytes.byteLength
     ) as ArrayBuffer;
     const face = new FontFace(variant.family, bufferCopy, {
-      weight:
-        !isSingleFileForStyle && weightsForStyle.size > 1
-          ? String(variant.weight)
-          : '100 900',
+      weight: weightDescriptor,
       style: variant.style,
     });
     await face.load();
@@ -513,6 +642,12 @@ export async function loadSystemFonts(): Promise<SystemFontVariant[]> {
           fileName: string;
           weight: number;
           style: string;
+          isVariable?: boolean;
+          wghtMin?: number;
+          wghtMax?: number;
+          wghtDefault?: number;
+          hasItalAxis?: boolean;
+          hasSlntAxis?: boolean;
         }>
       >('list_system_fonts');
 
@@ -529,8 +664,14 @@ export async function loadSystemFonts(): Promise<SystemFontVariant[]> {
           id: item.id,
           family: item.family.trim(),
           fileName: item.fileName || 'font.ttf',
-          weight: item.weight >= 600 ? (700 as const) : (400 as const),
+          weight: normalizeFontWeight(item.weight),
           style: item.style === 'italic' ? ('italic' as const) : ('normal' as const),
+          ...(item.isVariable ? { isVariable: true } : {}),
+          ...(typeof item.wghtMin === 'number' ? { wghtMin: item.wghtMin } : {}),
+          ...(typeof item.wghtMax === 'number' ? { wghtMax: item.wghtMax } : {}),
+          ...(typeof item.wghtDefault === 'number' ? { wghtDefault: item.wghtDefault } : {}),
+          ...(item.hasItalAxis ? { hasItalAxis: true } : {}),
+          ...(item.hasSlntAxis ? { hasSlntAxis: true } : {}),
         }));
       notifyFontListeners();
       return systemFonts;
@@ -551,17 +692,135 @@ export function hasItalicFont(family: FontFamily): boolean {
   for (const entry of projectFonts.values()) {
     if (
       entry.family.toLowerCase() === familyKey &&
-      (entry.style ?? 'normal') === 'italic'
+      ((entry.style ?? 'normal') === 'italic' || entry.hasItalAxis)
     ) {
       return true;
     }
   }
   for (const variant of systemFonts) {
-    if (variant.family.toLowerCase() === familyKey && variant.style === 'italic') {
+    if (
+      variant.family.toLowerCase() === familyKey &&
+      (variant.style === 'italic' || variant.hasItalAxis)
+    ) {
       return true;
     }
   }
   return false;
+}
+
+/** Honest list of really available font faces (no faux weights or fake italics). */
+export function getAvailableFontFaces(family: FontFamily): FontFaceOption[] {
+  const byKey = new Map<string, FontFaceOption>();
+  const addOption = (opt: FontFaceOption) => {
+    const dedup = `${opt.weight}:${opt.style}`;
+    if (!byKey.has(dedup)) byKey.set(dedup, opt);
+  };
+  const addVariableStops = (
+    min: number,
+    max: number,
+    style: FontStyle,
+    baseWeight: number,
+    source: FontFaceOption['source'],
+    fontFaceId?: string,
+    hasItal?: boolean,
+    hasSlnt?: boolean
+  ) => {
+    const stops = new Set<number>([baseWeight]);
+    for (let w = 100; w <= 900; w += 100) {
+      if (w >= min && w <= max) stops.add(w);
+    }
+    for (const w of stops) {
+      const styleLabel = style === 'italic' ? ' Italic' : '';
+      addOption({
+        key: `${w}:${style}`,
+        label: `${formatFontWeightLabel(w)} ${w}${styleLabel}`,
+        weight: w,
+        style,
+        fontFaceId,
+        source,
+        isVariable: true,
+        ...(hasSlnt && !hasItal && style === 'italic' ? { isOblique: true } : {}),
+      });
+    }
+  };
+
+  const familyKey = family.trim().toLowerCase();
+  // Project fonts win over builtin/system faces for same weight+style
+  for (const entry of projectFonts.values()) {
+    if (entry.family.toLowerCase() !== familyKey) continue;
+    const style: FontStyle = entry.style ?? 'normal';
+    if (entry.isVariable && entry.wghtMin !== undefined && entry.wghtMax !== undefined && entry.wghtMax > entry.wghtMin) {
+      addVariableStops(entry.wghtMin, entry.wghtMax, style, entry.weight, 'project', entry.id, entry.hasItalAxis, entry.hasSlntAxis);
+      if (entry.hasItalAxis) {
+        addVariableStops(entry.wghtMin, entry.wghtMax, 'italic', entry.weight, 'project', entry.id, true, entry.hasSlntAxis);
+      }
+    } else {
+      addOption({
+        key: `${entry.weight}:${style}`,
+        label: `${formatFontWeightLabel(entry.weight)} ${entry.weight}${style === 'italic' ? ' Italic' : ''}`,
+        weight: entry.weight,
+        style,
+        fontFaceId: entry.id,
+        source: 'project',
+        isVariable: entry.isVariable,
+      });
+    }
+  }
+
+  const builtin = BUILTIN_FONTS.find((f) => f.family.toLowerCase() === familyKey);
+  if (builtin) {
+    for (const wStr of Object.keys(builtin.files)) {
+      const w = Number(wStr);
+      if (builtin.files[w]) {
+        addOption({
+          key: `${w}:normal`,
+          label: `${formatFontWeightLabel(w)} ${w}`,
+          weight: w,
+          style: 'normal',
+          source: 'builtin',
+        });
+      }
+    }
+    if (builtin.italicFiles) {
+      for (const wStr of Object.keys(builtin.italicFiles)) {
+        const w = Number(wStr);
+        if (builtin.italicFiles[w]) {
+          addOption({
+            key: `${w}:italic`,
+            label: `${formatFontWeightLabel(w)} ${w} Italic`,
+            weight: w,
+            style: 'italic',
+            source: 'builtin',
+          });
+        }
+      }
+    }
+  }
+
+  for (const variant of systemFonts) {
+    if (variant.family.toLowerCase() !== familyKey) continue;
+    if (variant.isVariable && variant.wghtMin !== undefined && variant.wghtMax !== undefined && variant.wghtMax > variant.wghtMin) {
+      addVariableStops(variant.wghtMin, variant.wghtMax, variant.style, variant.weight, 'system', variant.id, variant.hasItalAxis, variant.hasSlntAxis);
+      if (variant.hasItalAxis) {
+        addVariableStops(variant.wghtMin, variant.wghtMax, 'italic', variant.weight, 'system', variant.id, true, variant.hasSlntAxis);
+      }
+    } else {
+      addOption({
+        key: `${variant.weight}:${variant.style}`,
+        label: `${formatFontWeightLabel(variant.weight)} ${variant.weight}${variant.style === 'italic' ? ' Italic' : ''}`,
+        weight: variant.weight,
+        style: variant.style,
+        fontFaceId: variant.id,
+        source: 'system',
+        isVariable: variant.isVariable,
+      });
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    if (a.style !== b.style) return a.style === 'normal' ? -1 : 1;
+    return a.weight - b.weight;
+  });
 }
 
 export function resolveEffectiveFontStyle(
@@ -573,41 +832,46 @@ export function resolveEffectiveFontStyle(
 
 export function buildCanvasFontString(layer: {
   fontFamily: FontFamily;
-  fontWeight: 400 | 700;
+  fontWeight: FontWeight;
   fontStyle?: FontStyle;
   fontSize: number;
 }): string {
   const style = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
-  return `${style === 'italic' ? 'italic ' : ''}${layer.fontWeight} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
+  return `${style === 'italic' ? 'italic ' : ''}${normalizeFontWeight(layer.fontWeight)} ${layer.fontSize}px "${layer.fontFamily}", sans-serif`;
 }
 
 export function getProjectFontBytes(
   family: string,
-  weight: 400 | 700,
+  weight: FontWeight,
   style: FontStyle = 'normal'
 ): ProjectFontEntry | undefined {
   const familyKey = family.trim().toLowerCase();
-  let sameStyleFallback: ProjectFontEntry | undefined;
-  let sameWeightNormalFallback: ProjectFontEntry | undefined;
-  let anyFallback: ProjectFontEntry | undefined;
-
-  for (const entry of projectFonts.values()) {
-    if (entry.family.toLowerCase() !== familyKey) continue;
-    const entryStyle = entry.style ?? 'normal';
-    if (entry.weight === weight && entryStyle === style) {
-      return entry;
-    }
-    if (entryStyle === style && !sameStyleFallback) {
-      sameStyleFallback = entry;
-    }
-    if (entry.weight === weight && entryStyle === 'normal' && !sameWeightNormalFallback) {
-      sameWeightNormalFallback = entry;
-    }
-    if (!anyFallback) {
-      anyFallback = entry;
-    }
-  }
-  return sameStyleFallback ?? sameWeightNormalFallback ?? anyFallback;
+  const candidates = Array.from(projectFonts.values()).filter(
+    (e) => e.family.toLowerCase() === familyKey
+  );
+  if (candidates.length === 0) return undefined;
+  const exact = candidates.find(
+    (e) => e.weight === weight && (e.style ?? 'normal') === style
+  );
+  if (exact) return exact;
+  const variableCover = candidates.find(
+    (e) =>
+      (e.style ?? 'normal') === style &&
+      e.isVariable &&
+      e.wghtMin !== undefined &&
+      e.wghtMax !== undefined &&
+      weight >= e.wghtMin &&
+      weight <= e.wghtMax
+  );
+  if (variableCover) return variableCover;
+  const sameStyle = candidates
+    .filter((e) => (e.style ?? 'normal') === style)
+    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
+  if (sameStyle[0]) return sameStyle[0];
+  const normalClosest = candidates
+    .filter((e) => (e.style ?? 'normal') === 'normal')
+    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
+  return normalClosest[0] ?? candidates[0];
 }
 
 export function removeProjectFont(id: string): void {
@@ -655,29 +919,136 @@ export function subscribeFonts(listener: () => void): () => void {
 
 export function primeFontBytesCache(
   family: FontFamily,
-  weight: 400 | 700,
+  weight: FontWeight,
   bytes: Uint8Array,
   style: FontStyle = 'normal'
 ): void {
   fontBytesCache.set(`${family}:${weight}:${style}`, bytes);
 }
 
+export function findBuiltinFontUrl(
+  family: FontFamily,
+  weight: FontWeight,
+  style: FontStyle = 'normal'
+): string | null {
+  const entry = BUILTIN_FONTS.find(
+    (font) => font.family.toLowerCase() === family.trim().toLowerCase()
+  );
+  if (!entry) return null;
+  const map = style === 'italic' && entry.italicFiles ? entry.italicFiles : entry.files;
+  if (map[weight]) return map[weight]!;
+  const available = Object.keys(map).map(Number).filter((w) => Boolean(map[w]));
+  if (available.length === 0) return null;
+  available.sort((a, b) => Math.abs(a - weight) - Math.abs(b - weight));
+  return map[available[0]] ?? null;
+}
+
 export function getFontUrl(
   family: FontFamily,
-  weight: 400 | 700,
+  weight: FontWeight,
   style: FontStyle = 'normal'
 ): string {
-  const entry = BUILTIN_FONTS.find((font) => font.family === family) ?? BUILTIN_FONTS[0];
-  if (style === 'italic' && entry.italicFiles) {
-    return entry.italicFiles[weight];
+  return (
+    findBuiltinFontUrl(family, weight, style) ??
+    BUILTIN_FONTS[0].files[400] ??
+    fontAsset('Lytkin-Regular.ttf')
+  );
+}
+
+export interface UsedFontRequest {
+  family: string;
+  weight: FontWeight;
+  style: FontStyle;
+}
+
+export function collectUsedSceneFonts(scene: Scene): UsedFontRequest[] {
+  const map = new Map<string, UsedFontRequest>();
+  const add = (family: string | undefined, weight: number | undefined, style?: FontStyle) => {
+    if (!family || !family.trim()) return;
+    const w = normalizeFontWeight(weight);
+    const s: FontStyle = style === 'italic' ? 'italic' : 'normal';
+    const key = `${family.trim().toLowerCase()}:${w}:${s}`;
+    if (!map.has(key)) map.set(key, { family: family.trim(), weight: w, style: s });
+  };
+  const scanLayers = (layers: Scene['layers']) => {
+    for (const layer of flattenLayers(layers)) {
+      if (layer.type !== 'text') continue;
+      add(layer.fontFamily, layer.fontWeight, layer.fontStyle);
+      for (const span of layer.spans ?? []) {
+        add(span.fontFamily ?? layer.fontFamily, span.fontWeight ?? layer.fontWeight, span.fontStyle ?? layer.fontStyle);
+      }
+    }
+  };
+  scanLayers(scene.layers);
+  for (const style of scene.textStyles ?? []) {
+    add(style.fontFamily, style.fontWeight, style.fontStyle);
   }
-  return entry.files[weight];
+  for (const snap of scene.snapshots ?? []) {
+    scanLayers(snap.data.layers);
+    for (const style of snap.data.textStyles ?? []) {
+      add(style.fontFamily, style.fontWeight, style.fontStyle);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Ensures every system font used anywhere in the scene is embedded into `projectFonts`
+ * before saving `.locus` so files open identically on other PCs (e.g. college PCs).
+ */
+export async function ensureSceneFontsEmbedded(scene: Scene): Promise<{
+  embeddedCount: number;
+  missing: UsedFontRequest[];
+}> {
+  const used = collectUsedSceneFonts(scene);
+  const builtinNames = new Set(BUILTIN_FONTS.map((f) => f.family.toLowerCase()));
+  let embeddedCount = 0;
+  const missing: UsedFontRequest[] = [];
+
+  for (const req of used) {
+    if (builtinNames.has(req.family.toLowerCase())) continue;
+    const existing = getProjectFontBytes(req.family, req.weight, req.style);
+    if (existing && (existing.weight === req.weight || existing.isVariable)) {
+      continue;
+    }
+    if (isTauri() && systemFonts.length === 0) {
+      await loadSystemFonts();
+    }
+    const sys = findSystemFontVariant(req.family, req.weight, req.style);
+    if (sys) {
+      try {
+        const bytes = await fetchSystemFontBytes(sys);
+        const already = Array.from(projectFonts.values()).some(
+          (e) =>
+            e.family.toLowerCase() === sys.family.toLowerCase() &&
+            e.weight === sys.weight &&
+            (e.style ?? 'normal') === sys.style
+        );
+        if (!already) {
+          await registerProjectFontFromBytes({
+            bytes,
+            fileName: sys.fileName,
+            family: sys.family,
+            weight: sys.weight,
+            style: sys.style,
+          });
+          embeddedCount += 1;
+        }
+        continue;
+      } catch {
+        // Fall through to missing list
+      }
+    }
+    if (!existing) missing.push(req);
+  }
+  return { embeddedCount, missing };
 }
 
 export async function loadFontBytes(
   family: FontFamily,
-  weight: 400 | 700,
-  style: FontStyle = 'normal'
+  weight: FontWeight,
+  style: FontStyle = 'normal',
+  opts?: { strict?: boolean }
 ): Promise<Uint8Array> {
   const effectiveStyle = resolveEffectiveFontStyle(family, style);
   const projectEntry = getProjectFontBytes(family, weight, effectiveStyle);
@@ -707,7 +1078,11 @@ export async function loadFontBytes(
     return bytes;
   }
 
-  const url = getFontUrl(family, weight, effectiveStyle);
+  const builtinUrl = findBuiltinFontUrl(family, weight, effectiveStyle);
+  if (!builtinUrl && opts?.strict) {
+    throw new MissingFontError(family, weight, effectiveStyle);
+  }
+  const url = builtinUrl ?? getFontUrl(family, weight, effectiveStyle);
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(

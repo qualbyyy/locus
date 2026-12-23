@@ -237,14 +237,15 @@ function resolveFontFamily(raw: string | undefined): FontFamily {
   return 'Inter';
 }
 
-function resolveFontWeight(raw: string | number | undefined): 400 | 700 {
-  if (typeof raw === 'number') {
-    return raw >= 600 ? 700 : 400;
+function resolveFontWeight(raw: string | number | undefined): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(1, Math.min(1000, Math.round(raw)));
   }
   const str = String(raw ?? '').trim().toLowerCase();
   if (str === 'bold' || str === 'bolder') return 700;
+  if (str === 'normal' || str === '') return 400;
   const num = Number.parseFloat(str);
-  return Number.isFinite(num) && num >= 600 ? 700 : 400;
+  return Number.isFinite(num) ? Math.max(1, Math.min(1000, Math.round(num))) : 400;
 }
 
 function decomposePaperMatrix(matrix: paper.Matrix): {

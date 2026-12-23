@@ -15,8 +15,10 @@ function cloneSnapshotData(scene: Scene): SceneSnapshot['data'] {
     ...(scene.print ? { print: scene.print } : {}),
     ...(scene.artboards ? { artboards: scene.artboards } : {}),
     ...(scene.swatches ? { swatches: scene.swatches } : {}),
+    ...(scene.colorStyles ? { colorStyles: scene.colorStyles } : {}),
     ...(scene.textStyles ? { textStyles: scene.textStyles } : {}),
     ...(scene.guides ? { guides: scene.guides } : {}),
+    ...(scene.reviewPins ? { reviewPins: scene.reviewPins } : {}),
     layers: scene.layers,
   });
 }
@@ -63,8 +65,10 @@ export function restoreSceneSnapshot(snapshotId: string): boolean {
     print: restored.print,
     artboards: restored.artboards,
     swatches: restored.swatches,
+    colorStyles: restored.colorStyles,
     textStyles: restored.textStyles,
     guides: restored.guides,
+    reviewPins: restored.reviewPins,
     layers: restored.layers,
   }));
 

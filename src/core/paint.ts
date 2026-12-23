@@ -7,7 +7,10 @@ import type {
   Paint,
   PaintEntry,
   Point2D,
+  StrokeAlign,
   StrokeEntry,
+  StrokeMarker,
+  StrokeMarkerType,
   StrokeStyle,
 } from './types';
 
@@ -95,9 +98,51 @@ export function sanitizeDashArray(arr: number[] | undefined): number[] | undefin
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+const STROKE_ALIGN_SET = new Set<StrokeAlign>(['center', 'inside', 'outside']);
+const STROKE_MARKER_TYPE_SET = new Set<StrokeMarkerType>([
+  'arrow',
+  'triangle',
+  'circle',
+  'square',
+]);
+
+export function sanitizeStrokeAlign(align: unknown): StrokeAlign | undefined {
+  if (typeof align !== 'string') return undefined;
+  return STROKE_ALIGN_SET.has(align as StrokeAlign) ? (align as StrokeAlign) : undefined;
+}
+
+export function sanitizeStrokeMarker(marker: unknown): StrokeMarker | undefined {
+  if (!marker || typeof marker !== 'object') return undefined;
+  const rec = marker as { type?: unknown; scale?: unknown };
+  if (typeof rec.type !== 'string' || !STROKE_MARKER_TYPE_SET.has(rec.type as StrokeMarkerType)) {
+    return undefined;
+  }
+  const rawScale = rec.scale;
+  const scale =
+    typeof rawScale === 'number' && Number.isFinite(rawScale) && rawScale > 0
+      ? clamp(rawScale, 0.25, 10)
+      : undefined;
+  return {
+    type: rec.type as StrokeMarkerType,
+    ...(scale !== undefined && Math.abs(scale - 1) > 1e-6 ? { scale } : {}),
+  };
+}
+
+export function hasCustomStrokeGeometry(stroke: StrokeStyle | null | undefined): boolean {
+  if (!stroke || stroke.width <= 0) return false;
+  return (
+    (stroke.strokeAlign !== undefined && stroke.strokeAlign !== 'center') ||
+    Boolean(stroke.startMarker) ||
+    Boolean(stroke.endMarker)
+  );
+}
+
 export function cloneStroke(stroke: StrokeStyle | null): StrokeStyle | null {
   if (!stroke) return null;
   const dashArray = sanitizeDashArray(stroke.dashArray);
+  const strokeAlign = sanitizeStrokeAlign(stroke.strokeAlign);
+  const startMarker = sanitizeStrokeMarker(stroke.startMarker);
+  const endMarker = sanitizeStrokeMarker(stroke.endMarker);
   return {
     color: clonePaint(stroke.color),
     width: stroke.width,
@@ -107,6 +152,9 @@ export function cloneStroke(stroke: StrokeStyle | null): StrokeStyle | null {
     ...(stroke.dashOffset !== undefined && Number.isFinite(stroke.dashOffset)
       ? { dashOffset: stroke.dashOffset }
       : {}),
+    ...(strokeAlign && strokeAlign !== 'center' ? { strokeAlign } : {}),
+    ...(startMarker ? { startMarker } : {}),
+    ...(endMarker ? { endMarker } : {}),
   };
 }
 

@@ -196,7 +196,15 @@ export function applyWarpToSubPaths(
     return subpaths;
   }
 
-  const dense = subdivideSubPaths(subpaths, 14, 220);
+  const strength = Math.max(
+    Math.abs(warp.bend),
+    Math.abs(warp.distortH),
+    Math.abs(warp.distortV)
+  );
+  // Adaptive sampling: avoid blasting gentle warps with 220+ unnecessary anchors
+  const adaptiveMaxLen = clamp(42 - strength * 0.28, 14, 42);
+  const adaptiveMaxAnchors = Math.round(clamp(72 + strength * 1.4, 72, 220));
+  const dense = subdivideSubPaths(subpaths, adaptiveMaxLen, adaptiveMaxAnchors);
   const bbox = computeSubPathsBBox(dense);
   const halfW = Math.max(1, bbox.width / 2);
   const halfH = Math.max(1, bbox.height / 2);

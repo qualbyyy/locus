@@ -55,27 +55,36 @@ interface StoredFontManifestEntry {
   id: string;
   family: string;
   fileName: string;
-  weight: 400 | 700;
+  weight: number;
   style?: FontStyle;
+  isVariable?: boolean;
+  wghtMin?: number;
+  wghtMax?: number;
+  wghtDefault?: number;
+  hasItalAxis?: boolean;
+  hasSlntAxis?: boolean;
   mimeType: string;
   entryName: string;
 }
 
-/** ID картинок, на которые реально ссылаются ImageLayer (включая вложенные в группы и невидимые). */
+/** ID картинок, на которые реально ссылаются ImageLayer и InstanceOverride (включая вложенные и снимки). */
 export function collectUsedAssetIds(scene: Scene): Set<string> {
   const used = new Set<string>();
-  for (const layer of flattenLayers(scene.layers)) {
-    if (layer.type === 'image' && layer.assetId) {
-      used.add(layer.assetId);
-    }
-  }
-  if (scene.snapshots) {
-    for (const snap of scene.snapshots) {
-      for (const layer of flattenLayers(snap.data.layers)) {
-        if (layer.type === 'image' && layer.assetId) {
-          used.add(layer.assetId);
+  const scan = (layers: Layer[]) => {
+    for (const layer of flattenLayers(layers)) {
+      if (layer.type === 'image' && layer.assetId) {
+        used.add(layer.assetId);
+      } else if (layer.type === 'instance' && layer.overrides) {
+        for (const ov of Object.values(layer.overrides)) {
+          if (ov?.assetId) used.add(ov.assetId);
         }
       }
+    }
+  };
+  scan(scene.layers);
+  if (scene.snapshots) {
+    for (const snap of scene.snapshots) {
+      scan(snap.data.layers);
     }
   }
   return used;
@@ -122,6 +131,9 @@ function sanitizeScene(scene: Scene): Scene {
     ...(scene.unit !== undefined ? { unit: scene.unit } : {}),
     ...(scene.print !== undefined ? { print: scene.print } : {}),
     ...(scene.swatches && scene.swatches.length > 0 ? { swatches: scene.swatches } : {}),
+    ...(scene.colorStyles && scene.colorStyles.length > 0
+      ? { colorStyles: scene.colorStyles }
+      : {}),
     ...(scene.textStyles && scene.textStyles.length > 0
       ? { textStyles: scene.textStyles }
       : {}),
@@ -129,6 +141,7 @@ function sanitizeScene(scene: Scene): Scene {
       ? { artboards: scene.artboards }
       : {}),
     ...(scene.guides && scene.guides.length > 0 ? { guides: scene.guides } : {}),
+    ...(scene.reviewPins !== undefined ? { reviewPins: scene.reviewPins } : {}),
     ...(scene.telemetry !== undefined ? { telemetry: scene.telemetry } : {}),
     layers: scene.layers,
   };
@@ -245,6 +258,12 @@ function isFiniteNum(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+function validTextFormat(value: { underline?: unknown; textTransform?: unknown }) {
+  return (value.underline === undefined || typeof value.underline === 'boolean') &&
+    (value.textTransform === undefined || value.textTransform === 'none' ||
+      value.textTransform === 'uppercase' || value.textTransform === 'lowercase');
+}
+
 function isValidLayerNode(value: unknown, depth: number): value is Layer {
   if (depth > MAX_LAYER_DEPTH || !value || typeof value !== 'object') return false;
   const l = value as Partial<Layer>;
@@ -271,7 +290,18 @@ function isValidLayerNode(value: unknown, depth: number): value is Layer {
         typeof l.content === 'string' &&
         isFiniteNum(l.fontSize) &&
         l.fontSize > 0 &&
-        typeof l.fontFamily === 'string'
+        typeof l.fontFamily === 'string' && validTextFormat(l) &&
+        (l.boxWidth === undefined || (isFiniteNum(l.boxWidth) && l.boxWidth > 0)) &&
+        (l.boxHeight === undefined || (isFiniteNum(l.boxHeight) && l.boxHeight > 0)) &&
+        (l.spans === undefined || (Array.isArray(l.spans) && l.spans.every(span =>
+          span && Number.isInteger(span.start) && Number.isInteger(span.end) &&
+          span.start >= 0 && span.end > span.start && span.end <= l.content!.length &&
+          validTextFormat(span) && (span.fontFamily === undefined || typeof span.fontFamily === 'string') &&
+          (span.fontWeight === undefined || isFiniteNum(span.fontWeight)) &&
+          (span.fontSize === undefined || (isFiniteNum(span.fontSize) && span.fontSize > 0)) &&
+          (span.letterSpacing === undefined || isFiniteNum(span.letterSpacing)) &&
+          (span.fontStyle === undefined || span.fontStyle === 'normal' || span.fontStyle === 'italic')
+        )))
       );
     case 'image':
       return (
@@ -477,6 +507,12 @@ export async function packSceneResourcesToZip(
         fileName: font.fileName,
         weight: font.weight,
         style: font.style ?? 'normal',
+        ...(font.isVariable ? { isVariable: true } : {}),
+        ...(font.wghtMin !== undefined ? { wghtMin: font.wghtMin } : {}),
+        ...(font.wghtMax !== undefined ? { wghtMax: font.wghtMax } : {}),
+        ...(font.wghtDefault !== undefined ? { wghtDefault: font.wghtDefault } : {}),
+        ...(font.hasItalAxis ? { hasItalAxis: true } : {}),
+        ...(font.hasSlntAxis ? { hasSlntAxis: true } : {}),
         mimeType: font.mimeType,
         entryName,
       };
@@ -536,8 +572,14 @@ export async function restoreZipResources(zip: JSZip): Promise<void> {
     id: string;
     family: string;
     fileName: string;
-    weight: 400 | 700;
+    weight: number;
     style?: FontStyle;
+    isVariable?: boolean;
+    wghtMin?: number;
+    wghtMax?: number;
+    wghtDefault?: number;
+    hasItalAxis?: boolean;
+    hasSlntAxis?: boolean;
     mimeType: string;
     bytes: Uint8Array;
   }> = [];
@@ -567,13 +609,22 @@ export async function restoreZipResources(zip: JSZip): Promise<void> {
             id: meta.id,
             family: meta.family,
             fileName: typeof meta.fileName === 'string' ? meta.fileName : `${meta.family}.ttf`,
-            weight: meta.weight === 700 ? 700 : 400,
+            weight:
+              typeof meta.weight === 'number' && Number.isFinite(meta.weight)
+                ? Math.max(1, Math.min(1000, Math.round(meta.weight)))
+                : 400,
             style:
               meta.style === 'italic'
                 ? 'italic'
                 : meta.style === 'normal'
                   ? 'normal'
                   : undefined,
+            isVariable: Boolean(meta.isVariable),
+            wghtMin: typeof meta.wghtMin === 'number' ? meta.wghtMin : undefined,
+            wghtMax: typeof meta.wghtMax === 'number' ? meta.wghtMax : undefined,
+            wghtDefault: typeof meta.wghtDefault === 'number' ? meta.wghtDefault : undefined,
+            hasItalAxis: Boolean(meta.hasItalAxis),
+            hasSlntAxis: Boolean(meta.hasSlntAxis),
             mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : 'font/ttf',
             bytes: await readBoundedBytes(fontFile),
           });
@@ -635,7 +686,20 @@ export async function buildLocusArchive(
   const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
   zip.file(LOCUS_SCENE_ENTRY, JSON.stringify(sanitizeScene(sceneToSave)));
   if (submission) {
-    zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(submission, null, 2));
+    const syncedSubmission =
+      scene.reviewPins !== undefined
+        ? {
+            ...submission,
+            reviewNotes: scene.reviewPins.slice(0, 200).map((p) => ({
+              id: p.id,
+              x: p.x,
+              y: p.y,
+              text: p.text,
+              createdAt: p.createdAt,
+            })),
+          }
+        : submission;
+    zip.file(LOCUS_SUBMISSION_ENTRY, JSON.stringify(syncedSubmission, null, 2));
   }
 
   await packSceneResourcesToZip(zip, scene);
@@ -739,8 +803,14 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     id: string;
     family: string;
     fileName: string;
-    weight: 400 | 700;
+    weight: number;
     style?: FontStyle;
+    isVariable?: boolean;
+    wghtMin?: number;
+    wghtMax?: number;
+    wghtDefault?: number;
+    hasItalAxis?: boolean;
+    hasSlntAxis?: boolean;
     mimeType: string;
     bytes: Uint8Array;
   }>;
@@ -829,8 +899,14 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
     id: string;
     family: string;
     fileName: string;
-    weight: 400 | 700;
+    weight: number;
     style?: FontStyle;
+    isVariable?: boolean;
+    wghtMin?: number;
+    wghtMax?: number;
+    wghtDefault?: number;
+    hasItalAxis?: boolean;
+    hasSlntAxis?: boolean;
     mimeType: string;
     bytes: Uint8Array;
   }> = [];
@@ -862,13 +938,22 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
             id: meta.id,
             family: meta.family,
             fileName: typeof meta.fileName === 'string' ? meta.fileName : `${meta.family}.ttf`,
-            weight: meta.weight === 700 ? 700 : 400,
+            weight:
+              typeof meta.weight === 'number' && Number.isFinite(meta.weight)
+                ? Math.max(1, Math.min(1000, Math.round(meta.weight)))
+                : 400,
             style:
               meta.style === 'italic'
                 ? 'italic'
                 : meta.style === 'normal'
                   ? 'normal'
                   : undefined,
+            isVariable: Boolean(meta.isVariable),
+            wghtMin: typeof meta.wghtMin === 'number' ? meta.wghtMin : undefined,
+            wghtMax: typeof meta.wghtMax === 'number' ? meta.wghtMax : undefined,
+            wghtDefault: typeof meta.wghtDefault === 'number' ? meta.wghtDefault : undefined,
+            hasItalAxis: Boolean(meta.hasItalAxis),
+            hasSlntAxis: Boolean(meta.hasSlntAxis),
             mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : 'font/ttf',
             bytes: await readBoundedBytes(fontFile),
           });
@@ -939,6 +1024,17 @@ export async function parseLocusArchive(bytes: Uint8Array): Promise<{
       }
       // Ignore malformed snapshots manifest and continue loading scene.
     }
+  }
+
+  if (scene.reviewPins === undefined && submission?.reviewNotes && submission.reviewNotes.length > 0) {
+    scene.reviewPins = submission.reviewNotes.slice(0, 200).map((n) => ({
+      id: n.id,
+      x: n.x,
+      y: n.y,
+      text: n.text,
+      createdAt: n.createdAt,
+      resolved: false,
+    }));
   }
 
   return { scene: migrateScene(scene), assets, fonts, submission };

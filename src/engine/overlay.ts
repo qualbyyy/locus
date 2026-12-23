@@ -261,7 +261,8 @@ export function renderOverlay(
         overlayLayer,
         state.reviewNotes,
         state.activeReviewPinId,
-        zoom
+        zoom,
+        state.showResolvedPins ?? true
       );
     }
   } finally {

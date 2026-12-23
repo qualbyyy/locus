@@ -1,3 +1,4 @@
+import { textExportNotice } from '../engine/textLayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCode2, Lock, Save, X } from 'lucide-react';
 import { getSceneArtboards } from '../core/artboards';
@@ -107,6 +108,7 @@ export function VectorExportModal({
   }, [isOpen]);
 
   if (!isOpen) return null;
+  const textNotice = textExportNotice(scene.layers, format);
 
   const isLocked =
     !desktop && (format === 'fig' || format === 'ai');
@@ -395,6 +397,7 @@ export function VectorExportModal({
           )}
         </div>
 
+        {textNotice && <p role="status" className="px-4 pb-2 text-[11px] text-paper-danger">{textNotice}</p>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
           <button
             type="button"

@@ -383,10 +383,9 @@ describe('Release 26.12.6 fixes', () => {
   });
 
   describe('5. Camera auto-focus on Arrange Artboards and Undo/Redo', () => {
-    it('requests fit-all on arrangeArtboards, focus-artboard on undo, fit-all on redo, and ignores normal layer undo', () => {
+    it('requests fit-all on explicit arrangeArtboards while preserving camera pan/zoom on undo/redo', () => {
       addArtboard({ name: 'Артборд 2' });
       addArtboard({ name: 'Артборд 3' });
-      const activeId = useEditorStore.getState().activeArtboardId;
 
       arrangeArtboards({ columns: 2, gapX: 80, gapY: 80 });
       const afterArrange = useEditorStore.getState().cameraFocusRequest;
@@ -394,22 +393,15 @@ describe('Release 26.12.6 fixes', () => {
       const seq1 = afterArrange!.seq;
 
       undoCommand();
-      const afterUndo = useEditorStore.getState().cameraFocusRequest;
-      expect(afterUndo?.kind).toBe('focus-artboard');
-      expect(afterUndo?.artboardId).toBe(activeId);
-      expect(afterUndo!.seq).toBeGreaterThan(seq1);
-      const seq2 = afterUndo!.seq;
+      expect(useEditorStore.getState().cameraFocusRequest?.seq).toBe(seq1);
 
       redoCommand();
-      const afterRedo = useEditorStore.getState().cameraFocusRequest;
-      expect(afterRedo?.kind).toBe('fit-all');
-      expect(afterRedo!.seq).toBeGreaterThan(seq2);
-      const seq3 = afterRedo!.seq;
+      expect(useEditorStore.getState().cameraFocusRequest?.seq).toBe(seq1);
 
       // Normal shape creation & undo must NOT trigger camera jump
       createShapeLayer({ preset: 'rect', x: 200, y: 200, width: 100, height: 100 });
       undoCommand();
-      expect(useEditorStore.getState().cameraFocusRequest?.seq).toBe(seq3);
+      expect(useEditorStore.getState().cameraFocusRequest?.seq).toBe(seq1);
     });
   });
 

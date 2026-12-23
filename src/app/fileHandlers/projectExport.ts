@@ -1,3 +1,4 @@
+import { textExportNotice } from '../../engine/textLayout';
 import { useCallback } from 'react';
 import { copySelectionAsSvg } from '../../core/clipboard';
 import {
@@ -39,6 +40,11 @@ export function useProjectExport({
   setActiveArtboardId,
   openRasterExport,
 }: UseProjectExportOptions) {
+  const warnAboutText = useCallback((kind: ExportKind, ids?: string[]) => {
+    const notice = textExportNotice(useEditorStore.getState().scene.layers, kind, ids);
+    if (notice) showNotice(notice);
+  }, [showNotice]);
+
   const handleSaveProject = useCallback(async () => {
     try {
       const target = await saveProjectDialog();
@@ -76,6 +82,7 @@ export function useProjectExport({
     (ids?: string[]) => {
       void (async () => {
         try {
+          warnAboutText('svg', ids ?? useEditorStore.getState().selectedIds);
           const target = await exportSelectionDialog('svg', ids);
           if (target !== null) {
             showNotice(`Экспортировано: ${target}`);
@@ -87,7 +94,7 @@ export function useProjectExport({
         }
       })();
     },
-    [showNotice]
+    [showNotice, warnAboutText]
   );
 
   const handleExportSelectionRaster = useCallback(
@@ -113,6 +120,7 @@ export function useProjectExport({
       }
       void (async () => {
         try {
+          warnAboutText(format);
           const target = await exportDocumentDialog(format);
           if (target !== null) {
             showNotice(`Экспортировано: ${target}`);
@@ -126,12 +134,13 @@ export function useProjectExport({
         }
       })();
     },
-    [openRasterExport, showNotice]
+    [openRasterExport, showNotice, warnAboutText]
   );
 
   const handleQuickExportPng = useCallback(() => {
     void (async () => {
       try {
+        warnAboutText('png');
         const target = await quickExportPngDialog();
         if (target !== null) {
           showNotice(`Экспортировано: ${target}`);
@@ -142,7 +151,7 @@ export function useProjectExport({
         );
       }
     })();
-  }, [showNotice]);
+  }, [showNotice, warnAboutText]);
 
   const handleExportArtboard = useCallback(
     (kind: ExportKind, artboardId: string) => {
@@ -153,6 +162,7 @@ export function useProjectExport({
       }
       void (async () => {
         try {
+          warnAboutText(kind);
           const target = await exportDocumentDialog(kind, artboardId);
           if (target !== null) {
             showNotice(`Экспортировано: ${target}`);
@@ -164,7 +174,7 @@ export function useProjectExport({
         }
       })();
     },
-    [openRasterExport, setActiveArtboardId, showNotice]
+    [openRasterExport, setActiveArtboardId, showNotice, warnAboutText]
   );
 
   return {

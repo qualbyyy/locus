@@ -80,9 +80,13 @@ describe('Stage 3.6: Themes, Settings, Shortcuts, Clipboard, Snapping & Refactor
     const root = document.documentElement;
     expect(root.dataset.theme).toBe('obsidian');
     expect(root.dataset.uiScale).toBe('compact');
-    expect(root.style.getPropertyValue('--color-paper-bg')).toBe('#131316');
-    expect(root.style.getPropertyValue('--color-paper-canvas')).toBe('#101218');
+    expect(root.style.getPropertyValue('--bg-chrome')).toBe('#131316');
+    expect(root.style.getPropertyValue('--bg-canvas')).toBe('#101218');
     expect(root.style.getPropertyValue('--canvas-selection')).toBe('#38bdf8');
+    expect(root.style.getPropertyValue('--color-paper-bg')).toBe('');
+
+    applyThemeToDom({ themeId: 'studio' });
+    expect(root.style.getPropertyValue('--text-danger')).toBe('#be123c');
   });
 
   it('sanitizes malformed settings, persists via localStorage, restores drafts and enforces dynamic undoLimit', async () => {

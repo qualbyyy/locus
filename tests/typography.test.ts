@@ -14,7 +14,10 @@ import {
   updateTextSpanStyle,
 } from '../src/core/commands';
 import {
+  applyTextSpanPatch,
   adjustSpansForTextEdit,
+  reconcileTextareaEdit,
+  sourceOffset,
   resolveRangeTextStyle,
   sliceTextIntoStyledRuns,
 } from '../src/core/textSpans';
@@ -272,6 +275,43 @@ describe('Placeholder text and text-on-path detach', () => {
 });
 
 describe('Per-selection rich text styling (TextLayer.spans)', () => {
+  it('snaps edits to graphemes, merges identical styles and keeps legacy families', () => {
+    const base = createTextLayer({ x: 0, y: 0, content: 'a👩‍💻ßz' });
+    const legacy = { ...base, spans: [{ start: 0, end: 1, fontFamily: 'Inter' }] };
+    const patch = { underline: true, textTransform: 'uppercase' as const, fontFamily: 'Unbounded' };
+    const first = applyTextSpanPatch(legacy, 2, 4, patch);
+    const next = applyTextSpanPatch(first, 6, 7, patch);
+    expect(next.spans).toEqual([legacy.spans[0], { start: 1, end: 7, underline: true, textTransform: 'uppercase' }]);
+    expect(applyTextSpanPatch(next, 1, 7, { underline: false }).spans![1].underline).toBeUndefined();
+    expect(adjustSpansForTextEdit(next.spans, next.content, 'a👨‍💻ßz')![1].end).toBe(7);
+  });
+
+  it('maps textarea offsets without rewriting CRLF and edits the correct repeated substring', () => {
+    const text = 'а\r\n人人人';
+    expect(sourceOffset(text, 2)).toBe(3);
+    expect(reconcileTextareaEdit(text, 'а\n人人', 2)).toBe('а\r\n人人');
+    expect(adjustSpansForTextEdit([{ start: 4, end: 5, underline: true }], text, 'а\r\n人人', 3))
+      .toEqual([{ start: 3, end: 4, underline: true }]);
+  });
+
+  it('keeps source spans in the archive but clips SVG and exports styled PDF paths', async () => {
+    resetDocument();
+    primeFontBytesCache('Inter', 400, loadDiskFont('public/fonts/Inter-Regular.ttf'));
+    const layer = createTextLayer({ x: 10, y: 5, content: 'Straße\r\nскрыто',
+      fontSize: 24, boxWidth: 220, boxHeight: 30 });
+    updateTextSpanStyle(layer.id, 4, 5, { textTransform: 'uppercase', underline: true, fill: '#ff0000' });
+    const scene = useEditorStore.getState().scene;
+    const svg = await sceneToSvg(scene, { embedLocusProject: false });
+    expect(svg).toContain('>SS</tspan>');
+    expect(svg).toContain('<clipPath');
+    expect(svg).not.toContain('скрыто');
+    const { scene: loaded } = await parseLocusArchive(await buildLocusArchive(scene));
+    expect(loaded.layers[0]).toMatchObject({ content: layer.content, boxHeight: 30,
+      spans: [{ start: 4, end: 5, textTransform: 'uppercase', underline: true }] });
+    const ai = await sceneToAiBytes(scene);
+    expect((await PDFDocument.load(ai)).getPageCount()).toBe(1);
+  });
+
   it('styles individual substring color/fontSize/weight, adjusts indices on text edit, exports <tspan> to SVG, and undoes in 1 step', async () => {
     resetDocument({ name: 'Spans Test', width: 800, height: 600 });
     const layer = createTextLayer({

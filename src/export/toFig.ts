@@ -1,3 +1,5 @@
+import { prepareExportText } from '../engine/textFaces';
+import { layoutTextLayer, needsFlattenedText } from '../engine/textLayout';
 import JSZip from 'jszip';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { getAsset } from '../core/assets';
@@ -20,7 +22,7 @@ import {
   isCanvas2dSupported,
   zeroCanvas,
 } from './raster/canvasPool';
-import { rasterizeComposite } from './rasterize';
+import { rasterizeComposite, rasterizeLayerLocalWithEffects } from './rasterize';
 import { parseColorToRgba } from './pathData';
 import {
   ByteWriter,
@@ -277,7 +279,8 @@ function mapLayerToFigNodes(
             strokeWeight: layer.stroke.width,
           }
         : {}),
-      textData: { characters: layer.content },
+      textData: { characters: layer.pathId ? layer.content :
+        layoutTextLayer(layer).lines.map(line => line.text).join('\n') },
       fontSize: layer.fontSize,
       fontName: { family: layer.fontFamily, style, postscript: '' },
       textAlignHorizontal: alignMap[layer.align] ?? 'LEFT',
@@ -433,6 +436,42 @@ export async function sceneToFigBytes(
   scene: Scene,
   options: FigExportOptions = {}
 ): Promise<Uint8Array> {
+  await prepareExportText(scene.layers);
+  const flattened = new Map<string, Uint8Array>();
+  async function flattenText(layers: Layer[]): Promise<Layer[]> {
+    const result: Layer[] = [];
+    for (const layer of layers) {
+      if ('children' in layer) {
+        result.push({ ...layer, children: await flattenText(layer.children) });
+        continue;
+      }
+      if (layer.type !== 'text' || !needsFlattenedText(layer) || !isCanvas2dSupported()) {
+        result.push(layer);
+        continue;
+      }
+      const raster = rasterizeLayerLocalWithEffects(layer, 8192, scene.layers);
+      if (!raster) {
+        result.push(layer);
+        continue;
+      }
+      try {
+        const assetId = `text-${layer.id}`;
+        flattened.set(assetId, await canvasToBytes(raster.canvas, 'png'));
+        const rad = degToRad(layer.rotation);
+        const left = raster.centerX - raster.canvas.width / (2 * raster.scale);
+        const top = raster.centerY - raster.canvas.height / (2 * raster.scale);
+        const width = raster.canvas.width / raster.scale;
+        const height = raster.canvas.height / raster.scale;
+        result.push({ ...layer, type: 'image', assetId, effects: undefined, width, height,
+          x: layer.x + left * layer.scaleX * Math.cos(rad) - top * layer.scaleY * Math.sin(rad) + width / 2,
+          y: layer.y + left * layer.scaleX * Math.sin(rad) + top * layer.scaleY * Math.cos(rad) + height / 2 });
+      } finally {
+        zeroCanvas(raster.canvas);
+      }
+    }
+    return result;
+  }
+  const renderLayers = await flattenText(scene.layers);
   const allArtboards = getSceneArtboards(scene);
   const artboards =
     options.artboardId && options.artboardId !== 'all'
@@ -483,8 +522,8 @@ export async function sceneToFigBytes(
     // Распределяем слои сцены, пересекающие этот артборд (или все, если артборд 1)
     const abLayers =
       artboards.length === 1
-        ? scene.layers
-        : scene.layers.filter((layer) => {
+        ? renderLayers
+        : renderLayers.filter((layer) => {
             const box = computeLayerBBoxWithMatrix(layer, IDENTITY_MATRIX, scene.layers);
             const pad = 10;
             return (
@@ -562,6 +601,10 @@ export async function sceneToFigBytes(
     })
   );
 
+  for (const [assetId, bytes] of flattened) {
+    const hash = assetHashMap.get(assetId);
+    if (hash) zip.file(`images/${hash.hex}`, bytes);
+  }
   const usedAssetIds = collectUsedAssetIds(scene);
   for (const assetId of usedAssetIds) {
     const entry = getAsset(assetId);

@@ -622,3 +622,136 @@ export function rotateLayersBy(layerIds: string[], deltaDeg: number): Scene {
     return { ...scene, layers: nextLayers };
   });
 }
+
+export function moveSelectionBoundsTo(
+  layerIds: string[],
+  nextX: number,
+  nextY: number
+): Scene {
+  if (layerIds.length === 0 || !Number.isFinite(nextX) || !Number.isFinite(nextY)) {
+    return useEditorStore.getState().scene;
+  }
+  const idSet = new Set(layerIds);
+  return commitScene((scene) => {
+    const targets: Layer[] = [];
+    const collect = (layers: Layer[], under: boolean) => {
+      for (const l of layers) {
+        const isT = idSet.has(l.id) && !l.locked;
+        if (isT && !under) targets.push(l);
+        if (isContainerLayer(l)) collect(l.children, under || isT);
+      }
+    };
+    collect(scene.layers, false);
+    if (targets.length === 0) return scene;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const t of targets) {
+      const b = computeLayerBBoxWithMatrix(
+        t,
+        getParentWorldMatrix(scene.layers, t.id),
+        scene.layers
+      );
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+    }
+    const dx = nextX - minX;
+    const dy = nextY - minY;
+    if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return scene;
+
+    const targetIds = new Set(targets.map((t) => t.id));
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (!targetIds.has(layer.id)) return layer;
+      const parentM = getParentWorldMatrix(scene.layers, layer.id);
+      const worldPos = applyMatrixToPoint(parentM, { x: layer.x, y: layer.y });
+      const movedWorld = { x: worldPos.x + dx, y: worldPos.y + dy };
+      const localPos = applyMatrixToPoint(invertMatrix(parentM), movedWorld);
+      return { ...layer, x: localPos.x, y: localPos.y };
+    });
+    return { ...scene, layers: nextLayers };
+  });
+}
+
+export function scaleSelectionBounds(
+  layerIds: string[],
+  nextWidth: number,
+  nextHeight: number
+): Scene {
+  if (
+    layerIds.length === 0 ||
+    !Number.isFinite(nextWidth) ||
+    !Number.isFinite(nextHeight) ||
+    nextWidth <= 0 ||
+    nextHeight <= 0
+  ) {
+    return useEditorStore.getState().scene;
+  }
+  const idSet = new Set(layerIds);
+  return commitScene((scene) => {
+    const targets: Layer[] = [];
+    const collect = (layers: Layer[], under: boolean) => {
+      for (const l of layers) {
+        const isT = idSet.has(l.id) && !l.locked;
+        if (isT && !under) targets.push(l);
+        if (isContainerLayer(l)) collect(l.children, under || isT);
+      }
+    };
+    collect(scene.layers, false);
+    if (targets.length === 0) return scene;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const t of targets) {
+      const b = computeLayerBBoxWithMatrix(
+        t,
+        getParentWorldMatrix(scene.layers, t.id),
+        scene.layers
+      );
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    const prevW = maxX - minX;
+    const prevH = maxY - minY;
+    if (prevW <= 1e-4 && prevH <= 1e-4) return scene;
+
+    const sx = prevW > 1e-4 ? Math.max(0.01, nextWidth / prevW) : 1;
+    const sy = prevH > 1e-4 ? Math.max(0.01, nextHeight / prevH) : 1;
+    if (Math.abs(sx - 1) < 1e-4 && Math.abs(sy - 1) < 1e-4) return scene;
+
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const targetIds = new Set(targets.map((t) => t.id));
+
+    const nextLayers = mapLayerTree(scene.layers, (layer) => {
+      if (!targetIds.has(layer.id)) return layer;
+      const parentM = getParentWorldMatrix(scene.layers, layer.id);
+      const worldPos = applyMatrixToPoint(parentM, { x: layer.x, y: layer.y });
+      const scaledWorld = {
+        x: cx + (worldPos.x - cx) * sx,
+        y: cy + (worldPos.y - cy) * sy,
+      };
+      const localPos = applyMatrixToPoint(invertMatrix(parentM), scaledWorld);
+      if (layer.type === 'frame' || layer.type === 'image' || layer.type === 'instance') {
+        return {
+          ...layer,
+          x: localPos.x,
+          y: localPos.y,
+          width: Math.max(1, layer.width * sx),
+          height: Math.max(1, layer.height * sy),
+        };
+      }
+      return {
+        ...layer,
+        x: localPos.x,
+        y: localPos.y,
+        scaleX: layer.scaleX * sx,
+        scaleY: layer.scaleY * sy,
+      };
+    });
+    return { ...scene, layers: nextLayers };
+  });
+}

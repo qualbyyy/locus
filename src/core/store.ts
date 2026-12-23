@@ -52,6 +52,7 @@ export interface EditorState {
   documentSessionId: number;
   selectedIds: string[];
   selectedNode: SelectedNodeRef | null;
+  selectedNodes: SelectedNodeRef[];
   textSelection: TextSelectionRange | null;
   editingGroupId: string | null;
   croppingImageId: string | null;
@@ -70,12 +71,16 @@ export interface EditorState {
   isDirty: boolean;
   currentFilePath: string | null;
   trimView: boolean;
+  pinMode: boolean;
+  activePinId: string | null;
+  showResolvedPins: boolean;
   livePreview: { layerIds: string[]; patch: Partial<Layer> } | null;
   cameraFocusRequest: CameraFocusRequest | null;
   workTelemetry: WorkTelemetry;
 
   setSelectedIds: (ids: string[]) => void;
   setSelectedNode: (node: SelectedNodeRef | null) => void;
+  setSelectedNodes: (nodes: SelectedNodeRef[]) => void;
   setTextSelection: (sel: TextSelectionRange | null) => void;
   setEditingGroupId: (id: string | null) => void;
   setCroppingImageId: (id: string | null) => void;
@@ -94,6 +99,9 @@ export interface EditorState {
   setDirty: (isDirty: boolean) => void;
   setCurrentFilePath: (path: string | null) => void;
   setTrimView: (trimView: boolean) => void;
+  setPinMode: (pinMode: boolean) => void;
+  setActivePinId: (activePinId: string | null) => void;
+  setShowResolvedPins: (showResolvedPins: boolean) => void;
   setLivePreview: (preview: { layerIds: string[]; patch: Partial<Layer> } | null) => void;
   requestCameraFocus: (kind: 'fit-all' | 'focus-artboard', artboardId?: string) => void;
   recordWorkCommand: () => void;
@@ -127,6 +135,7 @@ export const useEditorStore = create<EditorState>()(
       documentSessionId: 1,
       selectedIds: [],
       selectedNode: null,
+      selectedNodes: [],
       textSelection: null,
       editingGroupId: null,
       croppingImageId: null,
@@ -145,6 +154,9 @@ export const useEditorStore = create<EditorState>()(
       isDirty: false,
       currentFilePath: null,
       trimView: false,
+      pinMode: false,
+      activePinId: null,
+      showResolvedPins: true,
       livePreview: null,
       cameraFocusRequest: null,
       workTelemetry: createEmptyWorkTelemetry(),
@@ -167,6 +179,9 @@ export const useEditorStore = create<EditorState>()(
               state.selectedNode && ids.includes(state.selectedNode.layerId)
                 ? state.selectedNode
                 : null,
+            selectedNodes: state.selectedNodes.filter((n) =>
+              ids.includes(n.layerId)
+            ),
             textSelection:
               state.textSelection && ids.includes(state.textSelection.layerId)
                 ? state.textSelection
@@ -182,7 +197,17 @@ export const useEditorStore = create<EditorState>()(
           };
         }),
 
-      setSelectedNode: (node) => set({ selectedNode: node }),
+      setSelectedNode: (node) =>
+        set({
+          selectedNode: node,
+          selectedNodes: node ? [node] : [],
+        }),
+
+      setSelectedNodes: (nodes) =>
+        set({
+          selectedNodes: nodes,
+          selectedNode: nodes.length > 0 ? nodes[nodes.length - 1] : null,
+        }),
 
       setTextSelection: (textSelection) =>
         set((state) => {
@@ -291,6 +316,17 @@ export const useEditorStore = create<EditorState>()(
 
       setTrimView: (trimView) =>
         set((state) => (state.trimView === trimView ? state : { trimView })),
+
+      setPinMode: (pinMode) =>
+        set((state) => (state.pinMode === pinMode ? state : { pinMode })),
+
+      setActivePinId: (activePinId) =>
+        set((state) => (state.activePinId === activePinId ? state : { activePinId })),
+
+      setShowResolvedPins: (showResolvedPins) =>
+        set((state) =>
+          state.showResolvedPins === showResolvedPins ? state : { showResolvedPins }
+        ),
 
       setLivePreview: (livePreview) =>
         set((state) =>

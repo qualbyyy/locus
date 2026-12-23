@@ -196,7 +196,7 @@ export function applyDraftToPaper(
       }
     } else if (
       merged.type === 'text' &&
-      ('boxWidth' in patch ||
+      ('boxWidth' in patch || 'boxHeight' in patch || 'underline' in patch ||
         'fontSize' in patch ||
         'spans' in patch ||
         (merged.pathId &&

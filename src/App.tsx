@@ -18,7 +18,6 @@ import {
   alignLayers,
   applyTextPathArc,
   createFrameLayer,
-  createInstance,
   deleteLayers,
   deselectAllLayers,
   duplicateLayers,
@@ -58,6 +57,7 @@ import { isCanvasZoomWheel } from './engine/zoom';
 import { IS_WEB_DEMO } from './platform/io';
 import { useTutorialStore } from './tutorial/store';
 import { AppModalsHost } from './ui/AppModalsHost';
+import { AssetsPanel } from './ui/AssetsPanel';
 import { HomeScreen } from './ui/HomeScreen';
 import { Inspector } from './ui/Inspector';
 import { LayersPanel } from './ui/LayersPanel';
@@ -348,6 +348,7 @@ export function App() {
     openSnapshotsModal: () => modals.setSnapshotsOpen(true),
     openBatchExportModal: () => modals.setBatchExportOpen(true),
     openQrModal: () => modals.setQrModalOpen(true),
+    openIconCatalog: () => modals.setIconCatalogOpen(true),
     openFindReplace: () => modals.setFindReplaceOpen(true),
     openRecolor: () => modals.setRecolorOpen(true),
     handlePlaceImage: fileHandlers.handlePlaceImage,
@@ -573,43 +574,16 @@ export function App() {
           />
         </Suspense>
       ) : modals.leftPanelTab === 'assets' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
-          {masterComponents.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center px-3 text-center">
-              <span className="mb-1 text-lg text-purple-400">❖</span>
-              <p className="text-[12px] font-medium text-paper-muted">Нет компонентов</p>
-              <p className="mt-1 text-[11px] text-paper-muted/80">
-                Выберите фрейм или объекты и нажмите Ctrl+Alt+K
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {masterComponents.map((comp) => (
-                <div
-                  key={comp.id}
-                  className="flex items-center justify-between gap-2 rounded-lg bg-ui-control/70 px-2.5 py-2"
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-[11px] text-purple-400">❖</span>
-                    <span className="truncate text-[12px] font-medium text-paper-ink">
-                      {comp.name}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      createInstance(comp.id);
-                      modals.showNotice(`Вставлен экземпляр «${comp.name}»`);
-                    }}
-                    className="shrink-0 rounded-md ui-cta px-2 py-1 text-[10px] font-medium hover:opacity-90"
-                  >
-                    + Вставить
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <AssetsPanel
+          scene={scene}
+          selectedIds={selectedIds}
+          onSelectMaster={(masterId) => {
+            setSelectedIds([masterId]);
+            setSelectedNode(null);
+            requestAnimationFrame(() => canvasRef.current?.zoomToSelection());
+          }}
+          onNotice={modals.showNotice}
+        />
       ) : (
         <LayersPanel
           layers={scene.layers}
@@ -1218,6 +1192,8 @@ export function App() {
         setBatchExportOpen={modals.setBatchExportOpen}
         qrModalOpen={modals.qrModalOpen}
         setQrModalOpen={modals.setQrModalOpen}
+        iconCatalogOpen={modals.iconCatalogOpen}
+        setIconCatalogOpen={modals.setIconCatalogOpen}
         setActiveTool={setActiveTool}
         fontImportOpen={modals.fontImportOpen}
         setFontImportOpen={modals.setFontImportOpen}

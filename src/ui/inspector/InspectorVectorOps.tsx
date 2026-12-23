@@ -17,6 +17,7 @@ import type { PathLayer } from '../../core/types';
 import type { BooleanOp } from '../../engine/booleans';
 import { CollapsibleSection, NumberField } from '../InspectorControls';
 import { Slider } from '../controls';
+import { SimplifyModal } from '../SimplifyModal';
 
 interface InspectorVectorOpsProps {
   layer: PathLayer;
@@ -32,7 +33,6 @@ interface InspectorVectorOpsProps {
 export function InspectorVectorOps({
   layer,
   onSmoothLayers,
-  onSimplifyLayers,
   onWobbleLayers,
   onOffsetLayers,
   onOutlineStroke,
@@ -42,6 +42,7 @@ export function InspectorVectorOps({
   const [wobbleIntensity, setWobbleIntensity] = useState(6);
   const [offsetDistance, setOffsetDistance] = useState(8);
   const [offsetCopyBehind, setOffsetCopyBehind] = useState(true);
+  const [simplifyOpen, setSimplifyOpen] = useState(false);
 
   const anchorCount = layer.subpaths.reduce(
     (sum, sp) => sum + sp.anchors.length,
@@ -83,12 +84,13 @@ export function InspectorVectorOps({
         </button>
         <button
           type="button"
-          onClick={() => onSimplifyLayers([layer.id])}
+          onClick={() => setSimplifyOpen(true)}
           className="flex h-7 items-center justify-center gap-1 rounded-lg border border-paper-border bg-paper-bg px-1.5 text-[11px] text-paper-ink hover:bg-paper-hover"
         >
           <WandSparkles className="h-3.5 w-3.5 text-paper-muted" strokeWidth={1.75} />
           <span>Упростить</span>
         </button>
+        <SimplifyModal open={simplifyOpen} onClose={() => setSimplifyOpen(false)} />
       </div>
 
       <div className="flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { textExportNotice } from '../engine/textLayout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Printer, X } from 'lucide-react';
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
@@ -27,11 +28,14 @@ export function PrintExportModal({
   onError,
 }: PrintExportModalProps) {
   const artboards = useMemo(() => getSceneArtboards(scene), [scene]);
-  const inspection = useMemo(() => inspectSceneForPrintExport(scene), [scene]);
 
   const [artboardChoice, setArtboardChoice] = useState<string>(activeArtboardId);
   const [colorSpace, setColorSpace] = useState<PdfColorSpace>(
     scene.print?.colorMode ?? 'cmyk'
+  );
+  const inspection = useMemo(
+    () => inspectSceneForPrintExport(scene, colorSpace),
+    [scene, colorSpace]
   );
   const [includeBleed, setIncludeBleed] = useState<boolean>(
     (scene.print?.bleedMm ?? 0) > 0
@@ -66,6 +70,7 @@ export function PrintExportModal({
   }, [isOpen]);
 
   if (!isOpen) return null;
+  const textNotice = textExportNotice(scene.layers, 'pdf');
 
   const targetAb =
     artboardChoice === 'all'
@@ -77,8 +82,8 @@ export function PrintExportModal({
   const pageWmm = trimWmm + bleedMm * 2;
   const pageHmm = trimHmm + bleedMm * 2;
 
-  const showRgbNotice =
-    colorSpace === 'cmyk' && (inspection.hasRasterImages || inspection.hasGradients);
+  const showPrintNotice =
+    inspection.warnings.length > 0 || (colorSpace === 'cmyk' && inspection.hasRasterImages);
 
   const handleConfirm = async () => {
     setIsExporting(true);
@@ -215,18 +220,27 @@ export function PrintExportModal({
             </div>
           </div>
 
-          {showRgbNotice && (
+          {showPrintNotice && (
             <div className="flex items-start gap-2 rounded-lg border border-paper-accent/40 bg-paper-accent/10 px-3 py-2 text-[11px] text-paper-ink">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
-              <span>
-                В макете есть {inspection.hasRasterImages ? 'растровые изображения' : ''}
-                {inspection.hasRasterImages && inspection.hasGradients ? ' и ' : ''}
-                {inspection.hasGradients ? 'градиенты' : ''}: они сохраняются в DeviceRGB, а вектор и текст — в нативном DeviceCMYK.
-              </span>
+              <div className="flex flex-col gap-1">
+                <span>
+                  Профиль: <strong>{inspection.colorProfileLabel}</strong> · {inspection.targetDpi} DPI
+                  {inspection.hasGradients && colorSpace === 'cmyk'
+                    ? ' (вектор, текст и градиенты выводятся в нативном DeviceCMYK)'
+                    : ''}
+                </span>
+                {inspection.warnings.map((w, i) => (
+                  <span key={i} className="text-paper-muted">
+                    {w}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
+        {textNotice && <p role="status" className="px-4 pb-2 text-[11px] text-paper-danger">{textNotice}</p>}
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-paper-border px-4 py-2.5">
           <button
             type="button"

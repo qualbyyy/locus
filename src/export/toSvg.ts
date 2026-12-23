@@ -1,3 +1,4 @@
+import { prepareExportText } from '../engine/textFaces';
 import JSZip from 'jszip';
 import {
   extractArtboardScene,
@@ -16,9 +17,8 @@ import {
   isFullImageCrop,
 } from '../core/math';
 import {
-  clonePaint,
-  cloneStroke,
   getPrimaryColor,
+  hasCustomStrokeGeometry,
   isGradientPaint,
   normalizeGradientStops,
   resolveGradientEndpoints,
@@ -36,17 +36,19 @@ import type {
   Paint,
   PathLayer,
   Scene,
+  SubPath,
   TextLayer,
 } from '../core/types';
 import { buildRoundedRectSubPath } from '../engine/geometry';
+import { computeLocalStrokeGeometry } from '../engine/strokeGeometry';
 import {
   colorWithOpacity,
   hasActiveColorAdjust,
   hasRasterEffects,
   resolveEffectivePathGeometry,
 } from '../engine/effects';
-import { applyTextTransform, layoutTextLayer } from '../engine/textLayout';
-import { convertTextLayerToOutlines } from '../engine/textOutlines';
+import { applyTextTransform, layoutTextLayer, underlineRect } from '../engine/textLayout';
+import { outlineLayerTree } from './outlineText';
 import {
   buildOffsetPathSubPath,
   computeTextOnPathLocalBBox,
@@ -110,7 +112,8 @@ function textAnchor(align: TextLayer['align']): string {
 
 /** Единая метрика строк: baselineY(i) = fontSize * 0.85 + i * fontSize * lineHeight. */
 export function textBaselineY(layer: TextLayer, lineIndex: number): number {
-  return layer.fontSize * 0.85 + lineIndex * layer.fontSize * layer.lineHeight;
+  return layoutTextLayer(layer).lines[lineIndex]?.baselineY ??
+    layer.fontSize * 0.85 + lineIndex * layer.fontSize * layer.lineHeight;
 }
 
 function toMatrixMapper(matrix: Matrix2D) {
@@ -186,7 +189,7 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
   const sid = safeSvgId(layer.id);
   const hasBox = Boolean(layer.boxWidth && layer.boxWidth > 0);
   const effectiveAnchor =
-    hasBox || layer.align === 'justify' ? 'start' : textAnchor(layer.align);
+    hasBox || layer.spans?.length || layer.align === 'justify' ? 'start' : textAnchor(layer.align);
   const fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
   const attrs: string[] = [
     `font-family="${escapeXml(layer.fontFamily)}"`,
@@ -264,7 +267,7 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
 
   const layout = layoutTextLayer(layer);
   const hasTextSpans = Boolean(layer.spans && layer.spans.length > 0);
-  if (!hasBox && layout.lines.length === 1 && !layout.lines[0].justified && !hasTextSpans) {
+  if (!layer.underline && !hasBox && layout.lines.length === 1 && !layout.lines[0].justified && !hasTextSpans) {
     return `<text ${attrs.join(' ')} x="0" y="${formatNumber(layout.lines[0].baselineY)}">${escapeXml(layout.lines[0].text)}</text>`;
   }
 
@@ -275,10 +278,15 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
     }
     return JSON.stringify(a) === JSON.stringify(b);
   };
-  const renderStyledRuns = (text: string, startOffset: number): string =>
-    sliceTextIntoStyledRuns(layer, text, startOffset)
-      .map((run) => {
-        const runAttrs: string[] = [];
+  const bars: string[] = [];
+  const spans = layout.lines.flatMap(line => line.runs.map(run => {
+        const x = !hasBox && !hasTextSpans ? 0 : run.x;
+        const runAttrs = [`x="${formatNumber(x)}"`, `y="${formatNumber(run.baselineY)}"`];
+        if (run.underline) {
+          const r = underlineRect(run);
+          const fill = isGradientPaint(run.fill) ? `url(#grad-fill-${sid})` : colorToCssRgb(run.fill);
+          bars.push(`<rect x="${formatNumber(r.x)}" y="${formatNumber(r.y)}" width="${formatNumber(r.width)}" height="${formatNumber(r.height)}" fill="${fill}"/>`);
+        }
         if (!samePaint(run.fill, layer.fill)) {
           const fillVal = isGradientPaint(run.fill)
             ? colorToCssRgb(getPrimaryColor(run.fill))
@@ -300,31 +308,59 @@ function buildTextSvg(layer: TextLayer, allSceneLayers: Layer[]): string {
         if (Math.abs(run.letterSpacing - effectiveTracking) > 1e-4) {
           runAttrs.push(`letter-spacing="${formatNumber(run.letterSpacing)}"`);
         }
-        const attrStr = runAttrs.length > 0 ? ` ${runAttrs.join(' ')}` : '';
-        return `<tspan${attrStr}>${escapeXml(run.text)}</tspan>`;
-      })
-      .join('');
+        return `<tspan ${runAttrs.join(' ')}>${escapeXml(run.text)}</tspan>`;
+      })).join('');
+  const body = `<text ${attrs.join(' ')} xml:space="preserve">${spans}</text>${bars.join('')}`;
+  if (!hasBox) return body;
+  return `<clipPath id="area-${sid}"><rect x="${formatNumber(layout.boxX)}" y="0" width="${formatNumber(layout.width)}" height="${formatNumber(layout.height)}"/></clipPath><g clip-path="url(#area-${sid})">${body}</g>`;
+}
 
-  const spans = layout.lines
-    .map((line) => {
-      if (line.justified) {
-        return line.words
-          .map((w) => {
-            const inner = hasTextSpans
-              ? renderStyledRuns(w.text, w.startOffset)
-              : escapeXml(w.text);
-            return `<tspan x="${formatNumber(w.x)}" y="${formatNumber(line.baselineY)}">${inner}</tspan>`;
-          })
-          .join('');
-      }
-      const xPos = hasBox || layer.align === 'justify' ? line.x : 0;
-      const inner = hasTextSpans
-        ? renderStyledRuns(line.text, line.startOffset)
-        : escapeXml(line.text);
-      return `<tspan x="${formatNumber(xPos)}" y="${formatNumber(line.baselineY)}">${inner}</tspan>`;
-    })
-    .join('');
-  return `<text ${attrs.join(' ')}>${spans}</text>`;
+function renderSvgStrokeEntry(
+  subpaths: SubPath[],
+  fillRule: 'nonzero' | 'evenodd',
+  sid: string,
+  entry: { stroke: NonNullable<PathLayer['stroke']>; opacity: number },
+  idx: number,
+  precision: number
+): string {
+  const st = entry.stroke;
+  const gradId = idx === 0 ? `grad-stroke-${sid}` : `grad-stroke-${sid}-${idx}`;
+  const strokeVal = isGradientPaint(st.color)
+    ? `url(#${gradId})`
+    : colorToCssRgb(st.color);
+  const strokeOp =
+    entry.opacity < 0.999 ? ` stroke-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
+  const fillOp =
+    entry.opacity < 0.999 ? ` fill-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
+  const dash = sanitizeDashArray(st.dashArray);
+  const dashAttr = dash ? ` stroke-dasharray="${dash.map(formatNumber).join(' ')}"` : '';
+  const dashOffsetAttr =
+    dash && typeof st.dashOffset === 'number' && st.dashOffset !== 0
+      ? ` stroke-dashoffset="${formatNumber(st.dashOffset)}"`
+      : '';
+
+  if (!hasCustomStrokeGeometry(st)) {
+    const d = buildSvgPathData(subpaths, toLocal, precision);
+    return `<path d="${d}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${dashOffsetAttr}${strokeOp}/>`;
+  }
+
+  const geom = computeLocalStrokeGeometry(subpaths, fillRule, st);
+  const parts: string[] = [];
+  if (geom.filledStrokeSubPaths.length > 0) {
+    const bd = buildSvgPathData(geom.filledStrokeSubPaths, toLocal, precision);
+    parts.push(`<path d="${bd}" fill-rule="evenodd" fill="${strokeVal}"${fillOp} stroke="none"/>`);
+  }
+  if (geom.centerStrokeSubPaths.length > 0) {
+    const cd = buildSvgPathData(geom.centerStrokeSubPaths, toLocal, precision);
+    parts.push(
+      `<path d="${cd}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${dashOffsetAttr}${strokeOp}/>`
+    );
+  }
+  if (geom.markerFillSubPaths.length > 0) {
+    const md = buildSvgPathData(geom.markerFillSubPaths, toLocal, precision);
+    parts.push(`<path d="${md}" fill-rule="nonzero" fill="${strokeVal}"${fillOp} stroke="none"/>`);
+  }
+  return parts.join('');
 }
 
 function buildPathSvg(layer: PathLayer, precision = 3): string {
@@ -342,9 +378,11 @@ function buildPathSvg(layer: PathLayer, precision = 3): string {
   const strokes = resolveLayerStrokes(layer).filter(
     (s) => s.visible && s.stroke.width > 0
   );
+  const hasCustomStroke = strokes.some((s) => hasCustomStrokeGeometry(s.stroke));
 
-  // Fast single-path output when at most 1 fill and 1 stroke at full opacity
+  // Fast single-path output when at most 1 fill and 1 standard stroke at full opacity
   if (
+    !hasCustomStroke &&
     fills.length <= 1 &&
     strokes.length <= 1 &&
     (fills[0]?.opacity ?? 1) >= 0.999 &&
@@ -385,7 +423,7 @@ function buildPathSvg(layer: PathLayer, precision = 3): string {
     return `${facePaths}<path ${attrs.join(' ')}/>`;
   }
 
-  // Stacked fills & strokes
+  // Stacked fills & strokes (or custom strokeAlign / markers)
   const fillPaths = fills
     .map((entry, idx) => {
       const gradId = idx === 0 ? `grad-fill-${sid}` : `grad-fill-${sid}-${idx}`;
@@ -399,25 +437,14 @@ function buildPathSvg(layer: PathLayer, precision = 3): string {
     .join('');
 
   const strokePaths = strokes
-    .map((entry, idx) => {
-      const st = entry.stroke;
-      const gradId = idx === 0 ? `grad-stroke-${sid}` : `grad-stroke-${sid}-${idx}`;
-      const strokeVal = isGradientPaint(st.color)
-        ? `url(#${gradId})`
-        : colorToCssRgb(st.color);
-      const op =
-        entry.opacity < 0.999 ? ` stroke-opacity="${formatNumber(clamp(entry.opacity, 0, 1))}"` : '';
-      const dash = sanitizeDashArray(st.dashArray);
-      const dashAttr = dash ? ` stroke-dasharray="${dash.map(formatNumber).join(' ')}"` : '';
-      const dashOffsetAttr =
-        dash && typeof st.dashOffset === 'number' && st.dashOffset !== 0
-          ? ` stroke-dashoffset="${formatNumber(st.dashOffset)}"`
-          : '';
-      return `<path d="${d}" fill="none" stroke="${strokeVal}" stroke-width="${formatNumber(st.width)}" stroke-linecap="${st.lineCap ?? 'round'}" stroke-linejoin="${st.lineJoin ?? 'round'}"${dashAttr}${dashOffsetAttr}${op}/>`;
-    })
+    .map((entry, idx) =>
+      renderSvgStrokeEntry(subpaths, layer.fillRule, sid, entry, idx, precision)
+    )
     .join('');
 
-  return `${facePaths}${fillPaths}${strokePaths}`;
+  return layer.paintOrder === 'stroke'
+    ? `${facePaths}${strokePaths}${fillPaths}`
+    : `${facePaths}${fillPaths}${strokePaths}`;
 }
 
 async function buildImageSvg(layer: Layer & { type: 'image' }): Promise<string> {
@@ -858,8 +885,8 @@ function buildCustomFontStyleDefs(visibleLayers: Layer[]): string {
   const seen = new Set<string>();
   for (const layer of visibleLayers) {
     if (layer.type !== 'text') continue;
-    const fontStyle = resolveEffectiveFontStyle(layer.fontFamily, layer.fontStyle);
-    const entry = getProjectFontBytes(layer.fontFamily, layer.fontWeight, fontStyle);
+    for (const run of sliceTextIntoStyledRuns(layer, layer.content, 0)) {
+    const entry = getProjectFontBytes(run.fontFamily, run.fontWeight, run.fontStyle);
     if (!entry) continue;
     const entryStyle = entry.style ?? 'normal';
     const key = `${entry.family.toLowerCase()}:${entry.weight}:${entryStyle}`;
@@ -876,6 +903,7 @@ function buildCustomFontStyleDefs(visibleLayers: Layer[]): string {
     rules.push(
       `@font-face{font-family:'${escapedFamily}';font-weight:${entry.weight};font-style:${entryStyle};src:url('${dataUrl}');}`
     );
+    }
   }
   return rules.length > 0 ? `<style>${rules.join('')}</style>` : '';
 }
@@ -925,38 +953,27 @@ async function buildFrameNodeSvg(
   precision = 3
 ): Promise<string> {
   const sid = safeSvgId(frame.id);
-  const rectPathD = buildSvgPathData(
-    [buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0)],
-    toLocal,
-    precision
-  );
+  const frameSubPaths = [
+    buildRoundedRectSubPath(frame.width, frame.height, frame.cornerRadius ?? 0),
+  ];
+  const rectPathD = buildSvgPathData(frameSubPaths, toLocal, precision);
   const shouldClip = frame.clipContent ?? true;
   const bgFill = !frame.fill
     ? 'none'
     : isGradientPaint(frame.fill)
       ? `url(#grad-fill-${sid})`
       : colorToCssRgb(frame.fill);
-  let bgStroke = 'stroke="none"';
-  if (frame.stroke && frame.stroke.width > 0) {
-    const strokeAttrs = [
-      `stroke="${isGradientPaint(frame.stroke.color) ? `url(#grad-stroke-${sid})` : colorToCssRgb(frame.stroke.color)}"`,
-      `stroke-width="${formatNumber(frame.stroke.width)}"`,
-      `stroke-linecap="${frame.stroke.lineCap ?? 'round'}"`,
-      `stroke-linejoin="${frame.stroke.lineJoin ?? 'round'}"`,
-    ];
-    const dash = sanitizeDashArray(frame.stroke.dashArray);
-    if (dash) {
-      strokeAttrs.push(`stroke-dasharray="${dash.map(formatNumber).join(' ')}"`);
-      if (frame.stroke.dashOffset) {
-        strokeAttrs.push(`stroke-dashoffset="${formatNumber(frame.stroke.dashOffset)}"`);
-      }
-    }
-    bgStroke = strokeAttrs.join(' ');
-  }
-  const bgEl =
-    bgFill !== 'none' || (frame.stroke && frame.stroke.width > 0)
-      ? `<path d="${rectPathD}" fill="${bgFill}" ${bgStroke}/>`
-      : '';
+  const frameStrokes = resolveLayerStrokes(frame).filter(
+    (s) => s.visible && s.stroke.width > 0
+  );
+  const bgFillEl =
+    bgFill !== 'none' ? `<path d="${rectPathD}" fill="${bgFill}" stroke="none"/>` : '';
+  const bgStrokeEl = frameStrokes
+    .map((entry, idx) =>
+      renderSvgStrokeEntry(frameSubPaths, 'nonzero', sid, entry, idx, precision)
+    )
+    .join('');
+  const bgEl = `${bgFillEl}${bgStrokeEl}`;
   const childrenBody = await buildSvgBodyForList(
     frame.children,
     maskLayerIds,
@@ -1088,47 +1105,6 @@ async function buildSvgBodyForList(
   return body.join('');
 }
 
-async function outlineSvgLayerTree(
-  layers: Layer[],
-  rootLayers: Layer[]
-): Promise<Layer[]> {
-  const out: Layer[] = [];
-  for (const layer of layers) {
-    if (layer.type === 'group' || layer.type === 'frame' || layer.type === 'instance') {
-      out.push({
-        ...layer,
-        children: await outlineSvgLayerTree(layer.children, rootLayers),
-      });
-    } else if (layer.type === 'text' && layer.visible) {
-      const hostPath = resolveHostPathLayer(rootLayers, layer.pathId);
-      const outlined = await convertTextLayerToOutlines(layer, hostPath, rootLayers);
-      out.push({
-        id: layer.id,
-        name: layer.name,
-        type: 'path',
-        visible: layer.visible,
-        locked: layer.locked,
-        x: outlined ? outlined.x : 0,
-        y: outlined ? outlined.y : 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        opacity: layer.opacity,
-        ...(layer.blendMode ? { blendMode: layer.blendMode } : {}),
-        subpaths: outlined ? outlined.subpaths : [],
-        fillRule: outlined ? outlined.fillRule : 'evenodd',
-        fill: outlined ? clonePaint(layer.fill) : null,
-        stroke: outlined ? cloneStroke(layer.stroke ?? null) : null,
-        ...(layer.clipMaskId ? { clipMaskId: layer.clipMaskId } : {}),
-        ...(layer.effects ? { effects: layer.effects } : {}),
-      });
-    } else {
-      out.push(layer);
-    }
-  }
-  return out;
-}
-
 export async function sceneToSvg(
   scene: Scene,
   options: SvgExportOptions = {}
@@ -1139,6 +1115,7 @@ export async function sceneToSvg(
       : 3;
   const fmt = (n: number) => formatNumber(n, precision);
 
+  await prepareExportText(scene.layers);
   let targetScene: Scene = scene;
   if (options.layerIds && options.layerIds.length > 0) {
     targetScene = extractSelectionScene(scene, options.layerIds, options.padding ?? 0) ?? scene;
@@ -1156,12 +1133,11 @@ export async function sceneToSvg(
       targetScene = extractArtboardScene(scene, primaryAb);
     }
   }
-  if (options.outlineText) {
-    targetScene = {
-      ...targetScene,
-      layers: await outlineSvgLayerTree(targetScene.layers, targetScene.layers),
-    };
-  }
+  targetScene = {
+    ...targetScene,
+    layers: await outlineLayerTree(targetScene.layers, targetScene.layers,
+      options.outlineText ? 'all' : 'svg'),
+  };
 
   const maskLayers = collectMaskLayers(targetScene);
   const maskLayerIds = new Set(maskLayers.map((m) => m.id));

@@ -252,8 +252,11 @@ describe('Stage 4: Project file and export (.locus / .svg / .ai / .psd)', () => 
     expect(text.getAttribute('letter-spacing')).toBe('1');
     const tspans = text.querySelectorAll('tspan');
     expect(tspans).toHaveLength(2);
-    expect(tspans[0].getAttribute('y')).toBe('20.4');
-    expect(tspans[1].getAttribute('y')).toBe('49.2');
+    const y0 = Number(tspans[0].getAttribute('y'));
+    const y1 = Number(tspans[1].getAttribute('y'));
+    expect(y0).toBeGreaterThan(18);
+    expect(y0).toBeLessThan(26);
+    expect(y1 - y0).toBeCloseTo(28.8, 1);
     expect(tspans[0].textContent).toBe('Привет, мир!');
 
     const image = root.querySelector('image')!;

@@ -153,9 +153,22 @@ export function applyImageCropAspect(layerId: string, aspectRatio: number | null
   useEditorStore.setState({ cropAspectRatio: aspectRatio });
 
   if (aspectRatio === null) return;
-  const nextCrop = sanitizeOptionalCrop(
-    computeCenteredCropForAspect(layer.width, layer.height, aspectRatio)
+  const centered = computeCenteredCropForAspect(
+    layer.width,
+    layer.height,
+    aspectRatio
   );
+  let targetCrop = centered;
+  if (layer.crop && centered) {
+    const curCx = layer.crop.x + layer.crop.width / 2;
+    const curCy = layer.crop.y + layer.crop.height / 2;
+    const w = centered.width;
+    const h = centered.height;
+    const x = Math.min(Math.max(0, curCx - w / 2), Math.max(0, 1 - w));
+    const y = Math.min(Math.max(0, curCy - h / 2), Math.max(0, 1 - h));
+    targetCrop = { x, y, width: w, height: h };
+  }
+  const nextCrop = sanitizeOptionalCrop(targetCrop);
 
   if (state.croppingImageId === layerId) {
     updateImageCropLive(layerId, nextCrop);

@@ -1,6 +1,7 @@
 import { getActiveArtboard, getSceneArtboards } from '../core/artboards';
 import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
+import { ensureSceneFontsEmbedded } from './fonts';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
 import type { Scene } from '../core/types';
 import { IS_WEB_DEMO, isTauri, pickOpenFile, saveFileBytes } from '../platform/io';
@@ -187,6 +188,8 @@ export async function saveProjectDialog(options?: {
   const hasTelemetry =
     telemetry.activeSeconds > 0 || telemetry.commandCount > 0 || telemetry.importedExternalVector;
   const sceneToSave = hasTelemetry ? { ...scene, telemetry } : scene;
+  // Auto-embed every system font used anywhere in the scene so `.locus` stays portable
+  await ensureSceneFontsEmbedded(sceneToSave);
   const reviewState = useReviewStore.getState();
   const activeSubmission = reviewState.activeSubmission;
   const bytes = await buildLocusArchive(sceneToSave, activeSubmission ?? undefined);

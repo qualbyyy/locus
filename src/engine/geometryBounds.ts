@@ -8,8 +8,11 @@ import {
   multiplyMatrices,
   type Matrix2D,
 } from '../core/math';
+import { resolveLayerStrokes } from '../core/paint';
 import type { BBox, Layer } from '../core/types';
 import { resolveEffectivePathGeometry } from './effects';
+import { buildRoundedRectSubPath } from './geometry';
+import { computeLocalStrokeGeometry } from './strokeGeometry';
 import { computeTextOnPathLocalBBox, resolveHostPathLayer } from './textOnPath';
 
 export function resolveLayerLocalBBox(
@@ -100,6 +103,129 @@ export function resolveLayerWorldBBox(
     }
   }
   return computeLayerBBoxWithMatrix(layer, parentM, sceneLayers);
+}
+
+function unionBBoxes(a: BBox, b: BBox | null): BBox {
+  if (!b) return a;
+  const minX = Math.min(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxX = Math.max(a.x + a.width, b.x + b.width);
+  const maxY = Math.max(a.y + a.height, b.y + b.height);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+function transformBBox(box: BBox, matrix: Matrix2D): BBox {
+  const corners = [
+    applyMatrixToPoint(matrix, { x: box.x, y: box.y }),
+    applyMatrixToPoint(matrix, { x: box.x + box.width, y: box.y }),
+    applyMatrixToPoint(matrix, { x: box.x + box.width, y: box.y + box.height }),
+    applyMatrixToPoint(matrix, { x: box.x, y: box.y + box.height }),
+  ];
+  const xs = corners.map((c) => c.x);
+  const ys = corners.map((c) => c.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(...xs) - minX,
+    height: Math.max(...ys) - minY,
+  };
+}
+
+/**
+ * Окрашенные локальные границы слоя: геометрия (после векторных эффектов) +
+ * реальные обводки (center/inside/outside) и маркеры на концах кривых.
+ */
+export function resolveLayerPaintedLocalBBox(
+  layer: Layer,
+  sceneLayers: Layer[]
+): BBox {
+  let box = resolveLayerLocalBBox(layer, sceneLayers, { effectivePath: true });
+
+  if (layer.type === 'path') {
+    const eff = resolveEffectivePathGeometry(layer);
+    const strokes = resolveLayerStrokes(layer).filter(
+      (s) => s.visible && s.stroke.width > 0
+    );
+    for (const s of strokes) {
+      const geom = computeLocalStrokeGeometry(eff.subpaths, layer.fillRule, s.stroke);
+      box = unionBBoxes(box, geom.paintedBBox);
+    }
+    return box;
+  }
+
+  if (layer.type === 'frame' || layer.type === 'instance') {
+    const strokes = resolveLayerStrokes(layer).filter(
+      (s) => s.visible && s.stroke.width > 0
+    );
+    if (strokes.length > 0) {
+      const rectSubPath = buildRoundedRectSubPath(
+        layer.width,
+        layer.height,
+        layer.cornerRadius ?? 0
+      );
+      for (const s of strokes) {
+        const geom = computeLocalStrokeGeometry([rectSubPath], 'nonzero', s.stroke);
+        box = unionBBoxes(box, geom.paintedBBox);
+      }
+    }
+    return box;
+  }
+
+  if (layer.type === 'text') {
+    const strokes = resolveLayerStrokes(layer).filter(
+      (s) => s.visible && s.stroke.width > 0
+    );
+    let pad = 0;
+    for (const s of strokes) {
+      const align = s.stroke.strokeAlign ?? 'center';
+      if (align === 'outside') pad = Math.max(pad, s.stroke.width);
+      else if (align === 'center') pad = Math.max(pad, s.stroke.width / 2);
+    }
+    if (pad > 0) {
+      return {
+        x: box.x - pad,
+        y: box.y - pad,
+        width: box.width + pad * 2,
+        height: box.height + pad * 2,
+      };
+    }
+  }
+
+  return box;
+}
+
+/**
+ * Окрашенные мировые границы слоя без повторного масштабирования при неравномерной матрице.
+ */
+export function resolveLayerPaintedWorldBBox(
+  layer: Layer,
+  parentM: Matrix2D,
+  sceneLayers: Layer[]
+): BBox {
+  const worldM = multiplyMatrices(parentM, getLayerMatrix(layer));
+  if (layer.type === 'group') {
+    let acc: BBox | null = null;
+    for (const ch of layer.children) {
+      if (!ch.visible) continue;
+      const cb = resolveLayerPaintedWorldBBox(ch, worldM, sceneLayers);
+      acc = acc ? unionBBoxes(acc, cb) : cb;
+    }
+    return acc ?? resolveLayerWorldBBox(layer, parentM, sceneLayers);
+  }
+  const localPainted = resolveLayerPaintedLocalBBox(layer, sceneLayers);
+  let worldBox = transformBBox(localPainted, worldM);
+  if ((layer.type === 'frame' || layer.type === 'instance') && layer.clipContent === false) {
+    for (const ch of layer.children) {
+      if (!ch.visible) continue;
+      worldBox = unionBBoxes(
+        worldBox,
+        resolveLayerPaintedWorldBBox(ch, worldM, sceneLayers)
+      );
+    }
+  }
+  return worldBox;
 }
 
 export function bboxIntersects(a: BBox, b: BBox): boolean {

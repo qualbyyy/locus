@@ -50,6 +50,7 @@ export interface MenuBarActions {
   onOpenSnapshots?: () => void;
   onOpenBatchExport?: () => void;
   onOpenQrModal?: () => void;
+  onOpenIconCatalog?: () => void;
   onOpenFindReplace?: () => void;
   onOpenRecolor?: () => void;
   onImportImage: () => void;
@@ -310,6 +311,7 @@ export function MenuBar({
           { label: 'Сохранить как…', shortcut: 'Ctrl+Shift+S', onClick: () => actions.onOpenSaveAs?.('locus') },
           { label: 'Снимки версий…', onClick: () => actions.onOpenSnapshots?.() },
           { label: 'Вставить QR-код (вектор)…', onClick: () => actions.onOpenQrModal?.() },
+          { label: 'Вставить иконку…', onClick: () => actions.onOpenIconCatalog?.() },
           ...(actions.onOpenSubmitWork
             ? [
                 isTauri()
@@ -499,6 +501,7 @@ export function MenuBar({
           { label: 'Векторизовать изображение (Image Trace)', disabled: !state.hasImageSelection, onClick: actions.onTraceImage },
           { type: 'sep' },
           { label: 'Вставить QR-код (вектор)…', onClick: () => actions.onOpenQrModal?.() },
+          { label: 'Вставить иконку…', onClick: () => actions.onOpenIconCatalog?.() },
         ],
       },
       {

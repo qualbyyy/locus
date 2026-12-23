@@ -930,32 +930,6 @@ export function clearGuides(): void {
   });
 }
 
-function diffArtboardLayouts(
-  prevScene: Scene,
-  nextScene: Scene
-): { movedCount: number; countChanged: boolean } {
-  const prev = getSceneArtboards(prevScene);
-  const next = getSceneArtboards(nextScene);
-  const prevMap = new Map(prev.map((ab) => [ab.id, ab] as const));
-  let movedCount = 0;
-  for (const ab of next) {
-    const old = prevMap.get(ab.id);
-    if (
-      !old ||
-      old.x !== ab.x ||
-      old.y !== ab.y ||
-      old.width !== ab.width ||
-      old.height !== ab.height
-    ) {
-      movedCount += 1;
-    }
-  }
-  return {
-    movedCount,
-    countChanged: prev.length !== next.length,
-  };
-}
-
 export function undoCommand(): void {
   const temporal = useEditorStore.temporal.getState();
   if (temporal.pastStates.length === 0) return;
@@ -968,13 +942,6 @@ export function undoCommand(): void {
     useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
-  if (curScene !== prevScene) {
-    const diff = diffArtboardLayouts(prevScene, curScene);
-    if (diff.movedCount > 0 || diff.countChanged) {
-      const latest = useEditorStore.getState();
-      latest.requestCameraFocus('focus-artboard', latest.activeArtboardId);
-    }
-  }
 }
 
 export function redoCommand(): void {
@@ -989,15 +956,6 @@ export function redoCommand(): void {
     useEditorStore.setState({ livePreview: null });
   }
   validateSelectionAgainstScene(curScene);
-  if (curScene !== prevScene) {
-    const diff = diffArtboardLayouts(prevScene, curScene);
-    if (arrangedScenes.has(curScene) || diff.movedCount >= 2) {
-      useEditorStore.getState().requestCameraFocus('fit-all');
-    } else if (diff.movedCount > 0 || diff.countChanged) {
-      const latest = useEditorStore.getState();
-      latest.requestCameraFocus('focus-artboard', latest.activeArtboardId);
-    }
-  }
 }
 
 function replaceHexInPaint(

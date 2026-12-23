@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, Lock, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Archive, Check, Lock } from 'lucide-react';
 import { getSceneArtboards } from '../core/artboards';
 import { exportBatchZipDialog } from '../core/documentFile';
 import { useEditorStore } from '../core/store';
@@ -9,6 +9,7 @@ import {
 } from '../export/batchExport';
 import { isTauri } from '../platform/io';
 import { Checkbox } from './controls';
+import { Button, Dialog } from './primitives';
 
 interface BatchExportModalProps {
   open: boolean;
@@ -55,30 +56,12 @@ export function BatchExportModal({
   const [transparentPng, setTransparentPng] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     setSelectedArtboardIds(getSceneArtboards(useEditorStore.getState().scene).map((a) => a.id));
     setProgress(null);
   }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busyRef.current) {
-        e.stopPropagation();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
-
-  if (!open) return null;
 
   const toggleArtboard = (id: string) => {
     setSelectedArtboardIds((prev) =>
@@ -122,38 +105,37 @@ export function BatchExportModal({
   };
 
   return (
-    <div
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
-      className="animate-fade-in ui-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Пакетный экспорт"
-        className="animate-modal-in flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-ui-border-soft bg-paper-panel ui-surface-shadow"
-      >
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-paper-border px-3.5">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      busy={busy}
+      title="Пакетный экспорт (.zip)"
+      ariaLabel="Пакетный экспорт"
+      icon={<Archive className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />}
+      size="md"
+      bodyClassName="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+      footer={
+        <>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Файлов в архиве: <strong className="text-[var(--text-primary)]">{totalFiles}</strong>
+          </span>
           <div className="flex items-center gap-2">
-            <Archive className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span className="text-[13px] font-semibold text-paper-ink">
-              Пакетный экспорт (.zip)
-            </span>
+            <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={totalFiles === 0 || busy}
+              onClick={handleExport}
+            >
+              {busy ? 'Экспорт…' : 'Скачать .zip'}
+            </Button>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Закрыть"
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-paper-muted hover:bg-paper-hover hover:text-paper-ink disabled:opacity-40"
-          >
-            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-          <div className="flex flex-col gap-1.5">
+        </>
+      }
+    >
+      <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-paper-muted">
                 Артборды ({selectedArtboardIds.length} из {artboards.length})
@@ -281,32 +263,6 @@ export function BatchExportModal({
               </div>
             </div>
           )}
-        </div>
-
-        <div className="flex shrink-0 items-center justify-between border-t border-paper-border bg-paper-bg/60 px-4 py-2.5">
-          <span className="text-[11px] text-paper-muted">
-            Файлов в архиве: <strong className="text-paper-ink">{totalFiles}</strong>
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="h-7 rounded-lg border border-paper-border bg-paper-panel px-3 text-[12px] text-paper-ink hover:bg-paper-hover disabled:opacity-40"
-            >
-              Отмена
-            </button>
-            <button
-              type="button"
-              disabled={totalFiles === 0 || busy}
-              onClick={handleExport}
-              className="h-7 rounded-lg ui-cta px-3.5 text-[12px] font-medium hover:opacity-90 disabled:opacity-40"
-            >
-              {busy ? 'Экспорт…' : 'Скачать .zip'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

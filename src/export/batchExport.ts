@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { extractArtboardScene, getSceneArtboards } from '../core/artboards';
 import type { Scene } from '../core/types';
+import { IS_WEB_DEMO } from '../platform/io';
 import { zeroCanvas } from './raster/canvasPool';
 import { rasterizeSceneToBytes } from './rasterize';
 import { sceneToSvg } from './toSvg';
@@ -103,6 +104,9 @@ export async function buildBatchExportZip(
         const svg = await sceneToSvg(abScene, { artboardId: ab.id });
         zip.file(uniqueName(`${docBase}${abPart}`, 'svg'), svg);
       } else if (fmt === 'ai') {
+        if (IS_WEB_DEMO) {
+          throw new Error('Экспорт в .ai недоступен в веб-демо');
+        }
         const { sceneToAiBytes } = await import('./toAi');
         const aiBytes = await sceneToAiBytes(abScene);
         zip.file(uniqueName(`${docBase}${abPart}`, 'ai'), aiBytes);

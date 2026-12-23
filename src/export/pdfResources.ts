@@ -683,7 +683,7 @@ function parseToUnicodeCMap(cmapText: string): CMapData {
 
 export interface PdfFontInfo {
   family: string;
-  weight: 400 | 700;
+  weight: number;
   italic: boolean;
   isTwoByte: boolean;
   cmap: CMapData | null;
@@ -692,7 +692,7 @@ export interface PdfFontInfo {
 
 function parseBaseFontMeta(rawName: string): {
   family: string;
-  weight: 400 | 700;
+  weight: number;
   italic: boolean;
 } {
   let clean = rawName.replace(/^\//, '').replace(/^[A-Z]{6}\+/, '');
@@ -700,10 +700,23 @@ function parseBaseFontMeta(rawName: string): {
   clean = clean.replace(/#([0-9A-Fa-f]{2})/g, (_, h) =>
     String.fromCharCode(Number.parseInt(h, 16))
   );
-  const weight: 400 | 700 =
-    /(?:bold|semibold|demibold|heavy|black|extrabold|ultrabold|700|800|900)/i.test(clean)
-      ? 700
-      : 400;
+  const weight: number = /(?:black|heavy|900)/i.test(clean)
+    ? 900
+    : /(?:extrabold|ultrabold|800)/i.test(clean)
+      ? 800
+      : /(?:semibold|demibold|600)/i.test(clean)
+        ? 600
+        : /(?:bold|700)/i.test(clean)
+          ? 700
+          : /(?:medium|500)/i.test(clean)
+            ? 500
+            : /(?:light|300)/i.test(clean)
+              ? 300
+              : /(?:extralight|ultralight|200)/i.test(clean)
+                ? 200
+                : /(?:thin|hairline|100)/i.test(clean)
+                  ? 100
+                  : 400;
   const italic = /(?:italic|oblique)/i.test(clean);
 
   // Strip trailing style suffix after hyphen

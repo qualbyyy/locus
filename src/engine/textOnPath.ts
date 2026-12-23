@@ -596,10 +596,16 @@ export function projectPointToTextPathOffset(
       };
     }
 
-    const startOffset = clamp((loc.offset - totalW / 2) / len, 0, 1) * 100;
+    const alignShift =
+      textLayer.align === 'center'
+        ? (len - totalW) / 2
+        : textLayer.align === 'right'
+          ? len - totalW
+          : 0;
+    const startOffset = clamp((loc.offset - totalW / 2 - alignShift) / len, 0, 1) * 100;
     return {
       pathOffset: Number(clamp(startOffset, 0, 100).toFixed(2)),
-      align: 'left',
+      align: textLayer.align,
       signedNormalDist,
     };
   });

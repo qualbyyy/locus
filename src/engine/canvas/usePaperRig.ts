@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import paper from 'paper/dist/paper-core';
 import { getActiveArtboard, getSceneArtboards } from '../../core/artboards';
 import { getAllAssets, subscribeAssets } from '../../core/assets';
-import { subscribeFonts } from '../../core/fonts';
+import { subscribeTextFaces } from '../textFaces';
 import { findLayerById, mapLayerTree } from '../../core/layerTree';
 import { clamp } from '../../core/math';
 import {
@@ -376,6 +376,8 @@ export function usePaperRig({
   );
   const reviewNotes = useReviewStore((s) => s.activeSubmission?.reviewNotes);
   const activeReviewPinId = useReviewStore((s) => s.activePinId);
+  const editorActivePinId = useEditorStore((s) => s.activePinId);
+  const showResolvedPins = useEditorStore((s) => s.showResolvedPins);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -458,8 +460,11 @@ export function usePaperRig({
         showDpiBadges: Boolean(
           reviewState.activeSubmission && reviewState.xrayDpiBadges
         ),
-        reviewNotes: reviewState.activeSubmission?.reviewNotes,
-        activeReviewPinId: reviewState.activePinId,
+        reviewNotes:
+          sceneRef.current.reviewPins ?? reviewState.activeSubmission?.reviewNotes,
+        activeReviewPinId:
+          useEditorStore.getState().activePinId ?? reviewState.activePinId,
+        showResolvedPins: useEditorStore.getState().showResolvedPins,
         draggingGuide: overlayExtrasRef.current.draggingGuide,
         trimView: useEditorStore.getState().trimView,
       });
@@ -572,9 +577,7 @@ export function usePaperRig({
             ? getComputedStyle(document.documentElement)
             : null;
         const bgHex =
-          styles?.getPropertyValue('--bg-canvas').trim() ||
-          styles?.getPropertyValue('--color-paper-canvas').trim() ||
-          '#e5e1d8';
+          styles?.getPropertyValue('--bg-canvas').trim() || '#09090b';
         const outer = new scope.Path.Rectangle(
           new scope.Rectangle(-500000, -500000, 1000000, 1000000)
         );
@@ -755,14 +758,15 @@ export function usePaperRig({
       pendingAssets = true;
       scheduleResync();
     });
-    const unsubFonts = subscribeFonts(() => {
+    const onFontsReady = () => {
       bumpEffectCacheFontEpoch();
       scheduleResync();
-    });
+    };
+    const unsubFaces = subscribeTextFaces(onFontsReady);
     return () => {
       cancelled = true;
       unsubAssets();
-      unsubFonts();
+      unsubFaces();
     };
   }, [editingTextRef, redrawOverlayFromRefs]);
 
@@ -880,6 +884,8 @@ export function usePaperRig({
     reviewXrayDpiBadges,
     reviewNotes,
     activeReviewPinId,
+    editorActivePinId,
+    showResolvedPins,
   ]);
 
   const handlePreviewGuide = useCallback(

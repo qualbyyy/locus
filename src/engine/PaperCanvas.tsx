@@ -33,6 +33,7 @@ export interface PaperCanvasHandle {
   zoomIn: () => void;
   zoomOut: () => void;
   finishActiveTool: () => boolean;
+  cancelActiveTool: () => boolean;
   startTextEditing: (layerId: string, selectAll?: boolean) => void;
 }
 
@@ -78,9 +79,10 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
     const croppingImageId = useEditorStore((s) => s.croppingImageId);
     const activeArtboardId = useEditorStore((s) => s.activeArtboardId);
     const setEditingGroupId = useEditorStore((s) => s.setEditingGroupId);
-    const reviewPinMode = useReviewStore((s) =>
-      Boolean(s.activeSubmission && s.pinMode)
-    );
+    const editorPinMode = useEditorStore((s) => s.pinMode);
+    const reviewPinMode =
+      useReviewStore((s) => Boolean(s.activeSubmission && s.pinMode)) ||
+      editorPinMode;
 
     const onBeforeDestroyRef = useRef<((rig: PaperRig) => void) | null>(null);
     const inlineText = useInlineTextEditing(scene);
@@ -156,11 +158,13 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         zoomIn: viewport.zoomIn,
         zoomOut: viewport.zoomOut,
         finishActiveTool: pointer.finishActiveTool,
+        cancelActiveTool: pointer.cancelActiveTool,
         startTextEditing: inlineText.startTextEditing,
       }),
       [
         inlineText.startTextEditing,
         pointer.finishActiveTool,
+        pointer.cancelActiveTool,
         viewport.fitArtboard,
         viewport.fitAllArtboards,
         viewport.focusArtboard,

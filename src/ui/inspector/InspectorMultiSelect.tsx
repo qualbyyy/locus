@@ -12,7 +12,14 @@ import {
   Ungroup,
   Unlink,
 } from 'lucide-react';
-import type { AlignMode, AlignReference } from '../../core/commands';
+import {
+  moveSelectionBoundsTo,
+  rotateLayersBy,
+  scaleSelectionBounds,
+  type AlignMode,
+  type AlignReference,
+} from '../../core/commands';
+import { combineLayerWorldBBoxes } from '../../engine/geometryBounds';
 import { clamp } from '../../core/math';
 import { BLEND_MODE_OPTIONS, getPrimaryColor } from '../../core/paint';
 import type {
@@ -97,6 +104,8 @@ export function InspectorMultiSelect({
   onDeleteLayers,
 }: InspectorMultiSelectProps) {
   const [alignRef, setAlignRef] = useState<'selection' | 'artboard'>('selection');
+  const sceneLayers = useEditorStore((s) => s.scene.layers);
+  const groupBounds = combineLayerWorldBBoxes(sceneLayers, selectedLayers);
 
   const pairText =
     selectedLayers.length === 2
@@ -124,6 +133,63 @@ export function InspectorMultiSelect({
 
   return (
     <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-2 border-b border-ui-border-soft pb-2.5">
+        <span className="text-[11px] font-medium text-paper-muted">
+          Общая рамка
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <NumberField
+            label="X"
+            value={Math.round(groupBounds.x)}
+            onCommit={(nextX) =>
+              moveSelectionBoundsTo(selectedIds, nextX, groupBounds.y)
+            }
+          />
+          <NumberField
+            label="Y"
+            value={Math.round(groupBounds.y)}
+            onCommit={(nextY) =>
+              moveSelectionBoundsTo(selectedIds, groupBounds.x, nextY)
+            }
+          />
+          <NumberField
+            label="W"
+            value={Math.max(1, Math.round(groupBounds.width))}
+            min={1}
+            onCommit={(nextW) =>
+              scaleSelectionBounds(
+                selectedIds,
+                nextW,
+                Math.max(1, groupBounds.height)
+              )
+            }
+          />
+          <NumberField
+            label="H"
+            value={Math.max(1, Math.round(groupBounds.height))}
+            min={1}
+            onCommit={(nextH) =>
+              scaleSelectionBounds(
+                selectedIds,
+                Math.max(1, groupBounds.width),
+                nextH
+              )
+            }
+          />
+        </div>
+        <NumberField
+          label="Поворот (+°)"
+          value={0}
+          min={-360}
+          max={360}
+          onCommit={(deltaDeg) => {
+            if (Math.abs(deltaDeg) > 1e-4) {
+              rotateLayersBy(selectedIds, deltaDeg);
+            }
+          }}
+        />
+      </div>
+
       <div className="flex flex-col gap-2">
         <NumberField
           label="Непрозрачность (%)"
