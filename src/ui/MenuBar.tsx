@@ -51,6 +51,9 @@ export interface MenuBarActions {
   onOpenBatchExport?: () => void;
   onOpenQrModal?: () => void;
   onOpenIconCatalog?: () => void;
+  onOpenRepeatModal?: () => void;
+  onOpenPrintCalc?: () => void;
+  onOpenMacrosModal?: () => void;
   onOpenFindReplace?: () => void;
   onOpenRecolor?: () => void;
   onImportImage: () => void;
@@ -479,6 +482,9 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Сгруппировать', shortcut: 'Ctrl+G', disabled: !state.hasSelection, onClick: actions.onGroup },
           { label: 'Разгруппировать', shortcut: 'Ctrl+Shift+G', disabled: !state.hasGroupSelection, onClick: actions.onUngroup },
+          ...(actions.onOpenRepeatModal
+            ? [{ label: 'Повтор и зеркало…', disabled: !state.hasSelection, onClick: () => actions.onOpenRepeatModal?.() }]
+            : []),
           { label: 'Заблокировать / разблокировать', shortcut: 'Ctrl+L', disabled: !state.hasSelection, onClick: actions.onToggleLock },
           { type: 'sep' },
           {
@@ -684,6 +690,12 @@ export function MenuBar({
                 ]
               : []),
           { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
+          ...(actions.onOpenPrintCalc
+            ? [{ label: 'Калькулятор полиграфиста…', onClick: () => actions.onOpenPrintCalc?.() }]
+            : []),
+          ...(actions.onOpenMacrosModal
+            ? [{ label: 'Свои действия (макросы)…', onClick: () => actions.onOpenMacrosModal?.() }]
+            : []),
         ],
       },
       {

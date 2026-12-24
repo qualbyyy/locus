@@ -451,6 +451,9 @@ export function App() {
     openBatchExportModal: () => modals.setBatchExportOpen(true),
     openQrModal: () => modals.setQrModalOpen(true),
     openIconCatalog: () => modals.setIconCatalogOpen(true),
+    openRepeatModal: () => modals.setRepeatModalOpen(true),
+    openPrintCalc: () => modals.setPrintCalcOpen(true),
+    openMacrosModal: () => modals.setMacrosModalOpen(true),
     openFindReplace: () => modals.setFindReplaceOpen(true),
     openRecolor: () => modals.setRecolorOpen(true),
     handlePlaceImage: fileHandlers.handlePlaceImage,
@@ -1303,6 +1306,12 @@ export function App() {
         setQrModalOpen={modals.setQrModalOpen}
         iconCatalogOpen={modals.iconCatalogOpen}
         setIconCatalogOpen={modals.setIconCatalogOpen}
+        repeatModalOpen={modals.repeatModalOpen}
+        setRepeatModalOpen={modals.setRepeatModalOpen}
+        printCalcOpen={modals.printCalcOpen}
+        setPrintCalcOpen={modals.setPrintCalcOpen}
+        macrosModalOpen={modals.macrosModalOpen}
+        setMacrosModalOpen={modals.setMacrosModalOpen}
         setActiveTool={setActiveTool}
         fontImportOpen={modals.fontImportOpen}
         setFontImportOpen={modals.setFontImportOpen}

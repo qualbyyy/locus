@@ -61,8 +61,18 @@ const BatchExportModal = lazy(() =>
 const QrCodeModal = lazy(() =>
   import('./QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
 );
+import { addArtboard, updateArtboard } from '../core/commands';
 const IconCatalogModal = lazy(() =>
   import('./IconCatalogModal').then((m) => ({ default: m.IconCatalogModal }))
+);
+const RepeatModal = lazy(() =>
+  import('./RepeatModal').then((m) => ({ default: m.RepeatModal }))
+);
+const PrintCalculatorModal = lazy(() =>
+  import('./PrintCalculatorModal').then((m) => ({ default: m.PrintCalculatorModal }))
+);
+const MacrosModal = lazy(() =>
+  import('./MacrosModal').then((m) => ({ default: m.MacrosModal }))
 );
 const FontImportModal = lazy(() =>
   import('./FontImportModal').then((m) => ({ default: m.FontImportModal }))
@@ -167,6 +177,12 @@ export interface AppModalsHostProps {
   setQrModalOpen: (open: boolean) => void;
   iconCatalogOpen: boolean;
   setIconCatalogOpen: (open: boolean) => void;
+  repeatModalOpen: boolean;
+  setRepeatModalOpen: (open: boolean) => void;
+  printCalcOpen: boolean;
+  setPrintCalcOpen: (open: boolean) => void;
+  macrosModalOpen: boolean;
+  setMacrosModalOpen: (open: boolean) => void;
   setActiveTool: (tool: ToolType) => void;
   fontImportOpen: boolean;
   setFontImportOpen: (open: boolean) => void;
@@ -249,6 +265,12 @@ export function AppModalsHost({
   setQrModalOpen,
   iconCatalogOpen,
   setIconCatalogOpen,
+  repeatModalOpen,
+  setRepeatModalOpen,
+  printCalcOpen,
+  setPrintCalcOpen,
+  macrosModalOpen,
+  setMacrosModalOpen,
   setActiveTool,
   fontImportOpen,
   setFontImportOpen,
@@ -551,6 +573,47 @@ export function AppModalsHost({
               setActiveTool('select');
               showNotice(msg);
             }}
+          />
+        </Suspense>
+      )}
+
+      {repeatModalOpen && (
+        <Suspense fallback={null}>
+          <RepeatModal
+            open={repeatModalOpen}
+            selectedIds={selectedIds}
+            onClose={() => setRepeatModalOpen(false)}
+            onApplied={(msg) => showNotice(msg)}
+          />
+        </Suspense>
+      )}
+
+      {printCalcOpen && (
+        <Suspense fallback={null}>
+          <PrintCalculatorModal
+            open={printCalcOpen}
+            onClose={() => setPrintCalcOpen(false)}
+            onCreateArtboard={({ name, widthPx, heightPx, bleedMm }) => {
+              addArtboard({
+                name,
+                width: widthPx,
+                height: heightPx,
+              });
+              updateArtboard({
+                print: { bleedMm, safeMarginMm: 5, colorMode: 'cmyk' },
+              });
+              showNotice(`Создан артборд: ${name}`);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {macrosModalOpen && (
+        <Suspense fallback={null}>
+          <MacrosModal
+            open={macrosModalOpen}
+            onClose={() => setMacrosModalOpen(false)}
+            onExecuted={(msg) => showNotice(msg)}
           />
         </Suspense>
       )}

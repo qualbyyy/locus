@@ -45,6 +45,9 @@ export function useAppModals({
   const [submitWorkOpen, setSubmitWorkOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [iconCatalogOpen, setIconCatalogOpen] = useState(false);
+  const [repeatModalOpen, setRepeatModalOpen] = useState(false);
+  const [printCalcOpen, setPrintCalcOpen] = useState(false);
+  const [macrosModalOpen, setMacrosModalOpen] = useState(false);
   const [fontImportOpen, setFontImportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [recolorOpen, setRecolorOpen] = useState(false);
@@ -237,6 +240,9 @@ export function useAppModals({
     preflightOpen ||
     qrModalOpen ||
     iconCatalogOpen ||
+    repeatModalOpen ||
+    printCalcOpen ||
+    macrosModalOpen ||
     fontImportOpen ||
     findReplaceOpen ||
     recolorOpen ||
@@ -296,6 +302,12 @@ export function useAppModals({
     setQrModalOpen,
     iconCatalogOpen,
     setIconCatalogOpen,
+    repeatModalOpen,
+    setRepeatModalOpen,
+    printCalcOpen,
+    setPrintCalcOpen,
+    macrosModalOpen,
+    setMacrosModalOpen,
     fontImportOpen,
     setFontImportOpen,
     openFontImport,
