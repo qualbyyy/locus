@@ -28,6 +28,7 @@ import {
   appendPinPresetText,
   exportReviewBatchZip,
   exportReviewGradebookCsvFile,
+  exportReviewGradebookHtmlFile,
   loadReviewBatchFromFiles,
   REVIEW_PIN_PRESETS,
   REVIEW_STATUS_LABELS,
@@ -365,6 +366,38 @@ export function TeacherReviewPanel({
     }
   };
 
+  const handleExportGradebookHtml = async () => {
+    setIsBusy(true);
+    try {
+      const entries =
+        batchItems.length > 0
+          ? batchItems.map((it) => ({
+              submission: it.submission,
+              preflightErrors: it.preflightErrors,
+              preflightWarnings: it.preflightWarnings,
+              criteriaPassed: it.criteriaPassed,
+              criteriaTotal: it.criteriaTotal,
+            }))
+          : [
+              {
+                submission: activeSubmission,
+                preflightErrors: errorCount,
+                preflightWarnings: warningCount,
+                criteriaPassed: taskSummary ? taskSummary.passedCount : null,
+                criteriaTotal: taskSummary ? taskSummary.totalCount : null,
+              },
+            ];
+      const target = await exportReviewGradebookHtmlFile(entries);
+      if (target !== null) {
+        onNotice?.(`Печатная ведомость сохранена: ${target}`);
+      }
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : 'Не удалось выгрузить печатную ведомость');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper-panel">
       <div className="flex items-start justify-between gap-2 border-b border-ui-border-soft px-3 py-2.5">
@@ -568,6 +601,16 @@ export function TeacherReviewPanel({
           >
             <FileSpreadsheet className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
             <span>Ведомость CSV</span>
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleExportGradebookHtml()}
+            title="Выгрузить печатную ведомость (HTML для печати и PDF)"
+            className="flex h-7 min-w-fit flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-paper-border bg-paper-panel px-2 text-[10.5px] font-medium text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+          >
+            <FileSpreadsheet className="h-3 w-3 shrink-0 text-paper-muted" strokeWidth={1.75} />
+            <span>Печатная (PDF)</span>
           </button>
         </div>
         {batchItems.length > 1 && (

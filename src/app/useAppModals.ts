@@ -46,8 +46,10 @@ export function useAppModals({
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [iconCatalogOpen, setIconCatalogOpen] = useState(false);
   const [repeatModalOpen, setRepeatModalOpen] = useState(false);
+  const [blendModalOpen, setBlendModalOpen] = useState(false);
   const [printCalcOpen, setPrintCalcOpen] = useState(false);
   const [macrosModalOpen, setMacrosModalOpen] = useState(false);
+  const [classroomConfigOpen, setClassroomConfigOpen] = useState(false);
   const [fontImportOpen, setFontImportOpen] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);
   const [recolorOpen, setRecolorOpen] = useState(false);
@@ -241,8 +243,10 @@ export function useAppModals({
     qrModalOpen ||
     iconCatalogOpen ||
     repeatModalOpen ||
+    blendModalOpen ||
     printCalcOpen ||
     macrosModalOpen ||
+    classroomConfigOpen ||
     fontImportOpen ||
     findReplaceOpen ||
     recolorOpen ||
@@ -304,10 +308,14 @@ export function useAppModals({
     setIconCatalogOpen,
     repeatModalOpen,
     setRepeatModalOpen,
+    blendModalOpen,
+    setBlendModalOpen,
     printCalcOpen,
     setPrintCalcOpen,
     macrosModalOpen,
     setMacrosModalOpen,
+    classroomConfigOpen,
+    setClassroomConfigOpen,
     fontImportOpen,
     setFontImportOpen,
     openFontImport,

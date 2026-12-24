@@ -68,6 +68,12 @@ const IconCatalogModal = lazy(() =>
 const RepeatModal = lazy(() =>
   import('./RepeatModal').then((m) => ({ default: m.RepeatModal }))
 );
+const BlendModal = lazy(() =>
+  import('./BlendModal').then((m) => ({ default: m.BlendModal }))
+);
+const ClassroomConfigModal = lazy(() =>
+  import('./education/ClassroomConfigModal').then((m) => ({ default: m.ClassroomConfigModal }))
+);
 const PrintCalculatorModal = lazy(() =>
   import('./PrintCalculatorModal').then((m) => ({ default: m.PrintCalculatorModal }))
 );
@@ -179,10 +185,14 @@ export interface AppModalsHostProps {
   setIconCatalogOpen: (open: boolean) => void;
   repeatModalOpen: boolean;
   setRepeatModalOpen: (open: boolean) => void;
+  blendModalOpen: boolean;
+  setBlendModalOpen: (open: boolean) => void;
   printCalcOpen: boolean;
   setPrintCalcOpen: (open: boolean) => void;
   macrosModalOpen: boolean;
   setMacrosModalOpen: (open: boolean) => void;
+  classroomConfigOpen: boolean;
+  setClassroomConfigOpen: (open: boolean) => void;
   setActiveTool: (tool: ToolType) => void;
   fontImportOpen: boolean;
   setFontImportOpen: (open: boolean) => void;
@@ -267,10 +277,14 @@ export function AppModalsHost({
   setIconCatalogOpen,
   repeatModalOpen,
   setRepeatModalOpen,
+  blendModalOpen,
+  setBlendModalOpen,
   printCalcOpen,
   setPrintCalcOpen,
   macrosModalOpen,
   setMacrosModalOpen,
+  classroomConfigOpen,
+  setClassroomConfigOpen,
   setActiveTool,
   fontImportOpen,
   setFontImportOpen,
@@ -584,6 +598,27 @@ export function AppModalsHost({
             selectedIds={selectedIds}
             onClose={() => setRepeatModalOpen(false)}
             onApplied={(msg) => showNotice(msg)}
+          />
+        </Suspense>
+      )}
+
+      {blendModalOpen && (
+        <Suspense fallback={null}>
+          <BlendModal
+            open={blendModalOpen}
+            selectedIds={selectedIds}
+            onClose={() => setBlendModalOpen(false)}
+            onApplied={(msg) => showNotice(msg)}
+          />
+        </Suspense>
+      )}
+
+      {classroomConfigOpen && (
+        <Suspense fallback={null}>
+          <ClassroomConfigModal
+            open={classroomConfigOpen}
+            onClose={() => setClassroomConfigOpen(false)}
+            onNotice={showNotice}
           />
         </Suspense>
       )}

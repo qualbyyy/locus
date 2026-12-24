@@ -52,8 +52,10 @@ export interface MenuBarActions {
   onOpenQrModal?: () => void;
   onOpenIconCatalog?: () => void;
   onOpenRepeatModal?: () => void;
+  onOpenBlendModal?: () => void;
   onOpenPrintCalc?: () => void;
   onOpenMacrosModal?: () => void;
+  onOpenClassroomConfig?: () => void;
   onOpenFindReplace?: () => void;
   onOpenRecolor?: () => void;
   onImportImage: () => void;
@@ -485,6 +487,9 @@ export function MenuBar({
           ...(actions.onOpenRepeatModal
             ? [{ label: 'Повтор и зеркало…', disabled: !state.hasSelection, onClick: () => actions.onOpenRepeatModal?.() }]
             : []),
+          ...(actions.onOpenBlendModal
+            ? [{ label: 'Переход (Blend)…', disabled: !state.hasMultiSelection, onClick: () => actions.onOpenBlendModal?.() }]
+            : []),
           { label: 'Заблокировать / разблокировать', shortcut: 'Ctrl+L', disabled: !state.hasSelection, onClick: actions.onToggleLock },
           { type: 'sep' },
           {
@@ -695,6 +700,9 @@ export function MenuBar({
             : []),
           ...(actions.onOpenMacrosModal
             ? [{ label: 'Свои действия (макросы)…', onClick: () => actions.onOpenMacrosModal?.() }]
+            : []),
+          ...(actions.onOpenClassroomConfig
+            ? [{ label: 'Генератор classroom.json…', onClick: () => actions.onOpenClassroomConfig?.() }]
             : []),
         ],
       },

@@ -411,3 +411,117 @@ export async function exportReviewGradebookCsvFile(
     filters: [{ name: 'Ведомость CSV (Excel)', extensions: ['csv'] }],
   });
 }
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildReviewGradebookHtml(
+  entries: GradebookEntry[],
+  title = 'Ведомость проверки работ — Locus'
+): string {
+  const total = entries.length;
+  const accepted = entries.filter((e) => e.submission.reviewStatus === 'approved').length;
+  const revision = entries.filter((e) => e.submission.reviewStatus === 'rework').length;
+  const dateStr = new Date().toLocaleDateString('ru-RU');
+
+  const rowsHtml = entries
+    .map((entry, idx) => {
+      const { submission } = entry;
+      const stats = submission.techStats;
+      const status = REVIEW_STATUS_LABELS[submission.reviewStatus ?? 'pending'];
+      const statusColor =
+        submission.reviewStatus === 'approved'
+          ? '#047857'
+          : submission.reviewStatus === 'rework'
+            ? '#b45309'
+            : '#475569';
+      const criteriaStr =
+        entry.criteriaPassed !== null && entry.criteriaTotal !== null
+          ? `${entry.criteriaPassed} / ${entry.criteriaTotal}`
+          : '—';
+      return `<tr>
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(submission.studentName || 'Без имени')}</strong></td>
+        <td>${escapeHtml(submission.studentGroup || '—')}</td>
+        <td>${escapeHtml(submission.workTitle || '—')}</td>
+        <td style="color:${statusColor};font-weight:600">${escapeHtml(status)}</td>
+        <td>${escapeHtml(stats ? `${stats.widthMm}×${stats.heightMm}` : '—')}</td>
+        <td>${stats ? stats.colorMode.toUpperCase() : '—'}</td>
+        <td>${entry.preflightErrors} / ${entry.preflightWarnings}</td>
+        <td>${escapeHtml(criteriaStr)}</td>
+        <td>${submission.reviewNotes?.length ?? 0}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 14mm; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #111827; margin: 0; padding: 20px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    .meta { font-size: 12px; color: #4b5563; margin-bottom: 14px; }
+    .stats { display: flex; gap: 12px; margin-bottom: 14px; font-size: 12px; }
+    .stat { border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
+    th { background: #f3f4f6; font-weight: 600; }
+    .sign { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #374151; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:12px;">
+    <button onclick="window.print()" style="padding:6px 12px;cursor:pointer;">Печать / Сохранить в PDF</button>
+  </div>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="meta">Дата формирования: ${escapeHtml(dateStr)}</div>
+  <div class="stats">
+    <div class="stat">Всего работ: <strong>${total}</strong></div>
+    <div class="stat">Принято: <strong>${accepted}</strong></div>
+    <div class="stat">На доработке: <strong>${revision}</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>№</th>
+        <th>ФИО</th>
+        <th>Группа</th>
+        <th>Работа</th>
+        <th>Статус</th>
+        <th>Формат (мм)</th>
+        <th>Цвет</th>
+        <th>Ошибки / пред.</th>
+        <th>Критерии</th>
+        <th>Заметки</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="sign">
+    <div>Преподаватель: ___________________________</div>
+    <div>Подпись: ___________________________</div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function exportReviewGradebookHtmlFile(
+  entries: GradebookEntry[],
+  title?: string
+): Promise<string | null> {
+  const html = buildReviewGradebookHtml(entries, title);
+  const bytes = new TextEncoder().encode(html);
+  return saveFileBytes(bytes, {
+    defaultName: 'vedomost_locus.html',
+    filters: [{ name: 'Печатная ведомость (HTML / PDF)', extensions: ['html'] }],
+  });
+}

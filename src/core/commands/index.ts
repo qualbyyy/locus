@@ -7,6 +7,7 @@ export * from './colorStyles';
 export * from './reviewPins';
 export * from './snapshots';
 export * from './imageCrop';
+export * from './vectorBlend';
 export {
   applyRecolorMap,
   collectUniqueColors,
