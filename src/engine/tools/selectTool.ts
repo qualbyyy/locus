@@ -842,7 +842,8 @@ export function createSelectTool(): CanvasToolController {
       if (drag.kind === 'marquee') {
         const deep = pendingDeepSelect;
         const rect = drag.rect;
-        if (deep && rect.width <= 2 && rect.height <= 2) {
+        const clickTolWorld = 3 / Math.max(0.05, ctx.scope.view.zoom);
+        if (deep && rect.width <= clickTolWorld && rect.height <= clickTolWorld) {
           reset(ctx);
           const st = useEditorStore.getState();
           if (deep.parentGroupId !== st.editingGroupId) {

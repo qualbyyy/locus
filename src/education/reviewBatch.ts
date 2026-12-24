@@ -427,19 +427,34 @@ export function buildReviewGradebookHtml(
   const total = entries.length;
   const accepted = entries.filter((e) => e.submission.reviewStatus === 'approved').length;
   const revision = entries.filter((e) => e.submission.reviewStatus === 'rework').length;
+  const pending = total - accepted - revision;
   const dateStr = new Date().toLocaleDateString('ru-RU');
 
   const rowsHtml = entries
     .map((entry, idx) => {
       const { submission } = entry;
       const stats = submission.techStats;
-      const status = REVIEW_STATUS_LABELS[submission.reviewStatus ?? 'pending'];
+      const statusKey =
+        submission.reviewStatus === 'approved' || submission.reviewStatus === 'rework'
+          ? submission.reviewStatus
+          : 'pending';
+      const status = REVIEW_STATUS_LABELS[statusKey];
       const statusColor =
-        submission.reviewStatus === 'approved'
+        statusKey === 'approved'
           ? '#047857'
-          : submission.reviewStatus === 'rework'
+          : statusKey === 'rework'
             ? '#b45309'
             : '#475569';
+      const formatStr =
+        stats && Number.isFinite(stats.widthMm) && Number.isFinite(stats.heightMm)
+          ? `${stats.widthMm}×${stats.heightMm}`
+          : '—';
+      const colorStr =
+        stats?.colorMode === 'cmyk'
+          ? 'CMYK'
+          : stats?.colorMode === 'rgb'
+            ? 'RGB'
+            : '—';
       const criteriaStr =
         entry.criteriaPassed !== null && entry.criteriaTotal !== null
           ? `${entry.criteriaPassed} / ${entry.criteriaTotal}`
@@ -450,8 +465,8 @@ export function buildReviewGradebookHtml(
         <td>${escapeHtml(submission.studentGroup || '—')}</td>
         <td>${escapeHtml(submission.workTitle || '—')}</td>
         <td style="color:${statusColor};font-weight:600">${escapeHtml(status)}</td>
-        <td>${escapeHtml(stats ? `${stats.widthMm}×${stats.heightMm}` : '—')}</td>
-        <td>${stats ? stats.colorMode.toUpperCase() : '—'}</td>
+        <td>${escapeHtml(formatStr)}</td>
+        <td>${escapeHtml(colorStr)}</td>
         <td>${entry.preflightErrors} / ${entry.preflightWarnings}</td>
         <td>${escapeHtml(criteriaStr)}</td>
         <td>${submission.reviewNotes?.length ?? 0}</td>
@@ -472,8 +487,9 @@ export function buildReviewGradebookHtml(
     .stats { display: flex; gap: 12px; margin-bottom: 14px; font-size: 12px; }
     .stat { border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; }
     table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
-    th { background: #f3f4f6; font-weight: 600; }
+    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; overflow-wrap: anywhere; }
+    tr, .sign { break-inside: avoid; }
+    th { background: #f3f4f6; font-weight: 600; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .sign { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #374151; }
     @media print { .no-print { display: none; } body { padding: 0; } }
   </style>
@@ -488,6 +504,7 @@ export function buildReviewGradebookHtml(
     <div class="stat">Всего работ: <strong>${total}</strong></div>
     <div class="stat">Принято: <strong>${accepted}</strong></div>
     <div class="stat">На доработке: <strong>${revision}</strong></div>
+    <div class="stat">На проверке: <strong>${pending}</strong></div>
   </div>
   <table>
     <thead>

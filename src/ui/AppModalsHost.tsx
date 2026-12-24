@@ -61,7 +61,8 @@ const BatchExportModal = lazy(() =>
 const QrCodeModal = lazy(() =>
   import('./QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
 );
-import { addArtboard, updateArtboard } from '../core/commands';
+import { addArtboard, runCommandBatch } from '../core/commands';
+import { mmToPx } from '../core/printCalculator';
 const IconCatalogModal = lazy(() =>
   import('./IconCatalogModal').then((m) => ({ default: m.IconCatalogModal }))
 );
@@ -627,17 +628,20 @@ export function AppModalsHost({
         <Suspense fallback={null}>
           <PrintCalculatorModal
             open={printCalcOpen}
+            documentDpi={scene.dpi ?? 96}
             onClose={() => setPrintCalcOpen(false)}
-            onCreateArtboard={({ name, widthPx, heightPx, bleedMm }) => {
-              addArtboard({
-                name,
-                width: widthPx,
-                height: heightPx,
+            onCreateArtboard={({ name, widthMm, heightMm }) => {
+              const docDpi = scene.dpi ?? 96;
+              const widthPx = mmToPx(widthMm, docDpi);
+              const heightPx = mmToPx(heightMm, docDpi);
+              runCommandBatch(() => {
+                addArtboard({
+                  name,
+                  width: widthPx,
+                  height: heightPx,
+                });
               });
-              updateArtboard({
-                print: { bleedMm, safeMarginMm: 5, colorMode: 'cmyk' },
-              });
-              showNotice(`Создан артборд: ${name}`);
+              showNotice(`Создан артборд: ${name} (${widthPx}×${heightPx} px @ ${docDpi} DPI)`);
             }}
           />
         </Suspense>

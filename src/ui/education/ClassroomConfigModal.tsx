@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, GraduationCap } from 'lucide-react';
 import type { RuntimePolicy } from '../../core/runtimePolicy';
+import { saveFileBytes } from '../../platform/io';
 import { Button } from '../primitives/Button';
 import { Dialog } from '../primitives/Dialog';
 import { NumberField } from '../InspectorControls';
@@ -70,15 +71,15 @@ export function ClassroomConfigModal({
     }
   };
 
-  const handleDownload = () => {
-    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'classroom.json';
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotice?.('Файл classroom.json сохранён — положите его рядом с Locus');
+  const handleDownload = async () => {
+    const bytes = new TextEncoder().encode(jsonText);
+    const target = await saveFileBytes(bytes, {
+      defaultName: 'classroom.json',
+      filters: [{ name: 'Конфигурация класса (JSON)', extensions: ['json'] }],
+    });
+    if (target !== null) {
+      onNotice?.(`Файл сохранён: ${target}`);
+    }
   };
 
   return (
@@ -97,7 +98,7 @@ export function ClassroomConfigModal({
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? 'Скопировано' : 'Копировать JSON'}
           </Button>
-          <Button variant="primary" size="md" onClick={handleDownload}>
+          <Button variant="primary" size="md" onClick={() => void handleDownload()}>
             <Download className="h-3.5 w-3.5" />
             Скачать classroom.json
           </Button>
@@ -138,10 +139,13 @@ export function ClassroomConfigModal({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-3 ${examEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-paper-muted">Подпись курса / группы</span>
+          <label htmlFor="classroom-course-label" className="text-[11px] text-paper-muted">
+            Подпись курса / группы
+          </label>
           <input
+            id="classroom-course-label"
             type="text"
             value={courseLabel}
             onChange={(e) => setCourseLabel(e.target.value)}
@@ -149,24 +153,29 @@ export function ClassroomConfigModal({
           />
         </div>
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-paper-muted">Папка сдачи работ</span>
+          <label htmlFor="classroom-submissions-dir" className="text-[11px] text-paper-muted">
+            Папка сдачи работ
+          </label>
           <input
+            id="classroom-submissions-dir"
             type="text"
             value={submissionsDir}
             onChange={(e) => setSubmissionsDir(e.target.value)}
             className="ui-focus-ring h-8 rounded-lg border border-paper-border bg-[var(--bg-field)] px-2.5 text-[12px] text-paper-ink"
           />
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] text-paper-muted">Длительность (мин)</span>
-          <NumberField
-            value={examMinutes}
-            min={5}
-            max={720}
-            step={5}
-            onCommit={setExamMinutes}
-          />
-        </div>
+        {examEnabled && (
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] text-paper-muted">Длительность (мин)</span>
+            <NumberField
+              value={examMinutes}
+              min={5}
+              max={720}
+              step={5}
+              onCommit={setExamMinutes}
+            />
+          </div>
+        )}
       </div>
 
       <pre className="max-h-44 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-field)] p-3 font-mono text-[11px] leading-relaxed text-paper-ink">

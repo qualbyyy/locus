@@ -56,18 +56,18 @@ export interface ImpositionResult {
   efficiencyPercent: number;
 }
 
-function solveOrientation(
-  usableW: number,
-  usableH: number,
-  cellW: number,
-  cellH: number,
-  gap: number
+function solveOrientationUm(
+  usableWUm: number,
+  usableHUm: number,
+  cellWUm: number,
+  cellHUm: number,
+  gapUm: number
 ): { cols: number; rows: number } {
-  if (usableW <= 0 || usableH <= 0 || cellW <= 0 || cellH <= 0) {
+  if (usableWUm <= 0 || usableHUm <= 0 || cellWUm <= 0 || cellHUm <= 0) {
     return { cols: 0, rows: 0 };
   }
-  const cols = Math.floor((usableW + gap) / (cellW + gap));
-  const rows = Math.floor((usableH + gap) / (cellH + gap));
+  const cols = Math.floor((usableWUm + gapUm) / (cellWUm + gapUm));
+  const rows = Math.floor((usableHUm + gapUm) / (cellHUm + gapUm));
   return {
     cols: Math.max(0, cols),
     rows: Math.max(0, rows),
@@ -75,31 +75,63 @@ function solveOrientation(
 }
 
 export function calculateImposition(input: ImpositionInput): ImpositionResult {
-  const sheetW = Math.max(0, input.sheetWidthMm);
-  const sheetH = Math.max(0, input.sheetHeightMm);
-  const margin = Math.max(0, input.sheetMarginMm);
-  const gap = Math.max(0, input.gapMm);
-  const bleed = Math.max(0, input.bleedMm);
-  const itemW = Math.max(0, input.itemWidthMm);
-  const itemH = Math.max(0, input.itemHeightMm);
+  const empty: ImpositionResult = {
+    count: 0,
+    cols: 0,
+    rows: 0,
+    rotated: false,
+    cellWidthMm: 0,
+    cellHeightMm: 0,
+    offsetXMm: 0,
+    offsetYMm: 0,
+    efficiencyPercent: 0,
+  };
+  if (
+    !Number.isFinite(input.sheetWidthMm) ||
+    !Number.isFinite(input.sheetHeightMm) ||
+    !Number.isFinite(input.itemWidthMm) ||
+    !Number.isFinite(input.itemHeightMm) ||
+    !Number.isFinite(input.bleedMm) ||
+    !Number.isFinite(input.gapMm) ||
+    !Number.isFinite(input.sheetMarginMm)
+  ) {
+    return empty;
+  }
+  const sheetW = input.sheetWidthMm;
+  const sheetH = input.sheetHeightMm;
+  const itemW = input.itemWidthMm;
+  const itemH = input.itemHeightMm;
+  if (sheetW <= 0 || sheetH <= 0 || itemW <= 0 || itemH <= 0) {
+    return empty;
+  }
 
-  const usableW = sheetW - margin * 2;
-  const usableH = sheetH - margin * 2;
-  const baseW = itemW + bleed * 2;
-  const baseH = itemH + bleed * 2;
+  // Convert mm to integer micrometers to eliminate IEEE-754 truncation loss
+  // (e.g. 297 / (148.3 + 0.4) -> 1.9999999999999996 -> 1).
+  const toUm = (mm: number) => Math.round(mm * 1000);
+  const sheetWUm = toUm(sheetW);
+  const sheetHUm = toUm(sheetH);
+  const marginUm = toUm(Math.max(0, input.sheetMarginMm));
+  const gapUm = toUm(Math.max(0, input.gapMm));
+  const bleedUm = toUm(Math.max(0, input.bleedMm));
+  const baseWUm = toUm(itemW) + bleedUm * 2;
+  const baseHUm = toUm(itemH) + bleedUm * 2;
 
-  const normal = solveOrientation(usableW, usableH, baseW, baseH, gap);
+  const usableWUm = sheetWUm - marginUm * 2;
+  const usableHUm = sheetHUm - marginUm * 2;
+
+  const normal = solveOrientationUm(usableWUm, usableHUm, baseWUm, baseHUm, gapUm);
   const normalCount = normal.cols * normal.rows;
 
-  const rot = solveOrientation(usableW, usableH, baseH, baseW, gap);
+  const rot = solveOrientationUm(usableWUm, usableHUm, baseHUm, baseWUm, gapUm);
   const rotCount = rot.cols * rot.rows;
 
   const rotated = rotCount > normalCount;
   const cols = rotated ? rot.cols : normal.cols;
   const rows = rotated ? rot.rows : normal.rows;
-  const cellWidthMm = rotated ? baseH : baseW;
-  const cellHeightMm = rotated ? baseW : baseH;
+  const cellWidthMm = (rotated ? baseHUm : baseWUm) / 1000;
+  const cellHeightMm = (rotated ? baseWUm : baseHUm) / 1000;
   const count = cols * rows;
+  const gap = gapUm / 1000;
 
   const gridW = cols > 0 ? cols * cellWidthMm + (cols - 1) * gap : 0;
   const gridH = rows > 0 ? rows * cellHeightMm + (rows - 1) * gap : 0;
@@ -138,13 +170,32 @@ export function evaluateImageDpi(
   targetWidthMm: number,
   targetHeightMm: number
 ): DpiCheckResult {
-  const safeW = Math.max(1, targetWidthMm);
-  const safeH = Math.max(1, targetHeightMm);
-  const dpiX = Math.round((Math.max(0, imageWidthPx) / safeW) * 25.4);
-  const dpiY = Math.round((Math.max(0, imageHeightPx) / safeH) * 25.4);
-  const effectiveDpi = Math.min(dpiX, dpiY);
+  if (
+    !Number.isFinite(imageWidthPx) ||
+    !Number.isFinite(imageHeightPx) ||
+    !Number.isFinite(targetWidthMm) ||
+    !Number.isFinite(targetHeightMm) ||
+    imageWidthPx <= 0 ||
+    imageHeightPx <= 0 ||
+    targetWidthMm <= 0 ||
+    targetHeightMm <= 0
+  ) {
+    return {
+      dpiX: 0,
+      dpiY: 0,
+      effectiveDpi: 0,
+      verdict: 'low',
+      label: 'Укажите положительные размеры фото и печати',
+    };
+  }
+  const rawDpiX = (imageWidthPx / targetWidthMm) * 25.4;
+  const rawDpiY = (imageHeightPx / targetHeightMm) * 25.4;
+  const rawMinDpi = Math.min(rawDpiX, rawDpiY);
+  const dpiX = Math.round(rawDpiX);
+  const dpiY = Math.round(rawDpiY);
+  const effectiveDpi = Math.round(rawMinDpi);
 
-  if (effectiveDpi >= 300) {
+  if (rawMinDpi >= 300) {
     return {
       dpiX,
       dpiY,
@@ -153,7 +204,7 @@ export function evaluateImageDpi(
       label: 'Отлично для полиграфии (≥ 300 DPI)',
     };
   }
-  if (effectiveDpi >= 150) {
+  if (rawMinDpi >= 150) {
     return {
       dpiX,
       dpiY,

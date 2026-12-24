@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Blend } from 'lucide-react';
 import { blendPathLayers } from '../core/commands/vectorBlend';
+import { findLayerById } from '../core/layerTree';
+import { useEditorStore } from '../core/store';
 import { Button } from './primitives/Button';
 import { Dialog } from './primitives/Dialog';
 import { NumberField } from './InspectorControls';
@@ -14,15 +16,33 @@ interface BlendModalProps {
 
 export function BlendModal({ open, selectedIds, onClose, onApplied }: BlendModalProps) {
   const [steps, setSteps] = useState(5);
+  const [error, setError] = useState<string | null>(null);
+  const layers = useEditorStore((s) => s.scene.layers);
+
+  const selectedLayers = selectedIds
+    .map((id) => findLayerById(layers, id))
+    .filter((l): l is NonNullable<typeof l> => l !== null);
+  const validPair =
+    selectedIds.length === 2 &&
+    selectedLayers.length === 2 &&
+    selectedLayers[0].type === 'path' &&
+    selectedLayers[1].type === 'path';
 
   const handleApply = () => {
+    if (!validPair) {
+      setError('Выделите ровно две векторные фигуры (Path).');
+      return;
+    }
     const res = blendPathLayers(selectedIds, steps);
     if (res.stepCount > 0) {
+      setError(null);
       onApplied?.(`Создан переход: ${res.stepCount} промежуточных шагов`);
+      onClose();
     } else {
-      onApplied?.('Выберите две векторные фигуры (контуры) для перехода');
+      setError(
+        'Контуры несовместимы (должны быть оба открытыми или оба закрытыми с одинаковым числом подконтуров).'
+      );
     }
-    onClose();
   };
 
   const previewSteps = Math.min(12, Math.max(1, steps));
@@ -42,7 +62,7 @@ export function BlendModal({ open, selectedIds, onClose, onApplied }: BlendModal
           <Button
             variant="primary"
             size="md"
-            disabled={selectedIds.length < 2}
+            disabled={!validPair}
             onClick={handleApply}
           >
             Создать переход
@@ -84,14 +104,26 @@ export function BlendModal({ open, selectedIds, onClose, onApplied }: BlendModal
           </div>
         </div>
         <div className="w-20 shrink-0">
-          <NumberField value={steps} min={1} max={64} step={1} onCommit={setSteps} />
+          <NumberField
+            value={steps}
+            min={1}
+            max={64}
+            step={1}
+            onCommit={(v) => {
+              setSteps(v);
+              setError(null);
+            }}
+          />
         </div>
       </div>
 
-      {selectedIds.length < 2 && (
+      {!validPair && (
         <p className="text-[11.5px] text-paper-danger">
-          Выделите две векторные фигуры (Path), чтобы построить переход между ними.
+          Выделите ровно две векторные фигуры (Path), чтобы построить переход между ними.
         </p>
+      )}
+      {error && (
+        <p className="text-[11.5px] text-paper-danger">{error}</p>
       )}
     </Dialog>
   );

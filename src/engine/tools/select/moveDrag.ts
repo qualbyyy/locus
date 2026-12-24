@@ -72,6 +72,13 @@ export function updateMoveDrag(
     dy = snapped.y;
   }
 
+  const dragThreshold = 3 / Math.max(0.05, ctx.scope.view.zoom);
+  const rawMovedDist = Math.hypot(dx, dy);
+  if (!drag.hasMoved && rawMovedDist <= dragThreshold) {
+    return { nextOverrides: new Map(), guides: null, skipApplyDraft: true };
+  }
+  drag.hasMoved = true;
+
   let guides: SmartGuideLine[] | null = null;
   const settings = useSettingsStore.getState().settings;
   const state = useEditorStore.getState();
@@ -128,16 +135,8 @@ export function updateMoveDrag(
   }
 
   const localDelta = applyMatrixToVector(drag.invScopeM, { x: dx, y: dy });
-  const dragThreshold = 3 / Math.max(0.05, ctx.scope.view.zoom);
-  const movedDist = Math.hypot(dx, dy);
 
-  if (!drag.hasMoved && movedDist <= dragThreshold) {
-    return { nextOverrides: new Map(), guides: null, skipApplyDraft: true };
-  }
-
-  drag.hasMoved = true;
-
-  if (event.altKey && !drag.altDuplicateBase && movedDist > dragThreshold) {
+  if (event.altKey && !drag.altDuplicateBase && rawMovedDist > dragThreshold) {
     const st = useEditorStore.getState();
     const sourceIds = Array.from(drag.initialLayers.keys());
     drag.altDuplicateBase = {

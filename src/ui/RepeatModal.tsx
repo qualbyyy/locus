@@ -67,8 +67,7 @@ function RepeatPreview({
     const cx = 90;
     const cy = 48;
     const items = Array.from({ length: safeCount }, (_, i) => {
-      const denom = Math.abs(sweep) >= 359 ? safeCount : Math.max(1, safeCount - 1);
-      const angle = ((sweep * i) / denom - 90) * (Math.PI / 180);
+      const angle = ((sweep * i) / safeCount - 90) * (Math.PI / 180);
       return {
         x: cx + Math.cos(angle) * r,
         y: cy + Math.sin(angle) * r,
@@ -189,6 +188,7 @@ export function RepeatModal({ open, selectedIds, onClose, onApplied }: RepeatMod
             <button
               key={id}
               type="button"
+              aria-pressed={active}
               onClick={() => setMode(id)}
               className={`ui-focus-ring flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2 text-[12px] font-medium transition-colors ${
                 active

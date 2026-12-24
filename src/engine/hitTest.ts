@@ -211,7 +211,13 @@ export function findTopLayerAtPoint(
     if (!layer.visible || (!includeLocked && layer.locked)) continue;
     if (opts?.deep) {
       const path = findLayerPath(state.scene.layers, layer.id);
-      if (path && path.some((n) => !n.visible)) continue;
+      if (
+        path &&
+        (path.some((n) => !n.visible) ||
+          (!includeLocked && path.some((n) => n.locked)))
+      ) {
+        continue;
+      }
     }
     if (predicate && !predicate(layer)) continue;
     if (layer.type === 'path' || layer.type === 'group') continue;

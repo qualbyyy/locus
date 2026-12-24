@@ -32,5 +32,32 @@ describe('printCalculator', () => {
     expect(evaluateImageDpi(3000, 2000, 210, 140).verdict).toBe('excellent');
     expect(evaluateImageDpi(1500, 1000, 210, 140).verdict).toBe('acceptable');
     expect(evaluateImageDpi(600, 400, 210, 140).verdict).toBe('low');
+    // Unrounded boundary check: 299.6 DPI must NOT be classified as >= 300.
+    expect(evaluateImageDpi(2996, 2000, 254, 169).verdict).toBe('acceptable');
+    expect(evaluateImageDpi(1000, 1000, 0, 100).verdict).toBe('low');
+  });
+
+  it('avoids floating-point loss on tight imposition fits and rejects zero item sizes', () => {
+    const tight = calculateImposition({
+      sheetWidthMm: 297,
+      sheetHeightMm: 100,
+      itemWidthMm: 148.3,
+      itemHeightMm: 50,
+      bleedMm: 0,
+      gapMm: 0.4,
+      sheetMarginMm: 0,
+    });
+    expect(tight.cols).toBe(2);
+
+    const zeroItem = calculateImposition({
+      sheetWidthMm: 450,
+      sheetHeightMm: 320,
+      itemWidthMm: 0,
+      itemHeightMm: 50,
+      bleedMm: 3,
+      gapMm: 2,
+      sheetMarginMm: 5,
+    });
+    expect(zeroItem.count).toBe(0);
   });
 });

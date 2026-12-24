@@ -22,9 +22,9 @@ const STEP_LABELS: Record<MacroStep['kind'], string> = {
   uppercaseSelectedText: 'ПРОПИСНЫЕ (выделенное)',
   selectAll: 'Выделить всё',
   deselect: 'Снять выделение',
-  align: 'Выровнять',
-  distribute: 'Распределить',
-  group: 'Сгруппировать',
+  align: 'Выровнять по центру артборда',
+  distribute: 'Распределить по горизонтали (3+)',
+  group: 'Сгруппировать (2+)',
 };
 
 export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
@@ -82,9 +82,10 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
       }
     >
       {creating && (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-paper-accent/40 bg-[var(--bg-field)] p-3">
+        <div className="flex shrink-0 flex-col gap-2.5 rounded-xl border border-paper-accent/40 bg-[var(--bg-field)] p-3">
           <input
             type="text"
+            aria-label="Название действия"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Название действия (например: Подготовить заголовок)"
@@ -92,6 +93,7 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
           />
           <input
             type="text"
+            aria-label="Описание действия"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Короткое описание (необязательно)"
@@ -99,6 +101,7 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
           />
           <div className="flex items-center gap-2">
             <select
+              aria-label="Тип шага макроса"
               value={stepKind}
               onChange={(e) => setStepKind(e.target.value as MacroStep['kind'])}
               className="ui-focus-ring h-8 flex-1 rounded-lg border border-paper-border bg-paper-panel px-2 text-[12px] text-paper-ink"
@@ -120,7 +123,19 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
                   key={idx}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-paper-panel px-2 py-0.5 text-[11px] text-paper-ink"
                 >
-                  {idx + 1}. {STEP_LABELS[s.kind]}
+                  <span>
+                    {idx + 1}. {STEP_LABELS[s.kind]}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Удалить шаг ${idx + 1}`}
+                    onClick={() =>
+                      setDraftSteps((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="ml-0.5 rounded px-0.5 text-paper-muted hover:text-paper-danger"
+                  >
+                    ×
+                  </button>
                 </span>
               ))}
             </div>
@@ -148,7 +163,7 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
         </div>
       )}
 
-      <div className="flex flex-col divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/50">
+      <div className="flex shrink-0 flex-col divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/50">
         {allMacros.map((macro) => (
           <div key={macro.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
             <div className="min-w-0">

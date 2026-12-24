@@ -113,67 +113,69 @@ export function SettingsWorkspaceView({
       className="grid w-full max-w-[920px] grid-cols-1 items-start gap-6 md:grid-cols-[168px_minmax(0,1fr)] lg:grid-cols-[184px_minmax(0,680px)] lg:gap-8"
     >
       {/* Frameless sticky vertical navigation aligned to the header's left axis */}
-      <nav
-        role="tablist"
-        aria-orientation="vertical"
-        aria-label="Разделы настроек"
-        className="flex flex-row gap-1 overflow-x-auto md:sticky md:top-6 md:flex-col md:overflow-visible"
-      >
-        {visibleTabs.map(({ id, label, Icon }, idx) => {
-          const active = currentTab === id;
-          return (
-            <button
-              key={id}
-              ref={(el) => {
-                tabRefs.current[idx] = el;
-              }}
-              id={`settings-tab-${id}`}
-              role="tab"
-              aria-selected={active}
-              aria-controls={`settings-panel-${id}`}
-              tabIndex={active ? 0 : -1}
-              type="button"
-              onClick={() => selectTab(id)}
-              onKeyDown={(e) => {
-                let targetIdx: number | null = null;
-                if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-                  targetIdx = (idx + 1) % visibleTabs.length;
-                } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-                  targetIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
-                } else if (e.key === 'Home') {
-                  targetIdx = 0;
-                } else if (e.key === 'End') {
-                  targetIdx = visibleTabs.length - 1;
-                }
-                if (targetIdx !== null) {
-                  e.preventDefault();
-                  const nextTab = visibleTabs[targetIdx];
-                  if (nextTab) {
-                    selectTab(nextTab.id);
-                    tabRefs.current[targetIdx]?.focus();
+      <div className="flex flex-col gap-3 md:sticky md:top-6 md:self-start">
+        <nav
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Разделы настроек"
+          className="flex flex-row gap-1 overflow-x-auto md:flex-col md:overflow-visible"
+        >
+          {visibleTabs.map(({ id, label, Icon }, idx) => {
+            const active = currentTab === id;
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`settings-tab-${id}`}
+                role="tab"
+                aria-selected={active}
+                aria-controls={active ? `settings-panel-${id}` : undefined}
+                tabIndex={active ? 0 : -1}
+                type="button"
+                onClick={() => selectTab(id)}
+                onKeyDown={(e) => {
+                  let targetIdx: number | null = null;
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                    targetIdx = (idx + 1) % visibleTabs.length;
+                  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                    targetIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
+                  } else if (e.key === 'Home') {
+                    targetIdx = 0;
+                  } else if (e.key === 'End') {
+                    targetIdx = visibleTabs.length - 1;
                   }
-                }
-              }}
-              className={`ui-focus-ring flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-left text-[12.5px] font-medium transition-colors ${
-                active
-                  ? 'bg-ui-control text-paper-ink'
-                  : 'text-paper-muted hover:bg-ui-control/50 hover:text-paper-ink'
-              }`}
-            >
-              <Icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? 'text-paper-accent' : 'text-paper-muted'
+                  if (targetIdx !== null) {
+                    e.preventDefault();
+                    const nextTab = visibleTabs[targetIdx];
+                    if (nextTab) {
+                      selectTab(nextTab.id);
+                      tabRefs.current[targetIdx]?.focus();
+                    }
+                  }
+                }}
+                className={`ui-focus-ring flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-left text-[12.5px] font-medium transition-colors ${
+                  active
+                    ? 'bg-ui-control text-paper-ink'
+                    : 'text-paper-muted hover:bg-ui-control/50 hover:text-paper-ink'
                 }`}
-                strokeWidth={1.85}
-              />
-              <span className="truncate">{label}</span>
-            </button>
-          );
-        })}
-        <p className="hidden px-2.5 pt-3 text-[11px] leading-snug text-paper-muted md:block">
+              >
+                <Icon
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    active ? 'text-paper-accent' : 'text-paper-muted'
+                  }`}
+                  strokeWidth={1.85}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <p className="hidden px-2.5 text-[11px] leading-snug text-paper-muted md:block">
           Настройки сохраняются автоматически · Ctrl+,
         </p>
-      </nav>
+      </div>
 
       {/* Clean right content area aligned left */}
       <div

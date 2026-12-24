@@ -518,6 +518,7 @@ html[data-motion="off"] *::after {
     overflow: hidden;
     overscroll-behavior: none;
     touch-action: pan-x pan-y;
+    -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;
     -webkit-font-smoothing: antialiased;

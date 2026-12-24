@@ -221,6 +221,10 @@ export function TopBar({
   useEffect(() => {
     if (!layoutMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        setExportMenuOpen(false);
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -253,6 +257,10 @@ export function TopBar({
       getItems()[0]?.focus();
     });
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        setExportMenuOpen(false);
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -598,11 +606,11 @@ export function TopBar({
         <div className={CAPSULE_CLS}>
         {classroomMode && (
           <span
-            title="Включён учебный режим (без ИИ)"
-            className="hidden h-7 items-center gap-1 rounded-lg bg-ui-control px-2 text-[11px] font-medium text-paper-muted xl:flex"
+            title={courseLabel ? `${courseLabel} — учебный режим (без ИИ)` : 'Включён учебный режим (без ИИ)'}
+            className="hidden h-7 max-w-[180px] items-center gap-1 rounded-lg bg-ui-control px-2 text-[11px] font-medium text-paper-muted xl:flex"
           >
-            <GraduationCap className="h-3.5 w-3.5 text-paper-accent" strokeWidth={1.75} />
-            <span className="whitespace-nowrap">{courseLabel || 'Учебный режим'}</span>
+            <GraduationCap className="h-3.5 w-3.5 shrink-0 text-paper-accent" strokeWidth={1.75} />
+            <span className="truncate">{courseLabel || 'Учебный режим'}</span>
           </span>
         )}
 
@@ -955,18 +963,6 @@ export function TopBar({
                   <Download className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
                   <span className="flex-1 truncate">PNG / JPG / WebP…</span>
                   <span className="text-[10px] text-paper-muted">Ctrl+Shift+E</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setExportMenuOpen(false);
-                    menuActions.onOpenRasterExport('webp');
-                  }}
-                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
-                >
-                  <FileImage className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
-                  <span className="flex-1 truncate">Экспорт в WebP…</span>
                 </button>
                 <button
                   type="button"

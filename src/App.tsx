@@ -455,7 +455,7 @@ export function App() {
     openBlendModal: () => modals.setBlendModalOpen(true),
     openPrintCalc: () => modals.setPrintCalcOpen(true),
     openMacrosModal: () => modals.setMacrosModalOpen(true),
-    openClassroomConfig: () => modals.setClassroomConfigOpen(true),
+    openClassroomConfig: IS_WEB_DEMO ? undefined : () => modals.setClassroomConfigOpen(true),
     openFindReplace: () => modals.setFindReplaceOpen(true),
     openRecolor: () => modals.setRecolorOpen(true),
     handlePlaceImage: fileHandlers.handlePlaceImage,

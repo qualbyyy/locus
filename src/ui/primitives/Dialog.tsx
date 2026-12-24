@@ -74,7 +74,15 @@ export function Dialog({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (!dismissOnEscapeRef.current || busyRef.current) return;
+        if (!dismissOnEscapeRef.current || busyRef.current || event.defaultPrevented) return;
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement
+        ) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();

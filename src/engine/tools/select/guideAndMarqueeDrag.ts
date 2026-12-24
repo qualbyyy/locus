@@ -166,7 +166,8 @@ export function finishMarqueeDrag(
   const intersectMode = drag.intersectMode;
   reset(ctx);
 
-  if (rect && (rect.width > 2 || rect.height > 2)) {
+  const minMarqueeWorld = 3 / Math.max(0.05, ctx.scope.view.zoom);
+  if (rect && (rect.width > minMarqueeWorld || rect.height > minMarqueeWorld)) {
     const state = useEditorStore.getState();
     const scopeLayers = getScopeLayers(state.scene.layers, state.editingGroupId);
     const scopeM = getScopeWorldMatrix(state.scene.layers, state.editingGroupId);
