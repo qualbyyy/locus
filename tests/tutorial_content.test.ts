@@ -11,10 +11,10 @@ import { TUTORIAL_TARGETS } from '../src/tutorial/targets';
 import { SHORTCUT_DEFINITIONS } from '../src/core/shortcuts';
 
 describe('tutorial/content', () => {
-  it('has 13 chapters, at least 24 lessons and 60 steps', () => {
-    expect(TUTORIAL_CHAPTERS).toHaveLength(13);
-    expect(TUTORIAL_STATS.lessons).toBeGreaterThanOrEqual(28);
-    expect(TUTORIAL_STATS.steps).toBeGreaterThanOrEqual(75);
+  it('has 14 chapters, at least 24 lessons and 60 steps', () => {
+    expect(TUTORIAL_CHAPTERS).toHaveLength(14);
+    expect(TUTORIAL_STATS.lessons).toBeGreaterThanOrEqual(32);
+    expect(TUTORIAL_STATS.steps).toBeGreaterThanOrEqual(88);
   });
 
   it('uses unique ids everywhere', () => {

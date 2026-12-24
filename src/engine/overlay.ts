@@ -1,6 +1,7 @@
-import { findLayerById, flattenLayers } from '../core/layerTree';
+import { findLayerById, flattenLayers, getParentWorldMatrix } from '../core/layerTree';
 import { computeCombinedWorldBBox } from '../core/math';
 import type { Layer, PathLayer } from '../core/types';
+import { resolveLayerWorldBBox } from './geometryBounds';
 import { renderCropOverlay } from './overlay/cropOverlay';
 import { renderRedlinesOverlay } from './overlay/redlinesOverlay';
 import {
@@ -145,8 +146,9 @@ export function renderOverlay(
       ) {
         const hovered = layersById.get(state.hoveredLayerId);
         if (hovered && hovered.visible && !hovered.locked) {
-          const hoveredBox = computeCombinedWorldBBox(
-            [hovered],
+          const hoveredBox = resolveLayerWorldBBox(
+            hovered,
+            getParentWorldMatrix(state.scene.layers, hovered.id),
             state.scene.layers
           );
           if (hoveredBox && hoveredBox.width > 0 && hoveredBox.height > 0) {
