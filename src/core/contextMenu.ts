@@ -13,13 +13,16 @@ export type ContextMenuActionId =
   | 'cut'
   | 'copy'
   | 'copySvg'
+  | 'copyPng'
   | 'exportSelection'
   | 'duplicate'
   | 'delete'
   | 'group'
   | 'ungroup'
+  | 'bringToFront'
   | 'bringForward'
   | 'sendBackward'
+  | 'sendToBack'
   | 'recolor'
   | 'ai'
   | 'toolbarLeft'
@@ -63,6 +66,7 @@ export const CONTEXT_MENU_ACTION_KINDS: Record<ContextMenuActionId, ContextMenuA
   cut: 'clipboard',
   copy: 'clipboard',
   copySvg: 'clipboard',
+  copyPng: 'clipboard',
   paste: 'clipboard',
   selectAll: 'selection',
   deselect: 'selection',
@@ -70,8 +74,10 @@ export const CONTEXT_MENU_ACTION_KINDS: Record<ContextMenuActionId, ContextMenuA
   delete: 'scene',
   group: 'scene',
   ungroup: 'scene',
+  bringToFront: 'scene',
   bringForward: 'scene',
   sendBackward: 'scene',
+  sendToBack: 'scene',
   recolor: 'scene',
   exportSelection: 'scene',
   ai: 'ai',
@@ -171,6 +177,7 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
       { id: 'cut', label: 'Вырезать' },
       { id: 'copy', label: 'Копировать' },
       { id: 'copySvg', label: 'Копировать как SVG' },
+      { id: 'copyPng', label: 'Копировать как PNG' },
       { id: 'duplicate', label: 'Дублировать' },
       { id: 'delete', label: 'Удалить', separatorBefore: true },
       { id: 'group', label: 'Сгруппировать', separatorBefore: true },
@@ -181,8 +188,10 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
           : target.hasCompoundPathSelected
             ? [{ id: 'ungroup' as const, label: 'Разгруппировать контуры' }]
             : []),
-      { id: 'bringForward', label: 'Переместить вперёд', separatorBefore: true },
+      { id: 'bringToFront', label: 'На передний план', separatorBefore: true },
+      { id: 'bringForward', label: 'Переместить вперёд' },
       { id: 'sendBackward', label: 'Переместить назад' },
+      { id: 'sendToBack', label: 'На задний план' },
       { id: 'recolor', label: 'Перекрасить макет…', separatorBefore: true },
       { id: 'exportSelection', label: 'Экспорт выделенного (PNG/JPG/WebP)…' },
       ...(target.aiDisabled

@@ -410,9 +410,13 @@ export function InspectorText({
           <SegmentedButton
             active={false}
             label="«—»"
-            title="Типограф: кавычки «ёлочки», тире — и неразрывные пробелы"
+            title="Типограф: кавычки «ёлочки», тире — и неразрывные пробелы (к выделенному фрагменту или всему тексту)"
             onClick={() => {
-              const next = applyRussianTypograf(layer.content);
+              const next = activeRange
+                ? `${layer.content.slice(0, rangeStart)}${applyRussianTypograf(
+                    layer.content.slice(rangeStart, rangeEnd)
+                  )}${layer.content.slice(rangeEnd)}`
+                : applyRussianTypograf(layer.content);
               if (next !== layer.content) {
                 onUpdateLayers([layer.id], { content: next });
               }

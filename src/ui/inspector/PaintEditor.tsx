@@ -11,6 +11,7 @@ import {
   type CmykColor,
 } from '../../core/colorCmyk';
 import { addColorSwatch, removeColorSwatch, updateGlobalSwatch } from '../../core/commands';
+import { pushRecentColor, useRecentColorsStore } from '../../core/recentColors';
 import { useEditorStore } from '../../core/store';
 import { clamp } from '../../core/math';
 import {
@@ -64,6 +65,43 @@ export function collectDocumentColors(scene: Scene, maxColors = 16): string[] {
     addUniqueColor(seen, scene.background, maxColors);
   }
   return Array.from(seen).slice(0, maxColors);
+}
+
+export function RecentColorSwatches({
+  activeColor,
+  onSelect,
+}: {
+  activeColor?: string | null;
+  onSelect: (hex: string) => void;
+}) {
+  const colors = useRecentColorsStore((s) => s.colors);
+  if (colors.length === 0) return null;
+  const activeNormalized = activeColor?.toLowerCase() ?? null;
+
+  return (
+    <div className="mt-1.5 flex flex-col gap-1">
+      <span className="text-[10px] text-paper-muted">Недавние</span>
+      <div className="flex flex-wrap gap-1">
+        {colors.map((hex) => {
+          const isCurrent = activeNormalized === hex;
+          return (
+            <button
+              key={hex}
+              type="button"
+              title={`Применить ${hex}`}
+              onClick={() => onSelect(hex)}
+              style={{ backgroundColor: hex }}
+              className={`h-4 w-4 rounded-sm border transition-transform hover:scale-110 ${
+                isCurrent
+                  ? 'border-paper-accent ring-1 ring-paper-accent'
+                  : 'border-paper-border'
+              }`}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function DocumentColorSwatches({
@@ -425,12 +463,28 @@ export function PaintEditor({
             )}
           </div>
         )}
+        <RecentColorSwatches
+          activeColor={value}
+          onSelect={(hex) => {
+            pushRecentColor(hex);
+            onChange(hex);
+          }}
+        />
         <DocumentColorSwatches
           colors={documentColors}
           activeColor={value}
-          onSelect={onChange}
+          onSelect={(hex) => {
+            pushRecentColor(hex);
+            onChange(hex);
+          }}
         />
-        <GlobalSwatchesSection activeColor={value} onSelect={onChange} />
+        <GlobalSwatchesSection
+          activeColor={value}
+          onSelect={(hex) => {
+            pushRecentColor(hex);
+            onChange(hex);
+          }}
+        />
       </div>
     );
   }

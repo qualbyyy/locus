@@ -48,6 +48,7 @@ import {
   type ContextMenuActionId,
 } from '../core/contextMenu';
 import { findLayerById, flattenLayers, getParentGroupId } from '../core/layerTree';
+import { rasterizeSceneToBytes } from '../export/rasterize';
 import { useSettingsStore, type AppSettings } from '../core/settings';
 import { useEditorStore } from '../core/store';
 import { useDocumentTabsStore } from '../core/documentTabs';
@@ -806,6 +807,46 @@ export function useCanvasCommands({
         case 'copySvg':
           handleCopySvg(ids);
           return;
+        case 'copyPng': {
+          const targetIds = ids.length > 0 ? ids : useEditorStore.getState().selectedIds;
+          const scene = useEditorStore.getState().scene;
+          const artboardId = useEditorStore.getState().activeArtboardId ?? undefined;
+          void (async () => {
+            try {
+              const { bytes } = await rasterizeSceneToBytes(scene, {
+                format: 'png',
+                scale: 2,
+                quality: 1,
+                transparent: targetIds.length > 0,
+                backgroundColor: scene.background || '#ffffff',
+                scope: targetIds.length > 0 ? 'selection' : 'artboard',
+                selectedIds: targetIds.length > 0 ? targetIds : undefined,
+                artboardId: targetIds.length > 0 ? undefined : artboardId,
+              });
+              if (
+                typeof ClipboardItem !== 'undefined' &&
+                navigator.clipboard?.write
+              ) {
+                const copyBuf = new ArrayBuffer(bytes.byteLength);
+                new Uint8Array(copyBuf).set(bytes);
+                const blob = new Blob([copyBuf], { type: 'image/png' });
+                await navigator.clipboard.write([
+                  new ClipboardItem({ 'image/png': blob }),
+                ]);
+                showNotice('PNG скопирован в буфер обмена (2×)');
+              } else {
+                showNotice('Буфер обмена не поддерживает вставку PNG в этом браузере');
+              }
+            } catch (err) {
+              showNotice(
+                err instanceof Error
+                  ? `Не удалось скопировать PNG: ${err.message}`
+                  : 'Не удалось скопировать PNG'
+              );
+            }
+          })();
+          return;
+        }
         case 'exportSelection':
           handleExportSelectionRaster(ids);
           return;
@@ -838,6 +879,13 @@ export function useCanvasCommands({
         case 'ungroup':
           handleUngroupLayers(ids);
           return;
+        case 'bringToFront':
+          if (ids.length > 0) {
+            runCommandBatch(() => {
+              ids.forEach((id) => reorderLayer(id, 'front'));
+            });
+          }
+          return;
         case 'bringForward':
           if (ids.length > 0) {
             runCommandBatch(() => {
@@ -849,6 +897,13 @@ export function useCanvasCommands({
           if (ids.length > 0) {
             runCommandBatch(() => {
               ids.forEach((id) => reorderLayer(id, 'backward'));
+            });
+          }
+          return;
+        case 'sendToBack':
+          if (ids.length > 0) {
+            runCommandBatch(() => {
+              ids.forEach((id) => reorderLayer(id, 'back'));
             });
           }
           return;
