@@ -26,6 +26,7 @@ export interface OverlayExtras {
   shapeDraft?: ShapeDraftOverlay | null;
   shapeBuilder?: ShapeBuilderOverlay | null;
   freehandDraft?: FreehandDraftOverlay | null;
+  hoveredLayerId?: string | null;
   hoveredMaskId?: string | null;
   hoveredTextPathId?: string | null;
   redlineTarget?: BBox | null;

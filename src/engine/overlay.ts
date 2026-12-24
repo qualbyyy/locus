@@ -138,6 +138,31 @@ export function renderOverlay(
         accentHex
       );
     } else if (state.activeTool === 'select') {
+      if (
+        state.hoveredLayerId &&
+        !state.dragLodActive &&
+        !selectedSet.has(state.hoveredLayerId)
+      ) {
+        const hovered = layersById.get(state.hoveredLayerId);
+        if (hovered && hovered.visible && !hovered.locked) {
+          const hoveredBox = computeCombinedWorldBBox(
+            [hovered],
+            state.scene.layers
+          );
+          if (hoveredBox && hoveredBox.width > 0 && hoveredBox.height > 0) {
+            const hoverRect = new scope.Path.Rectangle({
+              point: [hoveredBox.x, hoveredBox.y],
+              size: [hoveredBox.width, hoveredBox.height],
+              strokeColor: new scope.Color(accentHex),
+              strokeWidth: 1.25 / zoom,
+              fillColor: null,
+              guide: true,
+            });
+            hoverRect.opacity = 0.65;
+            overlayLayer.addChild(hoverRect);
+          }
+        }
+      }
       renderSelectOverlay(
         scope,
         overlayLayer,

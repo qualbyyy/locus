@@ -167,6 +167,7 @@ type DragMode =
 export function createSelectTool(): CanvasToolController {
   let drag: DragMode | null = null;
   let draftOverrides = new Map<string, Partial<Layer>>();
+  let lastHoveredLayerId: string | null = null;
   let lastHoveredMaskId: string | null = null;
   let lastRedlineTarget: BBox | null = null;
   let suppressCropEnterUntil = 0;
@@ -176,6 +177,7 @@ export function createSelectTool(): CanvasToolController {
   const reset = (ctx?: ToolContext) => {
     drag = null;
     draftOverrides = new Map();
+    lastHoveredLayerId = null;
     lastHoveredMaskId = null;
     lastRedlineTarget = null;
     pendingNarrowSelectId = null;
@@ -186,6 +188,7 @@ export function createSelectTool(): CanvasToolController {
         draftOverrides: undefined,
         dragLodActive: false,
         marquee: null,
+        hoveredLayerId: null,
         hoveredMaskId: null,
         redlineTarget: null,
         guides: null,
@@ -712,7 +715,15 @@ export function createSelectTool(): CanvasToolController {
     onMouseMove(event: ToolPointerEvent, ctx: ToolContext) {
       if (drag) return;
       const state = useEditorStore.getState();
-      const hitLayer = findTopLayerAtPoint(ctx, event.point);
+      const deepHover = event.metaKey || event.ctrlKey;
+      const hitLayer = findTopLayerAtPoint(
+        ctx,
+        event.point,
+        undefined,
+        deepHover ? { deep: true } : undefined
+      );
+      const nextHoveredLayerId =
+        hitLayer && !state.selectedIds.includes(hitLayer.id) ? hitLayer.id : null;
       let nextHoveredMaskId: string | null = null;
       if (hitLayer) {
         if (hitLayer.type === 'path' && hitLayer.isClipMask) {
@@ -750,10 +761,16 @@ export function createSelectTool(): CanvasToolController {
             nextRedlineTarget.width !== lastRedlineTarget.width ||
             nextRedlineTarget.height !== lastRedlineTarget.height));
 
-      if (nextHoveredMaskId !== lastHoveredMaskId || redlineChanged) {
+      if (
+        nextHoveredLayerId !== lastHoveredLayerId ||
+        nextHoveredMaskId !== lastHoveredMaskId ||
+        redlineChanged
+      ) {
+        lastHoveredLayerId = nextHoveredLayerId;
         lastHoveredMaskId = nextHoveredMaskId;
         lastRedlineTarget = nextRedlineTarget;
         ctx.redrawOverlay({
+          hoveredLayerId: nextHoveredLayerId,
           hoveredMaskId: nextHoveredMaskId,
           redlineTarget: nextRedlineTarget,
         });

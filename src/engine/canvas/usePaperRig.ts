@@ -441,6 +441,7 @@ export function usePaperRig({
         shapeDraft: overlayExtrasRef.current.shapeDraft,
         shapeBuilder: overlayExtrasRef.current.shapeBuilder,
         freehandDraft: overlayExtrasRef.current.freehandDraft,
+        hoveredLayerId: overlayExtrasRef.current.hoveredLayerId,
         hoveredMaskId: overlayExtrasRef.current.hoveredMaskId,
         hoveredTextPathId: overlayExtrasRef.current.hoveredTextPathId,
         editingTextCaret: overlayExtrasRef.current.editingTextCaret,
