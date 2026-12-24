@@ -99,15 +99,18 @@ export function PrintCalculatorModal({
       size="lg"
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>
-            Закрыть
-          </Button>
-          {onCreateArtboard && (
-            <Button variant="primary" size="md" onClick={handleCreate}>
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-              Создать артборд ({widthMm}×{heightMm} мм)
+          <span />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Закрыть
             </Button>
-          )}
+            {onCreateArtboard && (
+              <Button variant="primary" size="sm" onClick={handleCreate}>
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                Создать артборд ({widthMm}×{heightMm} мм)
+              </Button>
+            )}
+          </div>
         </>
       }
     >

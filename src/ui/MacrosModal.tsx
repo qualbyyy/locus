@@ -76,9 +76,12 @@ export function MacrosModal({ open, onClose, onExecuted }: MacrosModalProps) {
         )
       }
       footer={
-        <Button variant="ghost" size="md" onClick={onClose}>
-          Закрыть
-        </Button>
+        <>
+          <span />
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Закрыть
+          </Button>
+        </>
       }
     >
       {creating && (

@@ -4,7 +4,6 @@ import type { RuntimePolicy } from '../../core/runtimePolicy';
 import { saveFileBytes } from '../../platform/io';
 import { Button } from '../primitives/Button';
 import { Dialog } from '../primitives/Dialog';
-import { NumberField } from '../InspectorControls';
 import { ToggleRow } from '../settings/SettingsPrimitives';
 
 interface ClassroomConfigModalProps {
@@ -91,17 +90,20 @@ export function ClassroomConfigModal({
       size="lg"
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>
-            Закрыть
-          </Button>
-          <Button variant="secondary" size="md" onClick={() => void handleCopy()}>
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Скопировано' : 'Копировать JSON'}
-          </Button>
-          <Button variant="primary" size="md" onClick={() => void handleDownload()}>
-            <Download className="h-3.5 w-3.5" />
-            Скачать classroom.json
-          </Button>
+          <span />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Закрыть
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => void handleCopy()}>
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Скопировано' : 'Копировать JSON'}
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void handleDownload()}>
+              <Download className="h-3.5 w-3.5" />
+              Скачать classroom.json
+            </Button>
+          </div>
         </>
       }
     >
@@ -166,13 +168,21 @@ export function ClassroomConfigModal({
         </div>
         {examEnabled && (
           <div className="flex flex-col gap-1">
-            <span className="text-[11px] text-paper-muted">Длительность (мин)</span>
-            <NumberField
-              value={examMinutes}
+            <label htmlFor="classroom-exam-minutes" className="text-[11px] text-paper-muted">
+              Длительность (мин)
+            </label>
+            <input
+              id="classroom-exam-minutes"
+              type="number"
               min={5}
               max={720}
               step={5}
-              onCommit={setExamMinutes}
+              value={examMinutes}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isFinite(n)) setExamMinutes(n);
+              }}
+              className="ui-focus-ring h-8 rounded-lg border border-paper-border bg-[var(--bg-field)] px-2.5 text-[12px] text-paper-ink tabular-nums"
             />
           </div>
         )}

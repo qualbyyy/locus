@@ -167,17 +167,20 @@ export function RepeatModal({ open, selectedIds, onClose, onApplied }: RepeatMod
       size="md"
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            size="md"
-            disabled={selectedIds.length === 0}
-            onClick={handleApply}
-          >
-            Применить
-          </Button>
+          <span />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={selectedIds.length === 0}
+              onClick={handleApply}
+            >
+              Применить
+            </Button>
+          </div>
         </>
       }
     >

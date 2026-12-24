@@ -19,6 +19,7 @@
   --color-paper-danger: var(--text-danger);
 
   --font-ui: "Lytkin", "Golos Text", system-ui, sans-serif;
+  --font-sans: var(--font-ui);
   --font-display: "Lytkin", "Manrope", system-ui, sans-serif;
   --font-brand: "Unbounded", "Lytkin", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -527,6 +528,14 @@ html[data-motion="off"] *::after {
   #root * {
     -webkit-user-select: none;
     user-select: none;
+  }
+
+  input,
+  textarea,
+  select,
+  button,
+  optgroup {
+    font-family: inherit;
   }
 
   input,

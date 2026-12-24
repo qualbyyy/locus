@@ -56,17 +56,20 @@ export function BlendModal({ open, selectedIds, onClose, onApplied }: BlendModal
       size="sm"
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            size="md"
-            disabled={!validPair}
-            onClick={handleApply}
-          >
-            Создать переход
-          </Button>
+          <span />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!validPair}
+              onClick={handleApply}
+            >
+              Создать переход
+            </Button>
+          </div>
         </>
       }
     >
