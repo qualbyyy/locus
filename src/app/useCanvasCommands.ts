@@ -50,6 +50,7 @@ import {
 import { findLayerById, flattenLayers, getParentGroupId } from '../core/layerTree';
 import { useSettingsStore, type AppSettings } from '../core/settings';
 import { useEditorStore } from '../core/store';
+import { useDocumentTabsStore } from '../core/documentTabs';
 import type {
   Artboard,
   DocumentUnit,
@@ -312,6 +313,9 @@ export function useCanvasCommands({
 
   const handleRestoreDraft = useCallback(
     (draftScene: Scene) => {
+      useDocumentTabsStore
+        .getState()
+        .prepareSlotForIncomingDocument(null, canvasRef.current?.getViewportCamera() ?? null);
       loadScene(draftScene);
       useEditorStore.getState().setDirty(true);
       useTutorialStore.getState().closeAcademy();
@@ -352,6 +356,9 @@ export function useCanvasCommands({
       useTaskStore.getState().closeTask();
       useReviewStore.getState().closeReview();
       useTutorialStore.getState().closeAcademy();
+      useDocumentTabsStore
+        .getState()
+        .prepareSlotForIncomingDocument(null, canvasRef.current?.getViewportCamera() ?? null);
       resetDocument(opts);
       setIsHomeOpen(false);
       requestAnimationFrame(() => {

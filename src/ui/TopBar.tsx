@@ -1,47 +1,32 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignStartHorizontal,
-  AlignStartVertical,
+  ChevronDown,
   ClipboardCheck,
-  Combine,
   Copy,
   Download,
-  Folder,
-  Frame,
+  FileArchive,
+  FileCode2,
+  FileImage,
   GraduationCap,
-  Group,
-  Image as ImageIcon,
-  LayoutGrid,
   Lock,
   Minus,
   Monitor,
   PanelLeft,
+  Plus,
+  Printer,
   Redo2,
   RotateCcw,
-  Scissors,
   Settings,
-  Shapes,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Spline,
   Square,
-  SquaresIntersect,
-  SquaresSubtract,
-  SquaresUnite,
-  Type,
   Undo2,
-  Ungroup,
   X,
 } from 'lucide-react';
 import { useAiTaskStore } from '../ai/taskStore';
 import { useEditorStore } from '../core/store';
 import { APP_INFO } from '../core/appInfo';
-import type { AlignMode } from '../core/commands';
 import {
   UI_SCALE_DEFAULT,
   UI_SCALE_MAX,
@@ -50,9 +35,7 @@ import {
   type PanelArrangement,
   type UiScale,
 } from '../core/settings';
-import type { Layer, SmartShapePreset, ToolType } from '../core/types';
 import { Slider } from './controls';
-import type { BooleanOp } from '../engine/booleans';
 import { isTauri } from '../platform/io';
 import {
   closeAppWindow,
@@ -70,9 +53,21 @@ export interface ActiveTaskSummary {
   isPanelOpen: boolean;
 }
 
+export interface TopBarDocumentTab {
+  id: string;
+  name: string;
+  isDirty: boolean;
+  currentFilePath: string | null;
+}
+
 interface TopBarProps {
   documentName: string;
   isDirty: boolean;
+  documentTabs?: TopBarDocumentTab[];
+  activeTabId?: string;
+  onSelectTab?: (tabId: string) => void;
+  onCloseTab?: (tabId: string) => void;
+  onNewTab?: () => void;
   zoomPercent?: number;
   canUndo: boolean;
   canRedo: boolean;
@@ -108,94 +103,14 @@ interface TopBarProps {
   showInspector?: boolean;
   onToggleInspector?: () => void;
   onResetLayout?: () => void;
-  selectedCount?: number;
-  hasGroupSelected?: boolean;
-  hasTextSelected?: boolean;
-  canBoolean?: boolean;
-  artboardSummary?: string;
-  onFocusArtboard?: () => void;
-  onGroup?: () => void;
-  onUngroup?: () => void;
-  onCreateClipMask?: () => void;
-  onConvertToOutlines?: () => void;
-  onBooleanOp?: (op: BooleanOp) => void;
-  onAlign?: (mode: AlignMode) => void;
-  onTidyUp?: () => void;
-  activeTool?: ToolType;
-  smartShapePreset?: SmartShapePreset;
-  textToolMode?: 'point' | 'path';
-  knifeToolMode?: 'knife' | 'scissors';
-  selectedObjectName?: string | null;
-  selectedObjectType?: Layer['type'] | null;
   panelsCollapsed?: boolean;
   onTogglePanelsCollapse?: () => void;
 }
 
-const CAPSULE_CLS =
-  'flex h-8 items-center gap-1';
+const CAPSULE_CLS = 'flex h-8 items-center gap-1';
 
 const ICON_BTN_CLS =
-  'ui-press flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
-
-const SHAPE_PRESET_LABELS: Record<SmartShapePreset, string> = {
-  ellipse: 'Круг / Эллипс',
-  rect: 'Прямоугольник',
-  polygon: 'Многоугольник',
-  star: 'Звезда',
-  capsule: 'Капсула',
-  blob: 'Клякса',
-};
-
-function getToolStatusLabel(
-  tool: ToolType,
-  smartShapePreset: SmartShapePreset,
-  textToolMode: 'point' | 'path',
-  knifeToolMode: 'knife' | 'scissors'
-): string {
-  switch (tool) {
-    case 'blob':
-      return `Фигура · ${SHAPE_PRESET_LABELS[smartShapePreset]}`;
-    case 'text':
-      return textToolMode === 'path' ? 'Текст · По контуру' : 'Текст · Обычный';
-    case 'knife':
-      return knifeToolMode === 'scissors' ? 'Ножницы' : 'Нож';
-    case 'pencil':
-      return 'Карандаш';
-    case 'pen':
-      return 'Перо';
-    case 'line':
-      return 'Линия';
-    case 'node':
-      return 'Узлы';
-    case 'hand':
-      return 'Рука';
-    case 'zoom':
-      return 'Лупа';
-    case 'frame':
-      return 'Фрейм';
-    case 'shapeBuilder':
-      return 'Конструктор фигур';
-    case 'eyedropper':
-      return 'Пипетка';
-    default:
-      return 'Выбор';
-  }
-}
-
-function SelectedTypeIcon({ type }: { type: Layer['type'] | null | undefined }) {
-  switch (type) {
-    case 'text':
-      return <Type className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
-    case 'image':
-      return <ImageIcon className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
-    case 'group':
-      return <Folder className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
-    case 'frame':
-      return <Frame className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
-    default:
-      return <Shapes className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />;
-  }
-}
+  'ui-press ui-focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink disabled:opacity-35 disabled:hover:bg-transparent';
 
 const ZoomPercentButton = memo(function ZoomPercentButton({
   overrideZoom,
@@ -222,6 +137,11 @@ const ZoomPercentButton = memo(function ZoomPercentButton({
 export function TopBar({
   documentName,
   isDirty,
+  documentTabs,
+  activeTabId,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
   zoomPercent,
   canUndo,
   canRedo,
@@ -257,37 +177,26 @@ export function TopBar({
   showInspector = true,
   onToggleInspector,
   onResetLayout,
-  selectedCount = 0,
-  hasGroupSelected = false,
-  hasTextSelected = false,
-  canBoolean = false,
-  artboardSummary,
-  onGroup,
-  onUngroup,
-  onCreateClipMask,
-  onConvertToOutlines,
-  onBooleanOp,
-  onAlign,
-  onTidyUp,
-  activeTool = 'select',
-  smartShapePreset = 'ellipse',
-  textToolMode = 'point',
-  knifeToolMode = 'knife',
-  selectedObjectName = null,
-  selectedObjectType = null,
   panelsCollapsed = false,
   onTogglePanelsCollapse,
 }: TopBarProps) {
-  const showMultiSelectionBar = selectedCount >= 2;
   const aiRunning = useAiTaskStore((s) => s.status === 'running');
-  const [isEditingName, setIsEditingName] = useState(false);
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState(documentName);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [uiScalePreview, setUiScalePreview] = useState<number | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const desktopWindow = isTauri();
+
+  const resolvedTabs: TopBarDocumentTab[] =
+    documentTabs && documentTabs.length > 0
+      ? documentTabs
+      : [{ id: activeTabId ?? 'single', name: documentName, isDirty, currentFilePath: null }];
+  const resolvedActiveTabId = activeTabId ?? resolvedTabs[0].id;
 
   useEffect(() => {
     if (!desktopWindow) return;
@@ -331,18 +240,44 @@ export function TopBar({
   }, [layoutMenuOpen]);
 
   useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setExportMenuOpen(false);
+      }
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
     setDraftName(documentName);
   }, [documentName]);
+
+  useEffect(() => {
+    setEditingTabId(null);
+  }, [resolvedActiveTabId, isHomeOpen]);
 
   useEffect(() => {
     setUiScalePreview(null);
   }, [uiScale]);
 
   useEffect(() => {
-    if (isEditingName) {
+    if (editingTabId) {
       nameInputRef.current?.select();
     }
-  }, [isEditingName]);
+  }, [editingTabId]);
 
   const commitName = () => {
     const trimmed = draftName.trim();
@@ -351,135 +286,252 @@ export function TopBar({
     } else {
       setDraftName(documentName);
     }
-    setIsEditingName(false);
+    setEditingTabId(null);
   };
+
+  const renderAttachedTabsStrip = () => (
+    <div
+      data-tour="topbar.document"
+      className="flex h-full min-w-0 flex-1 items-end overflow-hidden"
+    >
+      <div
+        role="tablist"
+        aria-label="Открытые документы"
+        onWheel={(e) => {
+          const el = e.currentTarget;
+          if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.preventDefault();
+            el.scrollLeft += e.deltaY;
+          }
+        }}
+        onKeyDown={(e) => {
+          if (editingTabId || !onSelectTab || resolvedTabs.length < 2) return;
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const idx = resolvedTabs.findIndex((t) => t.id === resolvedActiveTabId);
+          if (idx === -1) return;
+          e.preventDefault();
+          const nextIdx =
+            e.key === 'ArrowRight'
+              ? (idx + 1) % resolvedTabs.length
+              : (idx - 1 + resolvedTabs.length) % resolvedTabs.length;
+          onSelectTab(resolvedTabs[nextIdx].id);
+        }}
+        className="flex h-full min-w-0 max-w-full items-end gap-0.5 overflow-x-auto pt-[7px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {resolvedTabs.map((tab, index) => {
+          const isActive = !isHomeOpen && tab.id === resolvedActiveTabId;
+          const isEditingThis = isActive && editingTabId === tab.id;
+          const prevTab = index > 0 ? resolvedTabs[index - 1] : null;
+          const prevIsActive = Boolean(prevTab && !isHomeOpen && prevTab.id === resolvedActiveTabId);
+          const showLeftDivider = index > 0 && !isActive && !prevIsActive;
+
+          const tooltipLines = [tab.name];
+          if (tab.currentFilePath && tab.currentFilePath !== tab.name) {
+            tooltipLines.push(tab.currentFilePath);
+          }
+          const hints: string[] = [];
+          if (tab.isDirty) hints.push('не сохранено');
+          if (isActive) hints.push('двойной клик — переименовать');
+          if (onCloseTab) hints.push('средняя кнопка — закрыть');
+          if (hints.length > 0) tooltipLines.push(hints.join(' · '));
+
+          return (
+            <div key={tab.id} className="flex h-full shrink-0 items-end">
+              {showLeftDivider && (
+                <span className="mb-[10px] mr-0.5 h-3.5 w-px shrink-0 bg-[var(--border-subtle)]" />
+              )}
+              <div
+                role="tab"
+                tabIndex={isActive ? 0 : -1}
+                aria-selected={isActive}
+                title={tooltipLines.join('\n')}
+                onClick={() => {
+                  if (!isActive) {
+                    onSelectTab?.(tab.id);
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (isActive) {
+                    setDraftName(tab.name);
+                    setEditingTabId(tab.id);
+                  } else {
+                    onSelectTab?.(tab.id);
+                  }
+                }}
+                onAuxClick={(e) => {
+                  if (e.button === 1 && onCloseTab) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCloseTab(tab.id);
+                  }
+                }}
+                className={`group relative flex h-[37px] min-w-[92px] max-w-[196px] cursor-pointer select-none items-center gap-1.5 rounded-t-[9px] border border-b-0 pl-2.5 pr-1.5 text-[12px] font-medium transition-colors ${
+                  isActive
+                    ? 'z-10 border-[var(--border-subtle)] bg-[var(--bg-chrome)] text-paper-ink after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-[1px] after:h-[2px] after:bg-[var(--bg-chrome)]'
+                    : 'border-transparent bg-transparent text-paper-muted hover:bg-ui-control/55 hover:text-paper-ink'
+                }`}
+              >
+                {tab.isDirty && !isEditingThis && (
+                  <span
+                    aria-label="Несохранённые изменения"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-paper-accent"
+                  />
+                )}
+
+                {isEditingThis ? (
+                  <input
+                    ref={nameInputRef}
+                    type="text"
+                    value={draftName}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onBlur={commitName}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitName();
+                      } else if (e.key === 'Escape') {
+                        setDraftName(tab.name);
+                        setEditingTabId(null);
+                      }
+                    }}
+                    className="h-6 min-w-0 flex-1 rounded-md border border-paper-accent bg-ui-control px-1.5 text-[12px] font-medium text-paper-ink outline-none"
+                  />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-left">
+                    {tab.name}
+                  </span>
+                )}
+
+                {onCloseTab && !isEditingThis && (
+                  <button
+                    type="button"
+                    aria-label={`Закрыть вкладку ${tab.name}`}
+                    title="Закрыть вкладку (Ctrl+W, средняя кнопка)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+                  >
+                    <X
+                      className={`h-3 w-3 transition-opacity ${
+                        isActive
+                          ? 'opacity-55 group-hover:opacity-100'
+                          : 'opacity-0 group-hover:opacity-85'
+                      }`}
+                      strokeWidth={2}
+                    />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {onNewTab && (
+        <button
+          type="button"
+          aria-label="Новая вкладка"
+          title="Новая вкладка (Ctrl+T)"
+          onClick={onNewTab}
+          className="mb-[5.5px] ml-1 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+        >
+          <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+        </button>
+      )}
+
+      <div
+        data-tauri-drag-region={desktopWindow ? true : undefined}
+        onDoubleClick={() => {
+          if (desktopWindow) void toggleMaximizeAppWindow();
+        }}
+        className="min-w-3 flex-1 self-stretch"
+      />
+    </div>
+  );
 
   if (isHomeOpen) {
     return (
-      <header className="grid h-[44px] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
-        <div className="flex min-w-0 items-center justify-start self-stretch">
-          <div className={`${CAPSULE_CLS} min-w-0 max-w-full`}>
-            <MenuBar state={menuState} actions={menuActions} compact />
-          </div>
-          <div
-            data-tauri-drag-region={desktopWindow ? true : undefined}
-            onDoubleClick={() => {
-              if (desktopWindow) void toggleMaximizeAppWindow();
-            }}
-            className="min-w-4 flex-1 self-stretch"
-          />
+      <header className="flex h-[44px] shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-shell)] px-2">
+        <div className="flex h-full shrink-0 items-center gap-1">
+          <MenuBar state={menuState} actions={menuActions} compact />
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
         </div>
 
-        <div className="flex items-center justify-end gap-1.5">
-          <div className={CAPSULE_CLS}>
-            <button
-              type="button"
-              data-tour="topbar.settings"
-              aria-label="Настройки"
-              aria-pressed={isSettingsOpen}
-              onClick={onOpenSettings}
-              title="Настройки (Ctrl+,)"
-              className={`ui-press ui-focus-ring flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                isSettingsOpen
-                  ? 'ui-seg-active text-paper-ink'
-                  : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
-              }`}
-            >
-              <Settings className="h-4 w-4" strokeWidth={1.75} />
-            </button>
+        {renderAttachedTabsStrip()}
 
-            {desktopWindow && (
-              <>
-                <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    aria-label="Свернуть окно"
-                    title="Свернуть"
-                    onClick={() => void minimizeAppWindow()}
-                    className={ICON_BTN_CLS}
-                  >
-                    <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={isMaximized ? 'Восстановить окно' : 'Развернуть окно'}
-                    title={isMaximized ? 'Восстановить' : 'Развернуть'}
-                    onClick={() => {
-                      void toggleMaximizeAppWindow().then(setIsMaximized);
-                    }}
-                    className={ICON_BTN_CLS}
-                  >
-                    {isMaximized ? (
-                      <Copy className="h-3 w-3" strokeWidth={1.75} />
-                    ) : (
-                      <Square className="h-3 w-3" strokeWidth={1.75} />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Закрыть окно"
-                    title="Закрыть"
-                    onClick={() => void closeAppWindow()}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-paper-danger/20 hover:text-paper-danger"
-                  >
-                    <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+        <div className="flex h-full shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-tour="topbar.settings"
+            aria-label="Настройки"
+            aria-pressed={isSettingsOpen}
+            onClick={onOpenSettings}
+            title="Настройки (Ctrl+,)"
+            className={`ui-press ui-focus-ring flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+              isSettingsOpen
+                ? 'ui-seg-active text-paper-ink'
+                : 'text-paper-muted hover:bg-ui-control hover:text-paper-ink'
+            }`}
+          >
+            <Settings className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+
+          {desktopWindow && (
+            <>
+              <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-label="Свернуть окно"
+                  title="Свернуть"
+                  onClick={() => void minimizeAppWindow()}
+                  className={ICON_BTN_CLS}
+                >
+                  <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={isMaximized ? 'Восстановить окно' : 'Развернуть окно'}
+                  title={isMaximized ? 'Восстановить' : 'Развернуть'}
+                  onClick={() => {
+                    void toggleMaximizeAppWindow().then(setIsMaximized);
+                  }}
+                  className={ICON_BTN_CLS}
+                >
+                  {isMaximized ? (
+                    <Copy className="h-3 w-3" strokeWidth={1.75} />
+                  ) : (
+                    <Square className="h-3 w-3" strokeWidth={1.75} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Закрыть окно"
+                  title="Закрыть"
+                  onClick={() => void closeAppWindow()}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-paper-danger/20 hover:text-paper-danger"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </header>
     );
   }
 
   return (
-    <header className="grid h-[44px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)] px-2">
-      {/* Left: Locus Menu + Document Name + Undo/Redo */}
-      <div className="flex min-w-0 items-center justify-start self-stretch">
-        <div className={`${CAPSULE_CLS} min-w-0 max-w-full`}>
+    <header className="flex h-[44px] shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-shell)] px-2">
+      {/* Left: Locus Menu + Undo/Redo */}
+      <div className="flex h-full shrink-0 items-center gap-1">
         <MenuBar state={menuState} actions={menuActions} compact />
 
-        <span className="h-4 w-px shrink-0 bg-ui-border-soft" />
-
-        <div data-tour="topbar.document" className="flex min-w-0 shrink-0 items-center gap-1">
-          {isEditingName ? (
-            <input
-              ref={nameInputRef}
-              type="text"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              onBlur={commitName}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitName();
-                } else if (e.key === 'Escape') {
-                  setDraftName(documentName);
-                  setIsEditingName(false);
-                }
-              }}
-              className="h-7 w-[220px] rounded-lg border border-paper-accent bg-ui-control px-2 text-[12px] font-medium text-paper-ink outline-none lg:w-[260px]"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsEditingName(true)}
-              title="Нажмите, чтобы переименовать документ"
-              className="max-w-[230px] truncate rounded-lg px-2 py-1 text-[12px] font-medium text-paper-ink transition-colors hover:bg-ui-control lg:max-w-[280px]"
-            >
-              {documentName}
-            </button>
-          )}
-          {isDirty && (
-            <span
-              className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-paper-accent"
-              title="Есть несохранённые изменения"
-            />
-          )}
-        </div>
-
-        <span className="h-4 w-px shrink-0 bg-ui-border-soft" />
+        <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
 
         <div className="flex shrink-0 items-center gap-0.5">
           <button
@@ -503,231 +555,15 @@ export function TopBar({
             <Redo2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
-        </div>
-        <div
-          data-tauri-drag-region={desktopWindow ? true : undefined}
-          onDoubleClick={() => {
-            if (desktopWindow) void toggleMaximizeAppWindow();
-          }}
-          className="min-w-2 flex-1 self-stretch"
-        />
+
+        <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
       </div>
 
-      {/* Center: selection name/actions or active tool/artboard status */}
-      <div
-        data-tauri-drag-region={desktopWindow ? true : undefined}
-        onDoubleClick={() => {
-          if (desktopWindow) void toggleMaximizeAppWindow();
-        }}
-        className="flex items-center justify-center self-stretch"
-      >
-        {showMultiSelectionBar ? (
-          <div
-            onDoubleClick={(e) => e.stopPropagation()}
-            className={`${CAPSULE_CLS} animate-fade-in hidden md:flex`}
-          >
-            <span className="mr-1 rounded-md bg-ui-control px-2 py-0.5 text-[11px] font-medium text-paper-muted tabular-nums">
-              Выделено: {selectedCount}
-            </span>
-            <div className="flex items-center gap-0.5">
-              {onGroup && (
-                <button
-                  type="button"
-                  onClick={onGroup}
-                  title="Сгруппировать (Ctrl+G)"
-                  className={ICON_BTN_CLS}
-                >
-                  <Group className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-              )}
-              {hasGroupSelected && onUngroup && (
-                <button
-                  type="button"
-                  onClick={onUngroup}
-                  title="Разгруппировать (Ctrl+Shift+G)"
-                  className={ICON_BTN_CLS}
-                >
-                  <Ungroup className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-              )}
-              {onCreateClipMask && (
-                <button
-                  type="button"
-                  onClick={onCreateClipMask}
-                  title="Маска по форме"
-                  className={ICON_BTN_CLS}
-                >
-                  <Scissors className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-              )}
-              {hasTextSelected && onConvertToOutlines && (
-                <button
-                  type="button"
-                  onClick={onConvertToOutlines}
-                  title="Перевести текст в фигуры (Ctrl+Shift+O)"
-                  className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
-                >
-                  <Spline className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span className="hidden xl:inline">В фигуры</span>
-                </button>
-              )}
-              {canBoolean && onBooleanOp && (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-ui-border-soft" />
-                  <button
-                    type="button"
-                    onClick={() => onBooleanOp('unite')}
-                    title="Объединить (Unite)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <SquaresUnite className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onBooleanOp('subtract')}
-                    title="Вычесть (Subtract)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <SquaresSubtract className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onBooleanOp('intersect')}
-                    title="Пересечь (Intersect)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <SquaresIntersect className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onBooleanOp('exclude')}
-                    title="Исключить (Exclude)"
-                    className={ICON_BTN_CLS}
-                  >
-                    <Combine className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                </>
-              )}
-              {onAlign && (
-                <>
-                  <span className="mx-0.5 hidden h-4 w-px bg-ui-border-soft lg:block" />
-                  <div className="hidden items-center gap-0.5 lg:flex">
-                    <button
-                      type="button"
-                      onClick={() => onAlign('left')}
-                      title="Выровнять по левому краю"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignStartVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAlign('center')}
-                      title="Выровнять по центру (горизонталь)"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignCenterVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAlign('right')}
-                      title="Выровнять по правому краю"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignEndVertical className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAlign('top')}
-                      title="Выровнять по верхнему краю"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignStartHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAlign('middle')}
-                      title="Выровнять по центру (вертикаль)"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignCenterHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAlign('bottom')}
-                      title="Выровнять по нижнему краю"
-                      className={ICON_BTN_CLS}
-                    >
-                      <AlignEndHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </>
-              )}
-              {selectedCount >= 3 && onTidyUp && (
-                <button
-                  type="button"
-                  onClick={onTidyUp}
-                  title="Выровнять сеткой (Tidy Up)"
-                  className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-accent transition-colors hover:bg-ui-control"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span className="hidden xl:inline">Сеткой</span>
-                </button>
-              )}
-            </div>
-          </div>
-        ) : selectedCount === 1 && selectedObjectName ? (
-          <div
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="animate-fade-in hidden items-center gap-1.5 md:flex"
-          >
-            <div
-              title={selectedObjectName}
-              className="flex h-7 items-center gap-1.5 rounded-lg bg-ui-control/75 px-2.5 text-[12px] font-medium text-paper-ink"
-            >
-              <SelectedTypeIcon type={selectedObjectType} />
-              <span className="max-w-[220px] truncate">{selectedObjectName}</span>
-            </div>
-            {hasGroupSelected && onUngroup && (
-              <button
-                type="button"
-                onClick={onUngroup}
-                title="Разгруппировать (Ctrl+Shift+G)"
-                className={ICON_BTN_CLS}
-              >
-                <Ungroup className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-            )}
-            {hasTextSelected && onConvertToOutlines && (
-              <button
-                type="button"
-                onClick={onConvertToOutlines}
-                title="Перевести текст в фигуры (Ctrl+Shift+O)"
-                className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
-              >
-                <Spline className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span className="hidden xl:inline">В фигуры</span>
-              </button>
-            )}
-          </div>
-        ) : (
-          <span className="pointer-events-none hidden max-w-[260px] truncate rounded-lg px-2.5 py-1 text-[11.5px] text-paper-muted md:inline-block">
-            {activeTool === 'select' && artboardSummary
-              ? artboardSummary
-              : getToolStatusLabel(activeTool, smartShapePreset, textToolMode, knifeToolMode)}
-          </span>
-        )}
-      </div>
+      {/* Attached Document Tabs (Variant B) + Window Drag Region */}
+      {renderAttachedTabsStrip()}
 
       {/* Right: Task, Preflight, AI, Zoom, Layout, Export CTA, Settings, Window Controls */}
-      <div className="flex min-w-0 items-center justify-end self-stretch">
-        <div
-          data-tauri-drag-region={desktopWindow ? true : undefined}
-          onDoubleClick={() => {
-            if (desktopWindow) void toggleMaximizeAppWindow();
-          }}
-          className="min-w-2 flex-1 self-stretch"
-        />
+      <div className="flex h-full shrink-0 items-center justify-end">
         <div className={CAPSULE_CLS}>
         {classroomMode && (
           <span
@@ -795,7 +631,7 @@ export function TopBar({
             <span className="hidden whitespace-nowrap lg:inline">
               {aiRunning ? 'ИИ работает' : 'ИИ'}
             </span>
-            <kbd className="rounded bg-ui-control px-1 py-0.2 font-display text-[10px] text-paper-muted">
+            <kbd className="hidden rounded bg-ui-control px-1 py-0.2 font-display text-[10px] text-paper-muted xl:inline-block">
               Ctrl+K
             </kbd>
           </button>
@@ -997,20 +833,222 @@ export function TopBar({
           title="Настройки (Ctrl+,)"
           className={ICON_BTN_CLS}
         >
-          <Settings className="h-4 w-4" strokeWidth={1.75} />
+          <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
 
         {onExportDocument && (
-          <button
-            type="button"
-            data-tour="topbar.export"
-            onClick={onExportDocument}
-            title="Экспорт макета (PNG, SVG, PDF)"
-            className="ui-cta flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-opacity"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Экспорт</span>
-          </button>
+          <div ref={exportMenuRef} className="relative ml-1 flex items-center">
+            <button
+              type="button"
+              data-tour="topbar.export"
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+              onClick={() => {
+                setLayoutMenuOpen(false);
+                setExportMenuOpen((v) => !v);
+              }}
+              title="Экспорт макета (растр, пакетный .zip, вектор, PDF)"
+              className="ui-cta ui-focus-ring flex h-7 items-center gap-1 rounded-lg pl-3 pr-2 text-[12px] font-semibold transition-opacity"
+            >
+              <span>Экспорт</span>
+              <ChevronDown
+                className={`h-3 w-3 opacity-85 transition-transform duration-150 ${exportMenuOpen ? 'rotate-180' : ''}`}
+                strokeWidth={2}
+              />
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Варианты экспорта"
+                className="animate-fade-in ui-surface-shadow absolute right-0 top-[calc(100%+6px)] z-40 w-[264px] rounded-xl border border-[var(--border-subtle)] bg-paper-panel p-1.5 text-[12px]"
+              >
+                {menuState.hasSelection && (
+                  <>
+                    <div className="px-2.5 pb-1 pt-1 text-[10.5px] font-medium text-paper-muted">
+                      Выделенное
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        menuActions.onExportSelectionSvg();
+                      }}
+                      className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                    >
+                      <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                      <span className="flex-1 truncate">Выделенное в SVG…</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        menuActions.onExportSelectionRaster();
+                      }}
+                      className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                    >
+                      <FileImage className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                      <span className="flex-1 truncate">Выделенное в растр…</span>
+                    </button>
+                    <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                  </>
+                )}
+
+                <div className="px-2.5 pb-1 pt-1 text-[10.5px] font-medium text-paper-muted">
+                  Изображение
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    menuActions.onQuickExportPng();
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileImage className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Быстрый экспорт PNG</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    menuActions.onOpenRasterExport('png');
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">PNG / JPG / WebP…</span>
+                  <span className="text-[10px] text-paper-muted">Ctrl+Shift+E</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    menuActions.onOpenRasterExport('webp');
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileImage className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Экспорт в WebP…</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    menuActions.onOpenBatchExport?.();
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileArchive className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Пакетный экспорт (.zip)…</span>
+                </button>
+
+                <div className="my-1 h-px bg-[var(--border-subtle)]" />
+
+                <div className="px-2.5 pb-1 pt-0.5 text-[10.5px] font-medium text-paper-muted">
+                  Вектор и печать
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    if (menuActions.onOpenSaveAs) {
+                      menuActions.onOpenSaveAs('svg');
+                    } else {
+                      menuActions.onExportDocument('svg');
+                    }
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Вектор SVG (.svg)…</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    if (desktopWindow) {
+                      if (menuActions.onOpenSaveAs) {
+                        menuActions.onOpenSaveAs('fig');
+                      } else {
+                        menuActions.onExportDocument('fig');
+                      }
+                    } else {
+                      menuActions.onLockedFeature?.('Экспорт в Figma (.fig)');
+                    }
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Figma (.fig)…</span>
+                  {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    if (desktopWindow) {
+                      menuActions.onExportDocument('psd');
+                    } else {
+                      menuActions.onLockedFeature?.('Экспорт в Photoshop PSD');
+                    }
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileImage className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Photoshop PSD (.psd)</span>
+                  {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    if (desktopWindow) {
+                      if (menuActions.onOpenSaveAs) {
+                        menuActions.onOpenSaveAs('ai');
+                      } else {
+                        menuActions.onExportDocument('ai');
+                      }
+                    } else {
+                      menuActions.onLockedFeature?.('Экспорт в Adobe Illustrator');
+                    }
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Adobe Illustrator (.ai)…</span>
+                  {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    if (desktopWindow) {
+                      menuActions.onOpenPrintExport();
+                    } else {
+                      menuActions.onLockedFeature?.('Печатный PDF (для типографии)');
+                    }
+                  }}
+                  className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
+                >
+                  <Printer className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <span className="flex-1 truncate">Печатный PDF (CMYK)…</span>
+                  {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {desktopWindow ? (

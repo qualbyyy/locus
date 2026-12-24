@@ -128,12 +128,16 @@ export function updateMoveDrag(
   }
 
   const localDelta = applyMatrixToVector(drag.invScopeM, { x: dx, y: dy });
+  const dragThreshold = 3 / Math.max(0.05, ctx.scope.view.zoom);
+  const movedDist = Math.hypot(dx, dy);
 
-  if (Math.hypot(dx, dy) > 0.25) {
-    drag.hasMoved = true;
+  if (!drag.hasMoved && movedDist <= dragThreshold) {
+    return { nextOverrides: new Map(), guides: null, skipApplyDraft: true };
   }
 
-  if (event.altKey && !drag.altDuplicateBase && Math.hypot(dx, dy) > 0.25) {
+  drag.hasMoved = true;
+
+  if (event.altKey && !drag.altDuplicateBase && movedDist > dragThreshold) {
     const st = useEditorStore.getState();
     const sourceIds = Array.from(drag.initialLayers.keys());
     drag.altDuplicateBase = {

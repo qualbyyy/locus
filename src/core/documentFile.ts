@@ -3,6 +3,10 @@ import { loadScene } from '../core/commands';
 import { clearSceneDraft } from './settings';
 import { ensureSceneFontsEmbedded } from './fonts';
 import { getEffectiveWorkTelemetry, useEditorStore } from '../core/store';
+import {
+  useDocumentTabsStore,
+  type TabViewportCamera,
+} from './documentTabs';
 import type { Scene } from '../core/types';
 import { IS_WEB_DEMO, isTauri, pickOpenFile, saveFileBytes } from '../platform/io';
 import { parseLocusTaskBytes } from '../education/taskEvaluator';
@@ -47,7 +51,15 @@ export function exportFileName(sceneName: string, kind: ExportKind): string {
 }
 
 export type OpenedWorkspaceFile =
-  | { kind: 'scene'; scene: Scene; warnings?: string[]; fileName?: string; filePath?: string }
+  | {
+      kind: 'scene';
+      scene: Scene;
+      warnings?: string[];
+      fileName?: string;
+      filePath?: string;
+      existingTab?: boolean;
+      existingCamera?: TabViewportCamera | null;
+    }
   | { kind: 'task'; task: LocusTask; fileName?: string; filePath?: string };
 
 function commitImportedScene(scene: Scene): Scene {
@@ -64,14 +76,30 @@ function commitImportedScene(scene: Scene): Scene {
 /** Единое открытие `.locus`, `.locus-task`, `.svg`, `.ai` и `.fig` из байтов. */
 export async function openWorkspaceBytes(
   fileName: string,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  options?: { filePath?: string; camera?: TabViewportCamera | null }
 ): Promise<OpenedWorkspaceFile> {
   if (/\.locus-task$/i.test(fileName)) {
     if (IS_WEB_DEMO) {
       throw new Error('Практикум (.locus-task) недоступен в веб-демо');
     }
     const task = await parseLocusTaskBytes(bytes);
+    useDocumentTabsStore
+      .getState()
+      .prepareSlotForIncomingDocument(options?.filePath ?? null, options?.camera ?? null);
     return { kind: 'task', task };
+  }
+
+  const slot = useDocumentTabsStore
+    .getState()
+    .prepareSlotForIncomingDocument(options?.filePath ?? null, options?.camera ?? null);
+  if (slot.outcome === 'existing') {
+    return {
+      kind: 'scene',
+      scene: useEditorStore.getState().scene,
+      existingTab: true,
+      existingCamera: slot.camera,
+    };
   }
   if (/\.svg$/i.test(fileName)) {
     const svgText = new TextDecoder('utf-8').decode(bytes);
@@ -138,7 +166,9 @@ export async function openWorkspaceBytes(
 }
 
 /** Единый диалог «Открыть» → `.locus`, `.svg`, `.ai`, `.fig`, `.locus-task`. */
-export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | null> {
+export async function openWorkspaceFileDialog(options?: {
+  camera?: TabViewportCamera | null;
+}): Promise<OpenedWorkspaceFile | null> {
   const file = await pickOpenFile({
     title: IS_WEB_DEMO
       ? 'Открыть файл (Locus, SVG)'
@@ -162,8 +192,11 @@ export async function openWorkspaceFileDialog(): Promise<OpenedWorkspaceFile | n
         ],
   });
   if (!file) return null;
-  const opened = await openWorkspaceBytes(file.name, file.bytes);
-  if (opened.kind === 'scene' && file.path && /\.locus$/i.test(file.name)) {
+  const opened = await openWorkspaceBytes(file.name, file.bytes, {
+    filePath: file.path,
+    camera: options?.camera ?? null,
+  });
+  if (opened.kind === 'scene' && !opened.existingTab && file.path && /\.locus$/i.test(file.name)) {
     useEditorStore.getState().setCurrentFilePath(file.path);
   }
   return { ...opened, fileName: file.name, filePath: file.path };

@@ -133,7 +133,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={ariaLabel ? undefined : titleId}
         aria-label={ariaLabel}
-        className={`animate-modal-in flex max-h-[88vh] w-full ${SIZE_CLASSES[size]} flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] outline-none ui-surface-shadow`}
+        className={`animate-modal-in flex max-h-[88vh] w-full ${SIZE_CLASSES[size]} flex-col overflow-hidden rounded-[var(--ui-radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] outline-none ui-surface-shadow`}
       >
         <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -153,7 +153,7 @@ export function Dialog({
               onClick={onClose}
               aria-label="Закрыть"
               title="Закрыть (Esc)"
-              className="ui-focus-ring flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-field)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              className="ui-focus-ring flex h-7 w-7 items-center justify-center rounded-[var(--ui-radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-field)] hover:text-[var(--text-primary)] disabled:opacity-40"
             >
               <X className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>

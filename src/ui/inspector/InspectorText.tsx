@@ -26,6 +26,7 @@ import {
 import { useEditorStore } from '../../core/store';
 import { layoutTextLayer } from '../../engine/textLayout';
 import { resolveRangeTextStyle } from '../../core/textSpans';
+import { applyRussianTypograf } from '../../core/typograf';
 import { generatePlaceholderText } from '../../core/typography';
 import type { Layer, StrokeStyle, TextLayer } from '../../core/types';
 import { Checkbox, ScrubPill, Select, Slider } from '../controls';
@@ -405,6 +406,17 @@ export function InspectorText({
             label="аа"
             title="Строчные (все маленькие)"
             onClick={() => formatRange({ textTransform: 'lowercase' })}
+          />
+          <SegmentedButton
+            active={false}
+            label="«—»"
+            title="Типограф: кавычки «ёлочки», тире — и неразрывные пробелы"
+            onClick={() => {
+              const next = applyRussianTypograf(layer.content);
+              if (next !== layer.content) {
+                onUpdateLayers([layer.id], { content: next });
+              }
+            }}
           />
         </div>
       </div>

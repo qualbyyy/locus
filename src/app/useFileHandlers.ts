@@ -66,7 +66,11 @@ export function useFileHandlers({
 }: UseFileHandlersOptions) {
   const applyOpenedWorkspaceBytes = useCallback(
     async (fileName: string, bytes: Uint8Array, filePath?: string) => {
-      const opened = await openWorkspaceBytes(fileName, bytes);
+      const currentCamera = canvasRef.current?.getViewportCamera() ?? null;
+      const opened = await openWorkspaceBytes(fileName, bytes, {
+        filePath,
+        camera: currentCamera,
+      });
       if (opened.kind === 'task') {
         activateLoadedTask(opened.task);
         setIsStartModalOpen(false);
@@ -85,6 +89,17 @@ export function useFileHandlers({
           canvasRef.current?.fitArtboard();
         });
         showNotice(`Задание «${opened.task.title}» открыто`);
+        return;
+      }
+      if (opened.existingTab) {
+        setIsStartModalOpen(false);
+        setIsHomeOpen?.(false);
+        requestAnimationFrame(() => {
+          if (opened.existingCamera) {
+            canvasRef.current?.setViewportCamera(opened.existingCamera);
+          }
+        });
+        showNotice(`Переключено на открытую вкладку «${opened.scene.name}»`);
         return;
       }
       if (filePath && /\.locus$/i.test(fileName)) {
@@ -118,7 +133,8 @@ export function useFileHandlers({
 
   const handleOpenProject = useCallback(async () => {
     try {
-      const opened = await openWorkspaceFileDialog();
+      const currentCamera = canvasRef.current?.getViewportCamera() ?? null;
+      const opened = await openWorkspaceFileDialog({ camera: currentCamera });
       if (!opened) return;
       if (opened.kind === 'task') {
         activateLoadedTask(opened.task);
@@ -138,6 +154,17 @@ export function useFileHandlers({
           canvasRef.current?.fitArtboard();
         });
         showNotice(`Задание «${opened.task.title}» открыто`);
+        return;
+      }
+      if (opened.existingTab) {
+        setIsStartModalOpen(false);
+        setIsHomeOpen?.(false);
+        requestAnimationFrame(() => {
+          if (opened.existingCamera) {
+            canvasRef.current?.setViewportCamera(opened.existingCamera);
+          }
+        });
+        showNotice(`Переключено на открытую вкладку «${opened.scene.name}»`);
         return;
       }
       setIsStartModalOpen(false);
@@ -170,14 +197,12 @@ export function useFileHandlers({
   }, [canvasRef, setIsHomeOpen, setIsStartModalOpen, showNotice]);
 
   const requestOpenProject = useCallback(() => {
-    guardUnsaved(() => {
-      void handleOpenProject();
-    });
-  }, [guardUnsaved, handleOpenProject]);
+    void handleOpenProject();
+  }, [handleOpenProject]);
 
   const requestNewProject = useCallback(() => {
-    guardUnsaved(() => setIsStartModalOpen(true));
-  }, [guardUnsaved, setIsStartModalOpen]);
+    setIsStartModalOpen(true);
+  }, [setIsStartModalOpen]);
 
   const handleOpenReviewBatch = useCallback(
     async (entries: Array<{ name: string; path?: string; bytes: Uint8Array }>) => {
@@ -223,21 +248,19 @@ export function useFileHandlers({
 
   const handleOpenRecentProject = useCallback(
     (item: RecentProjectItem) => {
-      guardUnsaved(() => {
-        if (item.path && isTauri()) {
-          const fallbackExt = item.format === 'task' ? 'locus-task' : item.format;
-          const fileName =
-            item.path.split(/[\\/]/).pop() || `${item.name}.${fallbackExt}`;
-          void handleOpenLocusPath(item.path, fileName, item.id);
-          return;
-        }
-        if (!isTauri()) {
-          showNotice(`Выберите «${item.name}» с диска (браузер не хранит путь к файлу)`);
-        }
-        void handleOpenProject();
-      });
+      if (item.path && isTauri()) {
+        const fallbackExt = item.format === 'task' ? 'locus-task' : item.format;
+        const fileName =
+          item.path.split(/[\\/]/).pop() || `${item.name}.${fallbackExt}`;
+        void handleOpenLocusPath(item.path, fileName, item.id);
+        return;
+      }
+      if (!isTauri()) {
+        showNotice(`Выберите «${item.name}» с диска (браузер не хранит путь к файлу)`);
+      }
+      void handleOpenProject();
     },
-    [guardUnsaved, handleOpenLocusPath, handleOpenProject, showNotice]
+    [handleOpenLocusPath, handleOpenProject, showNotice]
   );
 
   const placement = useImageAndSvgPlacement({

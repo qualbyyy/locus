@@ -105,118 +105,135 @@ export function SettingsWorkspaceView({
     setShortcutConflict(null);
   };
 
+  const currentMeta = visibleTabs.find((t) => t.id === currentTab) ?? visibleTabs[0];
+
   return (
     <section
       data-testid="home-settings-view"
-      className="mx-auto flex w-full max-w-[820px] flex-col gap-4"
+      className="grid w-full max-w-[920px] grid-cols-1 items-start gap-6 md:grid-cols-[168px_minmax(0,1fr)] lg:grid-cols-[184px_minmax(0,680px)] lg:gap-8"
     >
-      {/* Monolithic single-row tab bar (constant font-medium prevents width jitter) */}
-      <div className="flex justify-center">
-        <div
-          role="tablist"
-          aria-label="Разделы настроек"
-          className="ui-seg-track flex w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-xl p-1"
-        >
-          {visibleTabs.map(({ id, label, Icon }, idx) => {
-            const active = currentTab === id;
-            return (
-              <button
-                key={id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                id={`settings-tab-${id}`}
-                role="tab"
-                aria-selected={active}
-                aria-controls={`settings-panel-${id}`}
-                tabIndex={active ? 0 : -1}
-                type="button"
-                onClick={() => selectTab(id)}
-                onKeyDown={(e) => {
-                  let targetIdx: number | null = null;
-                  if (e.key === 'ArrowRight') {
-                    targetIdx = (idx + 1) % visibleTabs.length;
-                  } else if (e.key === 'ArrowLeft') {
-                    targetIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
-                  } else if (e.key === 'Home') {
-                    targetIdx = 0;
-                  } else if (e.key === 'End') {
-                    targetIdx = visibleTabs.length - 1;
+      {/* Frameless sticky vertical navigation aligned to the header's left axis */}
+      <nav
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Разделы настроек"
+        className="flex flex-row gap-1 overflow-x-auto md:sticky md:top-6 md:flex-col md:overflow-visible"
+      >
+        {visibleTabs.map(({ id, label, Icon }, idx) => {
+          const active = currentTab === id;
+          return (
+            <button
+              key={id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              id={`settings-tab-${id}`}
+              role="tab"
+              aria-selected={active}
+              aria-controls={`settings-panel-${id}`}
+              tabIndex={active ? 0 : -1}
+              type="button"
+              onClick={() => selectTab(id)}
+              onKeyDown={(e) => {
+                let targetIdx: number | null = null;
+                if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                  targetIdx = (idx + 1) % visibleTabs.length;
+                } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                  targetIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
+                } else if (e.key === 'Home') {
+                  targetIdx = 0;
+                } else if (e.key === 'End') {
+                  targetIdx = visibleTabs.length - 1;
+                }
+                if (targetIdx !== null) {
+                  e.preventDefault();
+                  const nextTab = visibleTabs[targetIdx];
+                  if (nextTab) {
+                    selectTab(nextTab.id);
+                    tabRefs.current[targetIdx]?.focus();
                   }
-                  if (targetIdx !== null) {
-                    e.preventDefault();
-                    const nextTab = visibleTabs[targetIdx];
-                    if (nextTab) {
-                      selectTab(nextTab.id);
-                      tabRefs.current[targetIdx]?.focus();
-                    }
-                  }
-                }}
-                className={`flex h-8 flex-auto shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-medium transition-colors ui-press ui-focus-ring ${
-                  active
-                    ? 'ui-seg-active text-paper-ink'
-                    : 'text-paper-muted hover:text-paper-ink'
+                }
+              }}
+              className={`ui-focus-ring flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-left text-[12.5px] font-medium transition-colors ${
+                active
+                  ? 'bg-ui-control text-paper-ink'
+                  : 'text-paper-muted hover:bg-ui-control/50 hover:text-paper-ink'
+              }`}
+            >
+              <Icon
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  active ? 'text-paper-accent' : 'text-paper-muted'
                 }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.85} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                strokeWidth={1.85}
+              />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
+        <p className="hidden px-2.5 pt-3 text-[11px] leading-snug text-paper-muted md:block">
+          Настройки сохраняются автоматически · Ctrl+,
+        </p>
+      </nav>
 
-      {/* Spacious centered settings surface */}
+      {/* Clean right content area aligned left */}
       <div
         key={currentTab}
         role="tabpanel"
         id={`settings-panel-${currentTab}`}
         aria-labelledby={`settings-tab-${currentTab}`}
-        className="animate-fade-in w-full rounded-2xl border border-[var(--border-subtle)] bg-paper-panel p-6 ui-surface-shadow"
+        className="animate-fade-in flex w-full min-w-0 flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-paper-panel p-5 ui-surface-shadow"
       >
-        {currentTab === 'appearance' && (
-          <AppearanceTab settings={settings} updateSettings={updateSettings} />
-        )}
+        <div className="border-b border-[var(--border-subtle)] pb-3">
+          <h2 className="text-[15px] font-semibold tracking-tight text-paper-ink">
+            {currentMeta?.label}
+          </h2>
+        </div>
 
-        {currentTab === 'canvas' && (
-          <CanvasTab settings={settings} updateSettings={updateSettings} />
-        )}
+        <div className="min-w-0">
+          {currentTab === 'appearance' && (
+            <AppearanceTab settings={settings} updateSettings={updateSettings} />
+          )}
 
-        {currentTab === 'tech' && (
-          <TechTab
-            settings={settings}
-            updateSettings={updateSettings}
-            resetSettings={resetSettings}
-            onRestoreDraft={onRestoreDraft}
-          />
-        )}
+          {currentTab === 'canvas' && (
+            <CanvasTab settings={settings} updateSettings={updateSettings} />
+          )}
 
-        {currentTab === 'shortcuts' && (
-          <ShortcutsTab
-            customShortcuts={settings.customShortcuts}
-            recordingAction={recordingAction}
-            shortcutConflict={shortcutConflict}
-            onSetRecordingAction={setRecordingAction}
-            onSetShortcutConflict={setShortcutConflict}
-            onSetShortcutOverride={setShortcutOverride}
-            onResetShortcuts={resetShortcuts}
-            onLockedFeature={onLockedFeature}
-          />
-        )}
+          {currentTab === 'tech' && (
+            <TechTab
+              settings={settings}
+              updateSettings={updateSettings}
+              resetSettings={resetSettings}
+              onRestoreDraft={onRestoreDraft}
+            />
+          )}
 
-        {!hideAiTab && currentTab === 'ai' && (
-          <AiTab
-            ai={settings.ai}
-            updateAi={(aiPatch) => updateSettings({ ai: aiPatch })}
-            fetchedModelsMap={fetchedModelsMap}
-            setFetchedModelsMap={setFetchedModelsMap}
-          />
-        )}
+          {currentTab === 'shortcuts' && (
+            <ShortcutsTab
+              customShortcuts={settings.customShortcuts}
+              recordingAction={recordingAction}
+              shortcutConflict={shortcutConflict}
+              onSetRecordingAction={setRecordingAction}
+              onSetShortcutConflict={setShortcutConflict}
+              onSetShortcutOverride={setShortcutOverride}
+              onResetShortcuts={resetShortcuts}
+              onLockedFeature={onLockedFeature}
+            />
+          )}
 
-        {currentTab === 'about' && <AboutTab />}
+          {!hideAiTab && currentTab === 'ai' && (
+            <AiTab
+              ai={settings.ai}
+              updateAi={(aiPatch) => updateSettings({ ai: aiPatch })}
+              fetchedModelsMap={fetchedModelsMap}
+              setFetchedModelsMap={setFetchedModelsMap}
+            />
+          )}
+
+          {currentTab === 'about' && <AboutTab />}
+        </div>
       </div>
 
-      <p className="text-center text-[11px] text-paper-muted">
+      <p className="text-center text-[11px] text-paper-muted md:hidden">
         Настройки сохраняются автоматически · Ctrl+,
       </p>
     </section>

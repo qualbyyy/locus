@@ -170,12 +170,14 @@ export function createSelectTool(): CanvasToolController {
   let lastHoveredMaskId: string | null = null;
   let lastRedlineTarget: BBox | null = null;
   let suppressCropEnterUntil = 0;
+  let pendingNarrowSelectId: string | null = null;
 
   const reset = (ctx?: ToolContext) => {
     drag = null;
     draftOverrides = new Map();
     lastHoveredMaskId = null;
     lastRedlineTarget = null;
+    pendingNarrowSelectId = null;
     if (ctx) {
       endDragLod(ctx);
       ctx.redrawOverlay({
@@ -403,7 +405,13 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
-      let hitLayer = findTopLayerAtPoint(ctx, event.point);
+      const deepSelect = event.metaKey || event.ctrlKey;
+      let hitLayer = findTopLayerAtPoint(
+        ctx,
+        event.point,
+        undefined,
+        deepSelect ? { deep: true } : undefined
+      );
       if (!hitLayer && !event.shiftKey && selectedLayers.length > 0) {
         const scopeLayers = getScopeLayers(state.scene.layers, state.editingGroupId);
         for (let i = scopeLayers.length - 1; i >= 0; i--) {
@@ -438,23 +446,43 @@ export function createSelectTool(): CanvasToolController {
         }
 
         let nextIds = state.selectedIds;
-        if (event.shiftKey) {
+        let nextEditingGroupId = state.editingGroupId;
+        if (deepSelect && !event.shiftKey) {
+          nextEditingGroupId = getParentGroupId(state.scene.layers, hitLayer.id);
+          if (nextEditingGroupId !== state.editingGroupId) {
+            state.setEditingGroupId(nextEditingGroupId);
+          }
+          nextIds = [hitLayer.id];
+          state.setSelectedIds(nextIds);
+          pendingNarrowSelectId = null;
+        } else if (event.shiftKey) {
           if (selectedSet.has(hitLayer.id)) {
             nextIds = state.selectedIds.filter((id) => id !== hitLayer.id);
           } else {
             nextIds = [...state.selectedIds, hitLayer.id];
           }
           state.setSelectedIds(nextIds);
+          pendingNarrowSelectId = null;
         } else if (!selectedSet.has(hitLayer.id)) {
           nextIds = [hitLayer.id];
           state.setSelectedIds(nextIds);
+          pendingNarrowSelectId = null;
+        } else if (state.selectedIds.length > 1) {
+          // Clicking an already-selected member of a multi-selection narrows
+          // on mouseup if the user does not drag.
+          pendingNarrowSelectId = hitLayer.id;
+        } else {
+          pendingNarrowSelectId = null;
         }
 
         const activeSet = new Set(nextIds);
-        const scopeLayers = getScopeLayers(state.scene.layers, state.editingGroupId);
-        const moveTargets = scopeLayers.filter(
+        const scopeLayers = getScopeLayers(state.scene.layers, nextEditingGroupId);
+        let moveTargets = scopeLayers.filter(
           (l) => activeSet.has(l.id) && !l.locked
         );
+        if (moveTargets.length === 0 && activeSet.has(hitLayer.id) && !hitLayer.locked) {
+          moveTargets = [hitLayer];
+        }
         if (moveTargets.length > 0 && activeSet.has(hitLayer.id)) {
           if (
             moveTargets.length === 1 &&
@@ -473,7 +501,7 @@ export function createSelectTool(): CanvasToolController {
             }
           }
 
-          drag = startMoveDrag(state.scene, state.editingGroupId, moveTargets);
+          drag = startMoveDrag(state.scene, nextEditingGroupId, moveTargets);
         }
         return;
       }
@@ -791,6 +819,7 @@ export function createSelectTool(): CanvasToolController {
         return;
       }
 
+      const narrowId = !drag.hasMoved ? pendingNarrowSelectId : null;
       const shouldCommit = drag.hasMoved && draftOverrides.size > 0;
       const committedOverrides = new Map(draftOverrides);
       const sortStopsTarget =
@@ -799,7 +828,9 @@ export function createSelectTool(): CanvasToolController {
           : null;
       reset(ctx);
 
-      if (shouldCommit) {
+      if (narrowId) {
+        useEditorStore.getState().setSelectedIds([narrowId]);
+      } else if (shouldCommit) {
         updateLayers(Array.from(committedOverrides.keys()), (layer) => {
           const patch = committedOverrides.get(layer.id);
           if (!patch) return layer;
@@ -810,6 +841,7 @@ export function createSelectTool(): CanvasToolController {
     },
 
     onDoubleClick(event: ToolPointerEvent, ctx: ToolContext) {
+      if (event.metaKey || event.ctrlKey) return;
       const state = useEditorStore.getState();
       if (state.croppingImageId) {
         commitImageCrop();

@@ -16,7 +16,7 @@ export function DemoLockedModal({ featureName, onClose }: DemoLockedModalProps) 
       layer="confirm"
       title="Недоступно в демо-версии"
       icon={
-        <span className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] border border-paper-border bg-[var(--bg-field)] text-[var(--text-primary)]">
+        <span className="flex h-6 w-6 items-center justify-center rounded-[var(--ui-radius-sm)] border border-paper-border bg-[var(--bg-field)] text-[var(--text-primary)]">
           <Lock className="h-3.5 w-3.5" strokeWidth={1.8} />
         </span>
       }
@@ -36,7 +36,7 @@ export function DemoLockedModal({ featureName, onClose }: DemoLockedModalProps) 
               href={`${APP_INFO.repository}/releases`}
               target="_blank"
               rel="noopener noreferrer"
-              className="ui-cta ui-focus-ring inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-3.5 text-[12px] font-medium"
+              className="ui-cta ui-focus-ring inline-flex h-7 items-center gap-1.5 rounded-[var(--ui-radius-sm)] px-3.5 text-[12px] font-medium"
             >
               <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
               <span>Скачать</span>

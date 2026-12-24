@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pipette } from 'lucide-react';
 import {
   clearTextSpanStyle,
   deleteLayers,
@@ -24,6 +25,7 @@ import { runCommandBatch } from '../../core/commands/document';
 import { subscribeTextFaces } from '../textFaces';
 import { layoutTextLayer, underlineRect } from '../textLayout';
 import { computeTextOnPathLocalBBox, resolveHostPathLayer } from '../textOnPath';
+import { sampleColorAtWorldPoint } from '../tools/eyedropperTool';
 
 export interface EditingTextState {
   layerId: string;
@@ -167,6 +169,8 @@ export function useInlineTextEditing(scene: Scene) {
 
 interface InlineTextEditorProps {
   scope: paper.PaperScope | null;
+  sceneLayer: paper.Layer | null;
+  overlayLayer: paper.Layer | null;
   scene: Scene;
   editingText: EditingTextState | null;
   setEditingText: React.Dispatch<React.SetStateAction<EditingTextState | null>>;
@@ -177,6 +181,8 @@ interface InlineTextEditorProps {
 
 export function InlineTextEditor({
   scope,
+  sceneLayer,
+  overlayLayer,
   scene,
   editingText,
   setEditingText,
@@ -186,11 +192,114 @@ export function InlineTextEditor({
 }: InlineTextEditorProps) {
   void viewTick;
   const anchor = useRef<number | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [isPickingColor, setIsPickingColor] = useState(false);
+  const [sizeInput, setSizeInput] = useState<string | null>(null);
   const [, setFaceRevision] = useState(0);
   useEffect(() => {
     const unsubscribe = subscribeTextFaces(() => setFaceRevision(n => n + 1));
     return () => { unsubscribe(); };
   }, []);
+
+  const hasTextSelection = Boolean(
+    editingText && editingText.selectionEnd > editingText.selectionStart
+  );
+
+  useEffect(() => {
+    if (!hasTextSelection && isPickingColor) {
+      setIsPickingColor(false);
+    }
+  }, [hasTextSelection, isPickingColor]);
+
+  useEffect(() => {
+    setIsPickingColor(false);
+    setSizeInput(null);
+  }, [editingText?.layerId]);
+
+  useEffect(() => {
+    if (!isPickingColor || !scope || !editingText) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'crosshair';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsPickingColor(false);
+        textareaRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && toolbarRef.current?.contains(target)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.button !== 0) {
+        setIsPickingColor(false);
+        textareaRef.current?.focus({ preventScroll: true });
+        return;
+      }
+
+      const canvas = scope.view.element as HTMLCanvasElement | null | undefined;
+      if (!canvas) {
+        setIsPickingColor(false);
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom &&
+        sceneLayer
+      ) {
+        const viewPt = new scope.Point(e.clientX - rect.left, e.clientY - rect.top);
+        const worldPt = scope.view.viewToProject(viewPt);
+        const sampled = sampleColorAtWorldPoint(
+          { scope, sceneLayer, overlayLayer },
+          { x: worldPt.x, y: worldPt.y },
+          { preferStroke: e.altKey || e.shiftKey }
+        );
+        if (sampled) {
+          const storeState = useEditorStore.getState();
+          const found = findLayerById(storeState.scene.layers, editingText.layerId);
+          const layer = found?.type === 'text' ? found : null;
+          if (layer) {
+            runCommandBatch(() => {
+              if (editingText.draft !== layer.content) {
+                updateLayers([layer.id], {
+                  content: editingText.draft,
+                  spans: editingText.spans,
+                });
+              }
+              updateTextSpanStyle(
+                layer.id,
+                editingText.selectionStart,
+                editingText.selectionEnd,
+                { fill: sampled }
+              );
+            });
+          }
+        }
+      }
+
+      setIsPickingColor(false);
+      textareaRef.current?.focus({ preventScroll: true });
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [isPickingColor, scope, sceneLayer, overlayLayer, editingText, textareaRef]);
+
   if (!editingText || !scope) return null;
 
   const foundEditing = findLayerById(scene.layers, editingText.layerId);
@@ -392,7 +501,12 @@ export function InlineTextEditor({
         onKeyUp={(e) => syncCaretFromInput(e.currentTarget)}
         onMouseUp={(e) => syncCaretFromInput(e.currentTarget)}
         onSelect={(e) => syncCaretFromInput(e.currentTarget)}
-        onBlur={commitTextEditing}
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (next && toolbarRef.current?.contains(next)) return;
+          if (isPickingColor) return;
+          commitTextEditing();
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === 'Escape') {
@@ -430,12 +544,35 @@ export function InlineTextEditor({
       />
       {hasSelection && !isPathText && curRangeStyle && (
         <div
+          ref={toolbarRef}
           style={{
             left: `${viewPt.x + offsetX}px`,
             top: `${Math.max(8, viewPt.y - 40)}px`,
           }}
           className="absolute z-30 flex items-center gap-1 rounded-lg border border-paper-border bg-paper-panel px-1.5 py-1 text-paper-ink ui-surface-shadow"
         >
+          <button
+            type="button"
+            title={isPickingColor ? 'Отменить пипетку (Esc)' : 'Взять цвет с холста'}
+            aria-label="Взять цвет с холста"
+            aria-pressed={isPickingColor}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setIsPickingColor((v) => !v)}
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors ${
+              isPickingColor
+                ? 'ui-seg-active text-paper-ink'
+                : 'text-paper-ink hover:bg-paper-hover'
+            }`}
+          >
+            <Pipette className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+          <input
+            type="color"
+            aria-label="Цвет фрагмента"
+            value={curFillHex}
+            onChange={(e) => applyInlineSpan({ fill: e.target.value })}
+            className="h-5 w-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+          />
           {INLINE_QUICK_COLORS.map((color) => (
             <button
               key={color}
@@ -451,45 +588,90 @@ export function InlineTextEditor({
               }`}
             />
           ))}
-          <input
-            type="color"
-            aria-label="Цвет фрагмента"
-            value={curFillHex}
-            onChange={(e) => applyInlineSpan({ fill: e.target.value })}
-            className="h-5 w-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-          />
           <span className="mx-0.5 h-4 w-px bg-paper-border" />
           <button
             type="button"
             title="Меньше кегль"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) =>
-              applyInlineSpan({
-                fontSize: Math.max(
-                  6,
-                  curRangeStyle.fontSize - (e.shiftKey ? 8 : 2)
-                ),
-              })
-            }
+            onClick={(e) => {
+              const next = Math.max(
+                6,
+                curRangeStyle.fontSize - (e.shiftKey ? 8 : 2)
+              );
+              setSizeInput(null);
+              applyInlineSpan({ fontSize: next });
+            }}
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             −
           </button>
-          <span className="min-w-[30px] text-center font-display text-[10px] tabular-nums text-paper-muted">
-            {Math.round(curRangeStyle.fontSize)}px
-          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Размер шрифта фрагмента"
+            title="Размер выделенных символов (px)"
+            value={sizeInput ?? `${Math.round(curRangeStyle.fontSize)}`}
+            onFocus={(e) => {
+              setSizeInput(`${Math.round(curRangeStyle.fontSize)}`);
+              e.currentTarget.select();
+            }}
+            onChange={(e) => setSizeInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                const parsed = Number.parseFloat((sizeInput ?? '').replace(',', '.'));
+                if (Number.isFinite(parsed)) {
+                  applyInlineSpan({ fontSize: Math.min(1000, Math.max(6, parsed)) });
+                }
+                setSizeInput(null);
+                setRange(editingText.selectionStart, editingText.selectionEnd);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setSizeInput(null);
+                setRange(editingText.selectionStart, editingText.selectionEnd);
+              } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                const step = e.shiftKey ? 8 : 1;
+                const base = Number.parseFloat((sizeInput ?? '').replace(',', '.'));
+                const current = Number.isFinite(base) ? base : curRangeStyle.fontSize;
+                const next = Math.min(
+                  1000,
+                  Math.max(6, current + (e.key === 'ArrowUp' ? step : -step))
+                );
+                setSizeInput(`${Math.round(next)}`);
+                applyInlineSpan({ fontSize: next });
+              }
+            }}
+            onBlur={(e) => {
+              const parsed = Number.parseFloat((sizeInput ?? '').replace(',', '.'));
+              if (sizeInput !== null && Number.isFinite(parsed)) {
+                applyInlineSpan({ fontSize: Math.min(1000, Math.max(6, parsed)) });
+              }
+              setSizeInput(null);
+              const next = e.relatedTarget as Node | null;
+              if (
+                next !== textareaRef.current &&
+                !(next && toolbarRef.current?.contains(next))
+              ) {
+                commitTextEditing();
+              }
+            }}
+            className="h-5 w-[34px] rounded border border-transparent bg-transparent px-0.5 text-center font-display text-[10px] tabular-nums text-paper-ink outline-none hover:border-paper-border focus:border-paper-accent focus:bg-paper-bg"
+          />
           <button
             type="button"
             title="Больше кегль"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) =>
-              applyInlineSpan({
-                fontSize: Math.min(
-                  1000,
-                  curRangeStyle.fontSize + (e.shiftKey ? 8 : 2)
-                ),
-              })
-            }
+            onClick={(e) => {
+              const next = Math.min(
+                1000,
+                curRangeStyle.fontSize + (e.shiftKey ? 8 : 2)
+              );
+              setSizeInput(null);
+              applyInlineSpan({ fontSize: next });
+            }}
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[12px] text-paper-ink hover:bg-paper-hover"
           >
             +

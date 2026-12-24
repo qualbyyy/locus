@@ -301,7 +301,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     category: 'view',
     defaultCombo: 'Ctrl+KeyK',
     editable: false,
-    note: 'Этап 5',
+    note: 'Не переназначается',
   },
   {
     id: 'app.openTutorial',

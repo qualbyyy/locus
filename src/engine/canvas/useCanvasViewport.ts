@@ -616,6 +616,36 @@ export function useCanvasViewport({
     [flushPendingViewport, redrawOverlayFromRefs, rigRef]
   );
 
+  const getViewportCamera = useCallback(() => {
+    flushPendingViewport();
+    const rig = rigRef.current;
+    if (!rig) return null;
+    return {
+      zoom: rig.scope.view.zoom,
+      centerX: rig.scope.view.center.x,
+      centerY: rig.scope.view.center.y,
+    };
+  }, [flushPendingViewport, rigRef]);
+
+  const setViewportCamera = useCallback(
+    (camera: { zoom: number; centerX: number; centerY: number }) => {
+      cancelSmoothZoom();
+      flushPendingViewport();
+      const rig = rigRef.current;
+      if (!rig) return;
+      const clampedZoom = clamp(camera.zoom, MIN_ZOOM, MAX_ZOOM);
+      rig.scope.view.zoom = clampedZoom;
+      rig.scope.view.center = new rig.scope.Point(camera.centerX, camera.centerY);
+      setLastViewportCenter({ x: camera.centerX, y: camera.centerY });
+      updateArtboardBorderWidth(rig);
+      redrawOverlayFromRefs(rig);
+      rig.scope.view.update();
+      onZoomChangeRef.current(Math.round(clampedZoom * 100));
+      setViewTick((t) => t + 1);
+    },
+    [cancelSmoothZoom, flushPendingViewport, onZoomChangeRef, redrawOverlayFromRefs, rigRef, updateArtboardBorderWidth]
+  );
+
   return {
     viewTick,
     fitArtboard,
@@ -633,6 +663,8 @@ export function useCanvasViewport({
     flushPendingViewport,
     rulerViewToProject,
     rulerProjectToView,
+    getViewportCamera,
+    setViewportCamera,
     getScrollMetrics,
     setViewCenter,
   };

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAppModals } from './app/useAppModals';
 import { useAutosaveGuard } from './app/useAutosaveGuard';
 import { useCanvasCommands } from './app/useCanvasCommands';
@@ -47,11 +47,11 @@ import { uiScaleToTier, useSettingsStore } from './core/settings';
 import { tidyUpLayers } from './core/smartSelection';
 import { useCanRedo, useCanUndo, useEditorStore } from './core/store';
 import type { Scene } from './core/types';
-import { formatDimensions } from './core/units';
 import { useEducationLibraryStore } from './education/libraryStore';
 import { useReviewStore } from './education/reviewStore';
 import { activateLoadedTask, useTaskStore } from './education/taskStore';
 import type { LocusTask } from './education/taskTypes';
+import { useDocumentTabsStore } from './core/documentTabs';
 import { PaperCanvas, type PaperCanvasHandle } from './engine/PaperCanvas';
 import { isCanvasZoomWheel } from './engine/zoom';
 import { IS_WEB_DEMO } from './platform/io';
@@ -61,6 +61,7 @@ import { AssetsPanel } from './ui/AssetsPanel';
 import { HomeScreen } from './ui/HomeScreen';
 import { Inspector } from './ui/Inspector';
 import { LayersPanel } from './ui/LayersPanel';
+import { SelectionActionBar } from './ui/SelectionActionBar';
 import { StatusBar } from './ui/StatusBar';
 import { Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
@@ -107,6 +108,9 @@ export function App() {
 
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
+
+  const documentTabs = useDocumentTabsStore((s) => s.tabs);
+  const activeTabId = useDocumentTabsStore((s) => s.activeTabId);
 
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
@@ -261,6 +265,101 @@ export function App() {
     return flattenLayers(scene.layers).filter((l) => idSet.has(l.id));
   }, [scene.layers, selectedIds]);
 
+  const handleSelectTab = useCallback(
+    (tabId: string) => {
+      canvasRef.current?.finishActiveTool();
+      const wasHomeOpen = modals.isHomeOpen;
+      const currentCamera = wasHomeOpen
+        ? null
+        : (canvasRef.current?.getViewportCamera() ?? null);
+      const res = useDocumentTabsStore.getState().switchTab(tabId, currentCamera);
+      if (wasHomeOpen) {
+        useTutorialStore.getState().closeAcademy();
+        modals.setIsHomeOpen(false);
+      }
+      if (res.switched) {
+        requestAnimationFrame(() => {
+          if (res.camera) {
+            canvasRef.current?.setViewportCamera(res.camera);
+          } else {
+            canvasRef.current?.fitArtboard();
+          }
+        });
+      }
+    },
+    [modals]
+  );
+
+  const handleNewTab = useCallback(() => {
+    canvasRef.current?.finishActiveTool();
+    const currentCamera = modals.isHomeOpen
+      ? null
+      : (canvasRef.current?.getViewportCamera() ?? null);
+    useTaskStore.getState().closeTask();
+    useReviewStore.getState().closeReview();
+    useTutorialStore.getState().closeAcademy();
+    useDocumentTabsStore.getState().openBlankTab(currentCamera);
+    modals.setIsHomeOpen(false);
+    requestAnimationFrame(() => {
+      canvasRef.current?.fitArtboard();
+    });
+  }, [modals]);
+
+  const finishCloseTab = useCallback(
+    (tabId: string) => {
+      const res = useDocumentTabsStore.getState().closeTab(tabId);
+      if (!res.closed) return;
+      if (res.closedLast) {
+        modals.openHomeSection('home');
+        return;
+      }
+      requestAnimationFrame(() => {
+        if (res.camera) {
+          canvasRef.current?.setViewportCamera(res.camera);
+        } else {
+          canvasRef.current?.fitArtboard();
+        }
+      });
+    },
+    [modals]
+  );
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      const tabsState = useDocumentTabsStore.getState();
+      const target = tabsState.tabs.find((t) => t.id === tabId);
+      if (!target) return;
+      const isTargetActive = tabId === tabsState.activeTabId;
+      const targetDirty = isTargetActive
+        ? useEditorStore.getState().isDirty
+        : target.isDirty;
+      if (targetDirty) {
+        if (!isTargetActive) {
+          handleSelectTab(tabId);
+        } else if (modals.isHomeOpen) {
+          useTutorialStore.getState().closeAcademy();
+          modals.setIsHomeOpen(false);
+        }
+        guardUnsaved(() => finishCloseTab(tabId));
+        return;
+      }
+      finishCloseTab(tabId);
+    },
+    [finishCloseTab, guardUnsaved, handleSelectTab, modals]
+  );
+
+  const handleCycleTab = useCallback(
+    (delta: -1 | 1) => {
+      const { tabs, activeTabId: curId } = useDocumentTabsStore.getState();
+      if (tabs.length < 2) return;
+      const idx = tabs.findIndex((t) => t.id === curId);
+      if (idx === -1) return;
+      const nextIdx = (idx + delta + tabs.length) % tabs.length;
+      handleSelectTab(tabs[nextIdx].id);
+    },
+    [handleSelectTab]
+  );
+
   const { isSpacePanning } = useGlobalShortcuts({
     canvasRef,
     isStartModalOpen: modals.isHomeOpen,
@@ -301,6 +400,9 @@ export function App() {
     openVectorExport: () => modals.openSaveAsModal('locus'),
     requestNewProject: fileHandlers.requestNewProject,
     requestOpenProject: fileHandlers.requestOpenProject,
+    onNewTab: handleNewTab,
+    onCloseActiveTab: () => handleCloseTab(useDocumentTabsStore.getState().activeTabId),
+    onCycleTab: handleCycleTab,
     handleSaveProject: fileHandlers.handleSaveProject,
     handlePasteFromClipboard: fileHandlers.handlePasteFromClipboard,
     scheduleNativePasteFallback: fileHandlers.scheduleNativePasteFallback,
@@ -442,13 +544,6 @@ export function App() {
   );
 
   const memoArtboards = useMemo(() => getSceneArtboards(scene), [scene]);
-  const statusActiveAb = getActiveArtboard(scene, activeArtboardId);
-  const topBarArtboardSummary = `${statusActiveAb.name} · ${formatDimensions(
-    statusActiveAb.width,
-    statusActiveAb.height,
-    scene.unit ?? 'px',
-    scene.dpi
-  )}`;
 
   const sidePanelSurfaceCls =
     'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]';
@@ -624,12 +719,17 @@ export function App() {
         <TopBar
           documentName={scene.name}
           isDirty={isDirty}
+          documentTabs={documentTabs}
+          activeTabId={activeTabId}
+          onSelectTab={handleSelectTab}
+          onCloseTab={handleCloseTab}
+          onNewTab={handleNewTab}
           canUndo={canUndo}
           canRedo={canRedo}
           menuState={menuState}
           menuActions={{
             ...menuActions,
-            onOpenHome: () => guardUnsaved(() => modals.openHomeSection('home')),
+            onOpenHome: () => modals.openHomeSection('home'),
             onLockedFeature: modals.setLockedFeatureName,
           }}
           onRenameDocument={(name) => updateArtboard({ name })}
@@ -676,24 +776,6 @@ export function App() {
             modals.setShowInspector(true);
             modals.setPanelsCollapsed(false);
           }}
-          selectedCount={selectedIds.length}
-          hasGroupSelected={hasGroupSel}
-          hasTextSelected={hasTextSel}
-          canBoolean={pathCountSel >= 2}
-          artboardSummary={topBarArtboardSummary}
-          selectedObjectName={singleSelectedLayer?.name ?? null}
-          selectedObjectType={singleSelectedLayer?.type ?? null}
-          onGroup={() => cmds.handleGroupLayers(selectedIds)}
-          onUngroup={() => cmds.handleUngroupLayers(selectedIds)}
-          onCreateClipMask={() => cmds.handleCreateClipMask(selectedIds)}
-          onConvertToOutlines={() => void cmds.handleConvertToOutlines(selectedIds)}
-          onBooleanOp={(op) => cmds.handleBooleanOp(selectedIds, op)}
-          onAlign={(mode) => alignLayers(selectedIds, mode)}
-          onTidyUp={() => tidyUpLayers(selectedIds)}
-          activeTool={activeTool}
-          smartShapePreset={smartShapeOptions.preset}
-          textToolMode={textToolMode}
-          knifeToolMode={knifeToolMode}
           panelsCollapsed={modals.panelsCollapsed}
           onTogglePanelsCollapse={modals.togglePanelsCollapse}
         />
@@ -719,41 +801,39 @@ export function App() {
             useTutorialStore.getState().closeAcademy();
             modals.setIsHomeOpen(false);
           }}
-          onCreateDocument={(opts) =>
-            guardUnsaved(() => cmds.handleCreateDocument(opts))
-          }
+          onCreateDocument={(opts) => cmds.handleCreateDocument(opts)}
           onOpenProject={fileHandlers.requestOpenProject}
           onOpenRecentProject={fileHandlers.handleOpenRecentProject}
-          onRestoreDraft={(draftScene) =>
-            guardUnsaved(() => cmds.handleRestoreDraft(draftScene))
-          }
+          onRestoreDraft={(draftScene) => cmds.handleRestoreDraft(draftScene)}
           onOpenTutorial={edu.openTutorial}
           onStartLiveTutorialStep={edu.handleStartLiveTutorialStep}
           onLockedFeature={modals.setLockedFeatureName}
-          onOpenTask={(task: LocusTask) =>
-            guardUnsaved(() => {
-              useTutorialStore.getState().closeAcademy();
-              activateLoadedTask(task);
-              modals.setIsHomeOpen(false);
-              requestAnimationFrame(() => {
-                canvasRef.current?.fitArtboard();
-              });
-              modals.showNotice(`Задание «${task.title}» открыто`);
-            })
-          }
-          onOpenDemoScene={(demoScene: Scene) =>
-            guardUnsaved(() => {
-              useTutorialStore.getState().closeAcademy();
-              useTaskStore.getState().closeTask();
-              useReviewStore.getState().closeReview();
-              loadScene(structuredClone(demoScene));
-              modals.setIsHomeOpen(false);
-              requestAnimationFrame(() => {
-                canvasRef.current?.fitArtboard();
-              });
-              modals.showNotice(`Открыта демо-сцена «${demoScene.name}»`);
-            })
-          }
+          onOpenTask={(task: LocusTask) => {
+            useTutorialStore.getState().closeAcademy();
+            useDocumentTabsStore
+              .getState()
+              .prepareSlotForIncomingDocument(null, canvasRef.current?.getViewportCamera() ?? null);
+            activateLoadedTask(task);
+            modals.setIsHomeOpen(false);
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitArtboard();
+            });
+            modals.showNotice(`Задание «${task.title}» открыто`);
+          }}
+          onOpenDemoScene={(demoScene: Scene) => {
+            useTutorialStore.getState().closeAcademy();
+            useTaskStore.getState().closeTask();
+            useReviewStore.getState().closeReview();
+            useDocumentTabsStore
+              .getState()
+              .prepareSlotForIncomingDocument(null, canvasRef.current?.getViewportCamera() ?? null);
+            loadScene(structuredClone(demoScene));
+            modals.setIsHomeOpen(false);
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitArtboard();
+            });
+            modals.showNotice(`Открыта демо-сцена «${demoScene.name}»`);
+          }}
         />
       )}
 
@@ -795,15 +875,25 @@ export function App() {
                   : `Цвет заливки: ${hex}`
               )
             }
-            onOpenContextMenu={({ x, y, layerId }) =>
+            onOpenContextMenu={({ x, y, layerId }) => {
+              const store = useEditorStore.getState();
+              let nextLayerIds: string[] = [];
+              if (layerId) {
+                if (store.selectedIds.includes(layerId)) {
+                  nextLayerIds = store.selectedIds;
+                } else {
+                  store.setSelectedIds([layerId]);
+                  nextLayerIds = [layerId];
+                }
+              }
               modals.setContextMenu({
                 x,
                 y,
                 area: 'canvas',
-                layerIds: layerId ? [layerId] : [],
+                layerIds: nextLayerIds,
                 editableElement: null,
-              })
-            }
+              });
+            }}
           />
         </div>
 
@@ -908,6 +998,25 @@ export function App() {
             onFitArtboard={cmds.handleFitArtboard}
           />
         </div>
+
+        {/* Floating contextual selection bar (multi-selection / group / text outlines) */}
+        {!modals.presentationMode && (
+          <SelectionActionBar
+            selectedCount={selectedIds.length}
+            selectedObjectName={singleSelectedLayer?.name ?? null}
+            selectedObjectType={singleSelectedLayer?.type ?? null}
+            hasGroupSelected={hasGroupSel}
+            hasTextSelected={hasTextSel}
+            canBoolean={pathCountSel >= 2}
+            onGroup={() => cmds.handleGroupLayers(selectedIds)}
+            onUngroup={() => cmds.handleUngroupLayers(selectedIds)}
+            onCreateClipMask={() => cmds.handleCreateClipMask(selectedIds)}
+            onConvertToOutlines={() => void cmds.handleConvertToOutlines(selectedIds)}
+            onBooleanOp={(op) => cmds.handleBooleanOp(selectedIds, op)}
+            onAlign={(mode) => alignLayers(selectedIds, mode)}
+            onTidyUp={() => tidyUpLayers(selectedIds)}
+          />
+        )}
 
         {/* Drop-zone preview while dragging Toolbar toward left or right edge */}
         {docking.toolbarDrag && docking.toolbarDrag.snapTarget !== 'floating' && (

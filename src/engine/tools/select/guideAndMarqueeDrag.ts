@@ -5,13 +5,14 @@ import { useSettingsStore } from '../../../core/settings';
 import { useEditorStore } from '../../../core/store';
 import type { Guide, Point2D, Scene } from '../../../core/types';
 import { RULER_SIZE } from '../../../ui/CanvasRulers';
-import { bboxIntersects, resolveLayerWorldBBox } from '../../geometryBounds';
+import { bboxContains, bboxIntersects, resolveLayerWorldBBox } from '../../geometryBounds';
 import type { MarqueeOverlay } from '../../overlay/shared';
 import type { ToolContext, ToolPointerEvent } from '../types';
 
 export interface MarqueeDragMode {
   kind: 'marquee';
   additive: boolean;
+  intersectMode: boolean;
   rect: MarqueeOverlay;
 }
 
@@ -87,6 +88,7 @@ export function startMarqueeDrag(event: ToolPointerEvent): MarqueeDragMode {
   return {
     kind: 'marquee',
     additive: event.shiftKey,
+    intersectMode: event.altKey,
     rect: {
       x: event.point.x,
       y: event.point.y,
@@ -122,6 +124,7 @@ export function updateMarqueeDrag(
   const y = Math.min(event.startPoint.y, event.point.y);
   const width = Math.abs(event.point.x - event.startPoint.x);
   const height = Math.abs(event.point.y - event.startPoint.y);
+  drag.intersectMode = event.altKey;
   drag.rect = { x, y, width, height };
   ctx.redrawOverlay({ marquee: drag.rect });
   ctx.scope.view.update();
@@ -160,20 +163,40 @@ export function finishMarqueeDrag(
 ): void {
   const rect = drag.rect;
   const additive = drag.additive;
+  const intersectMode = drag.intersectMode;
   reset(ctx);
 
   if (rect && (rect.width > 2 || rect.height > 2)) {
     const state = useEditorStore.getState();
     const scopeLayers = getScopeLayers(state.scene.layers, state.editingGroupId);
     const scopeM = getScopeWorldMatrix(state.scene.layers, state.editingGroupId);
-    const hitIds = scopeLayers
-      .filter(
-        (layer) =>
-          layer.visible &&
-          !layer.locked &&
-          bboxIntersects(resolveLayerWorldBBox(layer, scopeM, state.scene.layers), rect)
-      )
-      .map((layer) => layer.id);
+    const candidates = scopeLayers
+      .filter((layer) => layer.visible && !layer.locked)
+      .map((layer) => ({
+        id: layer.id,
+        box: resolveLayerWorldBBox(layer, scopeM, state.scene.layers),
+      }));
+
+    // By default prefer layers fully contained in the marquee so grazing a
+    // huge background or container does not select half the canvas.
+    // Hold Alt for classic touch/intersect mode, or fall back when nothing
+    // fits completely inside the marquee.
+    let hitIds: string[];
+    if (intersectMode) {
+      hitIds = candidates
+        .filter((c) => bboxIntersects(c.box, rect))
+        .map((c) => c.id);
+    } else {
+      const contained = candidates
+        .filter((c) => bboxContains(rect, c.box))
+        .map((c) => c.id);
+      hitIds =
+        contained.length > 0
+          ? contained
+          : candidates
+              .filter((c) => bboxIntersects(c.box, rect))
+              .map((c) => c.id);
+    }
 
     if (additive) {
       const merged = new Set([...state.selectedIds, ...hitIds]);

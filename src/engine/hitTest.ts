@@ -153,9 +153,34 @@ export function findTopLayerAtPoint(
 ): Layer | null {
   const includeLocked = Boolean(opts?.includeLocked);
   const state = useEditorStore.getState();
-  const tolerance = 6 / Math.max(0.05, ctx.scope.view.zoom);
+  const zoom = Math.max(0.05, ctx.scope.view.zoom);
+  const pt = new ctx.scope.Point(point.x, point.y);
 
-  const hits = ctx.sceneLayer.hitTestAll(new ctx.scope.Point(point.x, point.y), {
+  // Exact hit first so a thin neighbor above cannot steal a direct click.
+  const exactHits = ctx.sceneLayer.hitTestAll(pt, {
+    fill: true,
+    stroke: true,
+    curves: true,
+    tolerance: 0,
+  });
+
+  for (const hit of exactHits) {
+    const id = extractLayerIdFromHit(hit.item, ctx.sceneLayer);
+    if (!id) continue;
+    const scoped = resolveScopedHitLayer(
+      state.scene.layers,
+      id,
+      state.editingGroupId,
+      predicate,
+      opts
+    );
+    if (scoped) {
+      return scoped;
+    }
+  }
+
+  const tolerance = 6 / zoom;
+  const hits = ctx.sceneLayer.hitTestAll(pt, {
     fill: true,
     stroke: true,
     curves: true,

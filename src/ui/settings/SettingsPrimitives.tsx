@@ -14,24 +14,27 @@ export function ToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-2.5 transition-colors hover:border-[var(--border-hover)]">
-      <div className="min-w-0">
-        <div className="text-[12px] font-medium text-paper-ink">{label}</div>
-        {hint && <div className="text-[11px] text-paper-muted">{hint}</div>}
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
+      className="ui-focus-ring flex min-h-[44px] w-full items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/60 px-4 py-2.5 text-left transition-colors hover:border-[var(--border-hover)] hover:bg-[var(--bg-chrome)] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <div className="min-w-0 max-w-[420px]">
+        <div className="text-[12.5px] font-medium text-paper-ink">{label}</div>
+        {hint && <div className="text-[11.5px] leading-snug text-paper-muted">{hint}</div>}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-label={label}
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => {
-          if (!disabled) onChange(!checked);
-        }}
-        className={`ui-focus-ring flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 hover:disabled:opacity-50 ${
+      <span
+        aria-hidden="true"
+        className={`flex h-5 w-9 shrink-0 items-center overflow-hidden rounded-full p-0.5 transition-colors duration-150 ${
           checked
-            ? 'bg-[var(--tool-active-bg)] hover:opacity-90'
-            : 'bg-[var(--toggle-track-off)] hover:opacity-90'
+            ? 'bg-[var(--tool-active-bg)]'
+            : 'bg-[var(--toggle-track-off)]'
         }`}
       >
         <span
@@ -41,8 +44,8 @@ export function ToggleRow({
               : 'translate-x-0 bg-[var(--toggle-knob-off)] ring-1 ring-black/15'
           }`}
         />
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }
 

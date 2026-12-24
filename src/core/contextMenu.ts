@@ -183,8 +183,8 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
             : []),
       { id: 'bringForward', label: 'Переместить вперёд', separatorBefore: true },
       { id: 'sendBackward', label: 'Переместить назад' },
-      { id: 'recolor', label: 'Перекрасить…', separatorBefore: true },
-      { id: 'exportSelection', label: 'Экспорт выделенного…' },
+      { id: 'recolor', label: 'Перекрасить макет…', separatorBefore: true },
+      { id: 'exportSelection', label: 'Экспорт выделенного (PNG/JPG/WebP)…' },
       ...(target.aiDisabled
         ? []
         : [
@@ -200,10 +200,10 @@ export function buildContextMenuModel(target: ContextMenuTarget): ContextMenuMod
   }
 
   return [
-    { id: 'paste', label: 'Вставить' },
+    { id: 'paste', label: 'Вставить', disabled: !target.hasCopiedLayers },
     { id: 'selectAll', label: 'Выделить всё', separatorBefore: true },
     { id: 'deselect', label: 'Снять выделение' },
-    { id: 'recolor', label: 'Перекрасить артборд…', separatorBefore: true },
+    { id: 'recolor', label: 'Перекрасить макет…', separatorBefore: true },
   ];
 }
 

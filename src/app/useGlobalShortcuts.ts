@@ -148,6 +148,9 @@ export interface UseGlobalShortcutsOptions {
   openVectorExport: () => void;
   requestNewProject: () => void;
   requestOpenProject: () => void;
+  onNewTab?: () => void;
+  onCloseActiveTab?: () => void;
+  onCycleTab?: (delta: -1 | 1) => void;
   handleSaveProject: () => Promise<void> | void;
   handlePasteFromClipboard?: (inPlace?: boolean) => Promise<void> | void;
   scheduleNativePasteFallback?: () => void;
@@ -219,6 +222,9 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions) {
         openVectorExport,
         requestNewProject,
         requestOpenProject,
+        onNewTab,
+        onCloseActiveTab,
+        onCycleTab,
         handleSaveProject,
         handlePasteFromClipboard,
         scheduleNativePasteFallback,
@@ -335,6 +341,21 @@ export function useGlobalShortcuts(options: UseGlobalShortcutsOptions) {
         if (!event.shiftKey && event.code === 'KeyN') {
           event.preventDefault();
           requestNewProject();
+          return;
+        }
+        if (!event.shiftKey && !event.altKey && event.code === 'KeyT' && onNewTab) {
+          event.preventDefault();
+          onNewTab();
+          return;
+        }
+        if (!event.shiftKey && !event.altKey && event.code === 'KeyW' && onCloseActiveTab) {
+          event.preventDefault();
+          onCloseActiveTab();
+          return;
+        }
+        if (!event.altKey && event.key === 'Tab' && onCycleTab) {
+          event.preventDefault();
+          onCycleTab(event.shiftKey ? -1 : 1);
           return;
         }
         if (!editable && !event.shiftKey && event.code === 'KeyA') {

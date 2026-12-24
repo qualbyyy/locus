@@ -32,6 +32,8 @@ export interface PaperCanvasHandle {
   resetZoom100: () => void;
   zoomIn: () => void;
   zoomOut: () => void;
+  getViewportCamera: () => { zoom: number; centerX: number; centerY: number } | null;
+  setViewportCamera: (camera: { zoom: number; centerX: number; centerY: number }) => void;
   finishActiveTool: () => boolean;
   cancelActiveTool: () => boolean;
   startTextEditing: (layerId: string, selectAll?: boolean) => void;
@@ -157,6 +159,8 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         resetZoom100: viewport.resetZoom100,
         zoomIn: viewport.zoomIn,
         zoomOut: viewport.zoomOut,
+        getViewportCamera: viewport.getViewportCamera,
+        setViewportCamera: viewport.setViewportCamera,
         finishActiveTool: pointer.finishActiveTool,
         cancelActiveTool: pointer.cancelActiveTool,
         startTextEditing: inlineText.startTextEditing,
@@ -172,6 +176,8 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         viewport.resetZoom100,
         viewport.zoomIn,
         viewport.zoomOut,
+        viewport.getViewportCamera,
+        viewport.setViewportCamera,
         viewport.zoomToSelection,
       ]
     );
@@ -259,6 +265,8 @@ export const PaperCanvas = forwardRef<PaperCanvasHandle, PaperCanvasProps>(
         />
         <InlineTextEditor
           scope={rigState.rigRef.current?.scope ?? null}
+          sceneLayer={rigState.rigRef.current?.sceneLayer ?? null}
+          overlayLayer={rigState.rigRef.current?.overlayLayer ?? null}
           scene={scene}
           editingText={inlineText.editingText}
           setEditingText={inlineText.setEditingText}

@@ -98,7 +98,7 @@ export interface MenuBarActions {
   onSelectAll: () => void;
   onDeselect: () => void;
   onInvertSelection: () => void;
-  onSelectSimilar: (criterion: 'fill' | 'stroke' | 'type') => void;
+  onSelectSimilar: (criterion: 'fill' | 'stroke' | 'type' | 'font') => void;
   onOpenEffect: (target: EffectTarget) => void;
   onClearEffects: () => void;
   onZoomIn: () => void;
@@ -551,6 +551,7 @@ export function MenuBar({
             submenu: [
               { label: 'С тем же цветом заливки', onClick: () => actions.onSelectSimilar('fill') },
               { label: 'С тем же цветом обводки', onClick: () => actions.onSelectSimilar('stroke') },
+              { label: 'С тем же шрифтом', onClick: () => actions.onSelectSimilar('font') },
               { label: 'Того же типа слоя', onClick: () => actions.onSelectSimilar('type') },
             ],
           },

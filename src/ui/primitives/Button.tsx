@@ -31,7 +31,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       type={type}
-      className={`ui-focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition-colors disabled:pointer-events-none disabled:opacity-40 ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`ui-focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--ui-radius-sm)] transition-colors disabled:pointer-events-none disabled:opacity-40 ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`}
       {...props}
     />
   );

@@ -17,17 +17,21 @@ export function rgbToHex(r: number, g: number, b: number): string {
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
 }
 
-function sampleCanvasPixelHex(ctx: ToolContext, point: Point2D): string | null {
-  const canvas = ctx.scope.view.element as HTMLCanvasElement | null | undefined;
+export function sampleCanvasPixelHex(
+  scope: paper.PaperScope,
+  overlayLayer: paper.Layer | null | undefined,
+  point: Point2D
+): string | null {
+  const canvas = scope.view.element as HTMLCanvasElement | null | undefined;
   if (!canvas) return null;
 
-  const prevOverlayVisible = ctx.overlayLayer.visible;
+  const prevOverlayVisible = overlayLayer ? overlayLayer.visible : false;
   try {
-    if (prevOverlayVisible) {
-      ctx.overlayLayer.visible = false;
-      ctx.scope.view.update();
+    if (overlayLayer && prevOverlayVisible) {
+      overlayLayer.visible = false;
+      scope.view.update();
     }
-    const viewPt = ctx.scope.view.projectToView(new ctx.scope.Point(point.x, point.y));
+    const viewPt = scope.view.projectToView(new scope.Point(point.x, point.y));
     const rect = canvas.getBoundingClientRect();
     const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
     const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
@@ -44,11 +48,52 @@ function sampleCanvasPixelHex(ctx: ToolContext, point: Point2D): string | null {
   } catch {
     return null;
   } finally {
-    if (prevOverlayVisible) {
-      ctx.overlayLayer.visible = true;
-      ctx.scope.view.update();
+    if (overlayLayer && prevOverlayVisible) {
+      overlayLayer.visible = true;
+      scope.view.update();
     }
   }
+}
+
+export function sampleColorAtWorldPoint(
+  ctx: Pick<ToolContext, 'scope' | 'sceneLayer'> & {
+    overlayLayer?: paper.Layer | null;
+  },
+  point: Point2D,
+  opts?: { preferStroke?: boolean }
+): string | null {
+  const state = useEditorStore.getState();
+  const hitLayer = findTopLayerAtPoint(ctx as ToolContext, point, undefined, {
+    includeLocked: true,
+    deep: true,
+  });
+
+  let sampled: string | null = null;
+  if (hitLayer && (hitLayer.type === 'path' || hitLayer.type === 'text')) {
+    const preferredPaint = opts?.preferStroke
+      ? hitLayer.stroke?.color ?? hitLayer.fill
+      : hitLayer.fill ?? hitLayer.stroke?.color ?? null;
+    if (typeof preferredPaint === 'string') {
+      sampled = preferredPaint;
+    } else if (preferredPaint) {
+      sampled =
+        sampleCanvasPixelHex(ctx.scope, ctx.overlayLayer, point) ??
+        getPrimaryColor(preferredPaint);
+    }
+  }
+
+  if (!sampled) {
+    sampled = sampleCanvasPixelHex(ctx.scope, ctx.overlayLayer, point);
+  }
+
+  if (!sampled) {
+    const ab = findArtboardAtPoint(state.scene, point);
+    if (ab) {
+      sampled = ab.background || '#ffffff';
+    }
+  }
+
+  return sampled;
 }
 
 export function createEyedropperTool(opts?: {
@@ -57,49 +102,9 @@ export function createEyedropperTool(opts?: {
   return {
     onMouseDown(event: ToolPointerEvent, ctx: ToolContext) {
       const state = useEditorStore.getState();
-      const hitLayer = findTopLayerAtPoint(ctx, event.point, undefined, {
-        includeLocked: true,
-        deep: true,
+      const sampled = sampleColorAtWorldPoint(ctx, event.point, {
+        preferStroke: event.altKey || event.shiftKey,
       });
-
-      let sampled: string | null = null;
-      if (hitLayer) {
-        if (hitLayer.type === 'path') {
-          const preferredPaint = event.altKey || event.shiftKey
-            ? hitLayer.stroke?.color ?? hitLayer.fill
-            : hitLayer.fill ?? hitLayer.stroke?.color ?? null;
-          if (typeof preferredPaint === 'string') {
-            sampled = preferredPaint;
-          } else if (preferredPaint) {
-            sampled =
-              sampleCanvasPixelHex(ctx, event.point) ??
-              getPrimaryColor(preferredPaint);
-          }
-        } else if (hitLayer.type === 'text') {
-          const preferredPaint = event.altKey || event.shiftKey
-            ? hitLayer.stroke?.color ?? hitLayer.fill
-            : hitLayer.fill ?? hitLayer.stroke?.color ?? null;
-          if (typeof preferredPaint === 'string') {
-            sampled = preferredPaint;
-          } else if (preferredPaint) {
-            sampled =
-              sampleCanvasPixelHex(ctx, event.point) ??
-              getPrimaryColor(preferredPaint);
-          }
-        }
-      }
-
-      if (!sampled) {
-        sampled = sampleCanvasPixelHex(ctx, event.point);
-      }
-
-      if (!sampled) {
-        const ab = findArtboardAtPoint(state.scene, event.point);
-        if (ab) {
-          sampled = ab.background || '#ffffff';
-        }
-      }
-
       if (!sampled) return;
 
       const unlockedSelected = state.selectedIds

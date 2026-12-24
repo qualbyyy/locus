@@ -3,6 +3,7 @@ import { saveProjectDialog } from '../core/documentFile';
 import { resolvePerformanceConfig } from '../core/performance';
 import { clearSceneDraft, saveSceneDraft, useSettingsStore } from '../core/settings';
 import { useEditorStore } from '../core/store';
+import { useDocumentTabsStore } from '../core/documentTabs';
 import type { Scene } from '../core/types';
 import { useReviewStore } from '../education/reviewStore';
 import { isTauri } from '../platform/io';
@@ -150,15 +151,19 @@ export function useAutosaveGuard({
     };
   }, []);
 
+  const hasAnyDirtyTab = useDocumentTabsStore((s) =>
+    s.tabs.some((tab) => (tab.id === s.activeTabId ? isDirty : tab.isDirty))
+  );
+
   useEffect(() => {
-    if (isTauri() || (!isDirty && !isReviewDirty)) return;
+    if (isTauri() || (!hasAnyDirtyTab && !isReviewDirty)) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty, isReviewDirty]);
+  }, [hasAnyDirtyTab, isReviewDirty]);
 
   const guardUnsaved = useCallback((action: () => void) => {
     const state = useEditorStore.getState();
@@ -222,8 +227,13 @@ export function useAutosaveGuard({
           const review = useReviewStore.getState();
           const hasUnsavedReview =
             review.isReviewDirty || review.batchItems.some((i) => Boolean(i.hasUnsavedChanges));
-          if (!useEditorStore.getState().isDirty && !hasUnsavedReview) return;
+          const tabsStore = useDocumentTabsStore.getState();
+          const dirtyTabId = tabsStore.getFirstDirtyTabId();
+          if (!dirtyTabId && !hasUnsavedReview) return;
           event.preventDefault();
+          if (dirtyTabId && dirtyTabId !== tabsStore.activeTabId) {
+            tabsStore.switchTab(dirtyTabId);
+          }
           pendingActionRef.current = () => {
             void win.destroy();
           };
