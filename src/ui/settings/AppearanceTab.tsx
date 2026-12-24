@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { inferImageMimeType } from '../../core/assets';
 import { useCanvasBackdropStore } from '../../core/canvasBackdrop';
 import type { AppSettings, SettingsPatch } from '../../core/settings';
@@ -146,9 +147,11 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
             <button
               type="button"
               onClick={() => updateSettings({ layersWidth: null, inspectorWidth: null })}
-              className="text-[11px] text-paper-ink underline-offset-2 hover:underline"
+              title="Сбросить ширину панелей"
+              aria-label="Сбросить ширину панелей"
+              className="ui-focus-ring flex h-6 w-6 items-center justify-center rounded-md text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
             >
-              Сбросить ширину панелей
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           )}
         </div>
@@ -161,9 +164,11 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
               <button
                 type="button"
                 onClick={() => updateSettings({ uiScale: 100 })}
-                className="text-paper-ink underline-offset-2 hover:underline"
+                title="Сбросить масштаб интерфейса (100%)"
+                aria-label="Сбросить масштаб интерфейса (100%)"
+                className="ui-focus-ring flex h-6 w-6 items-center justify-center rounded-md text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
               >
-                Сбросить (100%)
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             )}
           </div>
@@ -207,9 +212,11 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
             <button
               type="button"
               onClick={() => updateSettings({ customCanvasBg: null })}
-              className="text-[11px] text-paper-ink underline-offset-2 hover:underline"
+              title="Сбросить цвет фона к теме"
+              aria-label="Сбросить цвет фона к теме"
+              className="ui-focus-ring flex h-6 w-6 items-center justify-center rounded-md text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
             >
-              Сбросить к теме
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
           ) : (
             <button
@@ -219,7 +226,7 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
                   customCanvasBg: activeThemePreset.tokens.canvas,
                 })
               }
-              className="text-[11px] text-paper-ink underline-offset-2 hover:underline"
+              className="ui-focus-ring rounded-md px-1.5 py-0.5 text-[11px] text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
             >
               Задать свой цвет
             </button>

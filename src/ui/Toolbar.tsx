@@ -777,7 +777,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={onTogglePrintMarks}
-            title="Зоны печати и линии сгиба"
+            title="Вылеты и зоны печати"
             aria-pressed={showPrintMarks}
             className={`flex ${btnDim} items-center justify-center rounded-lg transition-colors ${
               showPrintMarks

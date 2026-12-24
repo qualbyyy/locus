@@ -171,6 +171,7 @@ export function createSelectTool(): CanvasToolController {
   let lastRedlineTarget: BBox | null = null;
   let suppressCropEnterUntil = 0;
   let pendingNarrowSelectId: string | null = null;
+  let pendingDeepSelect: { id: string; parentGroupId: string | null } | null = null;
 
   const reset = (ctx?: ToolContext) => {
     drag = null;
@@ -178,6 +179,7 @@ export function createSelectTool(): CanvasToolController {
     lastHoveredMaskId = null;
     lastRedlineTarget = null;
     pendingNarrowSelectId = null;
+    pendingDeepSelect = null;
     if (ctx) {
       endDragLod(ctx);
       ctx.redrawOverlay({
@@ -447,7 +449,17 @@ export function createSelectTool(): CanvasToolController {
 
         let nextIds = state.selectedIds;
         let nextEditingGroupId = state.editingGroupId;
-        if (deepSelect && !event.shiftKey) {
+        if (deepSelect && !event.shiftKey && !selectedSet.has(hitLayer.id)) {
+          // Ctrl/Cmd + click deep-selects on mouseup; Ctrl/Cmd + drag over an
+          // unselected background starts a marquee box instead of moving it.
+          pendingDeepSelect = {
+            id: hitLayer.id,
+            parentGroupId: getParentGroupId(state.scene.layers, hitLayer.id),
+          };
+          pendingNarrowSelectId = null;
+          drag = startMarqueeDrag(event);
+          return;
+        } else if (deepSelect && !event.shiftKey) {
           nextEditingGroupId = getParentGroupId(state.scene.layers, hitLayer.id);
           if (nextEditingGroupId !== state.editingGroupId) {
             state.setEditingGroupId(nextEditingGroupId);
@@ -811,6 +823,17 @@ export function createSelectTool(): CanvasToolController {
       }
 
       if (drag.kind === 'marquee') {
+        const deep = pendingDeepSelect;
+        const rect = drag.rect;
+        if (deep && rect.width <= 2 && rect.height <= 2) {
+          reset(ctx);
+          const st = useEditorStore.getState();
+          if (deep.parentGroupId !== st.editingGroupId) {
+            st.setEditingGroupId(deep.parentGroupId);
+          }
+          st.setSelectedIds([deep.id]);
+          return;
+        }
         finishMarqueeDrag(drag, reset, ctx);
         return;
       }

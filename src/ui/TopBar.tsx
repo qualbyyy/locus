@@ -190,6 +190,7 @@ export function TopBar({
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const layoutMenuRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportBtnRef = useRef<HTMLButtonElement | null>(null);
   const desktopWindow = isTauri();
 
   const resolvedTabs: TopBarDocumentTab[] =
@@ -241,11 +242,40 @@ export function TopBar({
 
   useEffect(() => {
     if (!exportMenuOpen) return;
+    const container = exportMenuRef.current;
+    const getItems = () =>
+      container
+        ? Array.from(
+            container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+          )
+        : [];
+    const frameId = requestAnimationFrame(() => {
+      getItems()[0]?.focus();
+    });
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         setExportMenuOpen(false);
+        exportBtnRef.current?.focus();
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        const activeIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (e.key === 'Home') {
+          nextIdx = 0;
+        } else if (e.key === 'End') {
+          nextIdx = items.length - 1;
+        } else if (e.key === 'ArrowDown') {
+          nextIdx = activeIdx >= 0 ? (activeIdx + 1) % items.length : 0;
+        } else {
+          nextIdx = activeIdx > 0 ? activeIdx - 1 : items.length - 1;
+        }
+        items[nextIdx]?.focus();
       }
     };
     const handlePointerDown = (e: PointerEvent) => {
@@ -256,6 +286,7 @@ export function TopBar({
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('pointerdown', handlePointerDown, true);
     return () => {
+      cancelAnimationFrame(frameId);
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('pointerdown', handlePointerDown, true);
     };
@@ -839,6 +870,7 @@ export function TopBar({
         {onExportDocument && (
           <div ref={exportMenuRef} className="relative ml-1 flex items-center">
             <button
+              ref={exportBtnRef}
               type="button"
               data-tour="topbar.export"
               aria-haspopup="menu"

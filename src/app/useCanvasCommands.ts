@@ -271,7 +271,7 @@ export function useCanvasCommands({
   const handleTogglePrintMarks = useCallback(() => {
     const next = !useSettingsStore.getState().settings.showPrintMarks;
     updateSettings({ showPrintMarks: next });
-    showNotice(next ? 'Разметка печати показана' : 'Разметка печати скрыта');
+    showNotice(next ? 'Вылеты и зоны печати показаны' : 'Вылеты и зоны печати скрыты');
   }, [showNotice, updateSettings]);
 
   const handleToggleSnapToGuides = useCallback(() => {

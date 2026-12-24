@@ -631,7 +631,7 @@ export function MenuBar({
           { type: 'sep' },
           { label: 'Линейки', shortcut: 'Ctrl+R', checked: state.showRulers, onClick: actions.onToggleRulers },
           { label: 'Показать направляющие', checked: state.showGuides, onClick: actions.onToggleGuides },
-          { label: 'Линии вылетов и охранной зоны', checked: state.showPrintMarks, onClick: actions.onTogglePrintMarks },
+          { label: 'Вылеты и зоны печати', checked: state.showPrintMarks, onClick: actions.onTogglePrintMarks },
           { label: 'Привязка к направляющим', checked: state.snapToGuides, onClick: actions.onToggleSnapToGuides },
           { label: 'Очистить направляющие', disabled: !state.hasGuides, onClick: actions.onClearGuides },
           {
@@ -640,8 +640,8 @@ export function MenuBar({
             onClick: () => actions.onCopyGuidesToAllArtboards?.(),
           },
           { type: 'sep' },
-          { label: 'Показать сетку', checked: state.showGrid, onClick: actions.onToggleGrid },
-          { label: 'Привязка к объектам', checked: state.snapEnabled, onClick: actions.onToggleSnap },
+          { label: 'Показать сетку', shortcut: "Ctrl+'", checked: state.showGrid, onClick: actions.onToggleGrid },
+          { label: 'Привязка к объектам', shortcut: "Ctrl+Shift+'", checked: state.snapEnabled, onClick: actions.onToggleSnap },
           { label: 'Режим каркаса (Outline)', shortcut: 'Ctrl+Y', checked: state.outlineMode, onClick: actions.onToggleOutline },
           { label: 'Режим обрезки (Trim View)', shortcut: 'Shift+W', checked: Boolean(state.trimView), onClick: () => actions.onToggleTrimView?.() },
           { label: 'Режим презентации (Чистый холст)', shortcut: 'Tab', checked: Boolean(state.presentationMode), onClick: () => actions.onTogglePresentationMode?.() },
@@ -683,7 +683,7 @@ export function MenuBar({
                   },
                 ]
               : []),
-          { label: 'Проверить макет (Preflight)', onClick: actions.onRunPreflight },
+          { label: 'Проверка макета (Preflight)…', onClick: actions.onRunPreflight },
         ],
       },
       {
