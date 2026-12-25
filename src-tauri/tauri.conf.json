@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Locus",
-  "version": "27.2.1",
+  "version": "27.2.2",
   "identifier": "dev.qualbyy.locus",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost blob: data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost blob: data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {
@@ -38,6 +38,33 @@
         "name": "Locus Project",
         "description": "Locus vector graphics project",
         "mimeType": "application/vnd.locus.project",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "locus-task"
+        ],
+        "name": "Locus Task",
+        "description": "Locus classroom assignment package",
+        "mimeType": "application/vnd.locus.task",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "ai"
+        ],
+        "name": "Adobe Illustrator Document",
+        "description": "Illustrator vector document",
+        "mimeType": "application/illustrator",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "fig"
+        ],
+        "name": "Figma Document",
+        "description": "Figma design document",
+        "mimeType": "application/vnd.figma.document",
         "role": "Editor"
       }
     ],

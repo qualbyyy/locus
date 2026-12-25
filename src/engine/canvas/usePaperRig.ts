@@ -359,6 +359,7 @@ export function usePaperRig({
   const gridOpacity = useSettingsStore((s) => s.settings.gridOpacity);
   const showGuides = useSettingsStore((s) => s.settings.showGuides);
   const showPrintMarks = useSettingsStore((s) => s.settings.showPrintMarks);
+  const showHoverPreview = useSettingsStore((s) => s.settings.showHoverPreview);
   const themeId = useSettingsStore((s) => s.settings.themeId);
   const trimView = useEditorStore((s) => s.trimView);
   const croppingImageId = useEditorStore((s) => s.croppingImageId);
@@ -441,7 +442,9 @@ export function usePaperRig({
         shapeDraft: overlayExtrasRef.current.shapeDraft,
         shapeBuilder: overlayExtrasRef.current.shapeBuilder,
         freehandDraft: overlayExtrasRef.current.freehandDraft,
-        hoveredLayerId: overlayExtrasRef.current.hoveredLayerId,
+        hoveredLayerId: settings.showHoverPreview
+          ? overlayExtrasRef.current.hoveredLayerId
+          : null,
         hoveredMaskId: overlayExtrasRef.current.hoveredMaskId,
         hoveredTextPathId: overlayExtrasRef.current.hoveredTextPathId,
         editingTextCaret: overlayExtrasRef.current.editingTextCaret,
@@ -881,6 +884,7 @@ export function usePaperRig({
     showGrid,
     showGuides,
     showPrintMarks,
+    showHoverPreview,
     reviewXrayPrintZones,
     reviewXrayDpiBadges,
     reviewNotes,

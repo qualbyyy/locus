@@ -74,6 +74,7 @@ export interface ToolbarProps {
   onCreatePresetFrame?: (preset: { name: string; width: number; height: number }) => void;
   onPlaceImage: () => void;
   onOpenQrModal?: () => void;
+  onOpenIconCatalog?: (tab?: 'icons' | 'shapes') => void;
   onToggleGrid: () => void;
   onToggleSnap: () => void;
   onToggleRulers?: () => void;
@@ -215,6 +216,7 @@ export function Toolbar({
   onCreatePresetFrame,
   onPlaceImage,
   onOpenQrModal,
+  onOpenIconCatalog,
   onToggleGrid,
   onToggleSnap,
   onToggleRulers,
@@ -303,16 +305,26 @@ export function Toolbar({
             ],
           }
         : {}),
-      blob: VISIBLE_SHAPE_PRESETS.map(
-        (preset) => ({
+      blob: [
+        ...VISIBLE_SHAPE_PRESETS.map((preset) => ({
           id: `shape:${preset}`,
           label: SHAPE_PRESET_ICONS[preset].label,
           shortcut: 'B',
           Icon: SHAPE_PRESET_ICONS[preset].Icon,
           active: activeTool === 'blob' && smartShapePreset === preset,
           onSelect: () => selectShape(preset),
-        })
-      ),
+        })),
+        ...(onOpenIconCatalog
+          ? [
+              {
+                id: 'shape:more-catalog',
+                label: 'Больше фигур…',
+                Icon: Shapes,
+                onSelect: () => onOpenIconCatalog('shapes'),
+              },
+            ]
+          : []),
+      ],
       text: [
         {
           id: 'text:point',
@@ -365,6 +377,7 @@ export function Toolbar({
     knifeToolMode,
     onCreateCircleText,
     onCreatePresetFrame,
+    onOpenIconCatalog,
     onSelectKnifeMode,
     onSelectShapePreset,
     onSelectTextMode,
@@ -689,6 +702,21 @@ export function Toolbar({
             className={`relative flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
           >
             <QrCode className={iconDim} strokeWidth={1.65} />
+          </button>
+        )}
+
+        {onOpenIconCatalog && (
+          <button
+            type="button"
+            onClick={() => {
+              closeMenus();
+              onOpenIconCatalog('icons');
+            }}
+            aria-label="Иконки и фигуры"
+            title="Иконки и фигуры"
+            className={`relative flex ${btnDim} items-center justify-center rounded-lg text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink`}
+          >
+            <Shapes className={iconDim} strokeWidth={1.65} />
           </button>
         )}
 

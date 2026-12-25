@@ -20,6 +20,12 @@ import {
 } from '../../core/settings';
 import type { Scene } from '../../core/types';
 import { isTauri } from '../../platform/io';
+import {
+  clearCustomCatalog,
+  CUSTOM_CATALOG_MAX_BYTES_DESKTOP,
+  CUSTOM_CATALOG_MAX_BYTES_WEB,
+  listCustomCatalog,
+} from '../catalogs/customStore';
 import { Slider } from '../controls';
 import { NumberField } from '../InspectorControls';
 import { SettingNumberRow, ToggleRow } from './SettingsPrimitives';
@@ -44,6 +50,10 @@ export function TechTab({
   const forcedNoAi = runtimePolicy.classroomMode || !runtimePolicy.aiEnabled;
   const isAiLocked = Boolean(settings.aiLockHash);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClearCatalog, setConfirmClearCatalog] = useState(false);
+  const [clearingCatalog, setClearingCatalog] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogStats, setCatalogStats] = useState<{ count: number; bytes: number } | null>(null);
   const [lockFormOpen, setLockFormOpen] = useState(false);
   const [lockPassword, setLockPassword] = useState('');
   const [lockConfirm, setLockConfirm] = useState('');
@@ -65,6 +75,28 @@ export function TechTab({
       cancelled = true;
     };
   }, [lastAutosaveAt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listCustomCatalog()
+      .then((list) => {
+        if (!cancelled) {
+          const bytes = list.reduce((sum, item) => sum + (item.byteSize || 0), 0);
+          setCatalogStats({ count: list.length, bytes });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCatalogStats(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const maxCatalogMb = Math.round(
+    (isTauri() ? CUSTOM_CATALOG_MAX_BYTES_DESKTOP : CUSTOM_CATALOG_MAX_BYTES_WEB) /
+      (1024 * 1024)
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -109,15 +141,30 @@ export function TechTab({
               updateSettings({ performanceMode: mode });
             }}
           />
-          <div className="flex justify-between text-[10px]">
-            {PERFORMANCE_MODE_ORDER.map((mode) => {
+          <div className="relative h-4 w-full text-[10px]">
+            {PERFORMANCE_MODE_ORDER.map((mode, idx) => {
               const active = settings.performanceMode === mode;
+              const lastIdx = PERFORMANCE_MODE_ORDER.length - 1;
+              const ratio = lastIdx > 0 ? idx / lastIdx : 0;
+              const alignClass =
+                idx === 0
+                  ? 'translate-x-0 text-left'
+                  : idx === lastIdx
+                    ? '-translate-x-full text-right'
+                    : '-translate-x-1/2 text-center';
+              const leftCss =
+                idx === 0
+                  ? '0px'
+                  : idx === lastIdx
+                    ? '100%'
+                    : `calc(0.625rem + ${ratio} * (100% - 1.25rem))`;
               return (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => updateSettings({ performanceMode: mode })}
-                  className={`transition-colors ${
+                  style={{ left: leftCss }}
+                  className={`absolute top-0 whitespace-nowrap transition-colors ${alignClass} ${
                     active
                       ? 'font-medium text-paper-ink'
                       : 'text-paper-muted hover:text-paper-ink'
@@ -394,6 +441,83 @@ export function TechTab({
           />
         </div>
       )}
+
+      <div>
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+          Каталог иконок
+        </div>
+        <div className="flex flex-col gap-2">
+          <ToggleRow
+            label="Онлайн-каталог Iconify"
+            hint="Открывает поиск по 200 000+ иконок. Отключите для полной работы без сети"
+            checked={settings.onlineIconsEnabled}
+            onChange={(onlineIconsEnabled) => updateSettings({ onlineIconsEnabled })}
+          />
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-chrome)]/75 px-3.5 py-2.5">
+            <div className="text-[11px] text-paper-muted tabular-nums">
+              {catalogStats
+                ? `Библиотека "Мои": ${catalogStats.count} шт. · ${(catalogStats.bytes / (1024 * 1024)).toFixed(1)} из ${maxCatalogMb} МБ`
+                : 'Локальная библиотека "Мои" недоступна'}
+            </div>
+            {catalogStats && catalogStats.count > 0 && (
+              confirmClearCatalog ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={clearingCatalog}
+                    onClick={() => {
+                      setConfirmClearCatalog(false);
+                      setCatalogError(null);
+                    }}
+                    className="h-7 rounded-lg border border-paper-border bg-paper-bg px-2.5 text-[11px] text-paper-ink hover:bg-paper-hover disabled:opacity-50"
+                  >
+                    Нет
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearingCatalog}
+                    onClick={() => {
+                      if (clearingCatalog) return;
+                      setClearingCatalog(true);
+                      setCatalogError(null);
+                      void clearCustomCatalog()
+                        .then(() => {
+                          setCatalogStats({ count: 0, bytes: 0 });
+                          setConfirmClearCatalog(false);
+                        })
+                        .catch((err) => {
+                          setCatalogError(
+                            err instanceof Error ? err.message : 'Не удалось очистить библиотеку'
+                          );
+                        })
+                        .finally(() => {
+                          setClearingCatalog(false);
+                        });
+                    }}
+                    className="h-7 rounded-lg bg-paper-danger px-2.5 text-[11px] font-medium text-white hover:bg-paper-danger/90 disabled:opacity-50"
+                  >
+                    {clearingCatalog ? 'Очищаю...' : 'Очистить'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogError(null);
+                    setConfirmClearCatalog(true);
+                  }}
+                  className="h-7 shrink-0 rounded-lg border border-paper-border bg-paper-panel px-2.5 text-[11px] font-medium text-paper-ink hover:bg-paper-hover"
+                >
+                  Очистить
+                </button>
+              )
+            )}
+          </div>
+          {catalogError && (
+            <div className="px-1 text-[11px] text-paper-danger">{catalogError}</div>
+          )}
+        </div>
+      </div>
 
       <div>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-paper-muted">

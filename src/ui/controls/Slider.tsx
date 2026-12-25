@@ -234,25 +234,30 @@ export function Slider({
     >
       <div
         ref={trackRef}
-        className={`relative w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-seg-track)] transition-colors group-hover/slider:border-[var(--border-hover)] ${trackHeightClass}`}
+        className={`relative w-full overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-field)] transition-colors group-hover/slider:border-[var(--border-hover)] ${trackHeightClass}`}
       >
         <div
-          className={`absolute inset-y-0 left-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ${
+          className={`absolute inset-y-0 left-0 rounded-full ${
             dragging
-              ? 'bg-paper-ink/35'
-              : 'slider-fill-animated bg-paper-ink/25 group-hover/slider:bg-paper-ink/30'
+              ? 'bg-paper-ink/28'
+              : 'slider-fill-animated bg-paper-ink/18 group-hover/slider:bg-paper-ink/24'
           }`}
           style={{ width: fillWidth }}
         />
         {resolvedTicks?.map((tick) => {
           const tickRatio = Math.min(1, Math.max(0, (tick - min) / (safeMax - min)));
+          const underThumb = Math.abs(tickRatio - ratio) < 0.04;
           const active = tick <= clamped + 1e-6;
           return (
             <span
               key={tick}
               aria-hidden="true"
               className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 ${dotSizeClass} ${
-                active ? 'bg-paper-ink/55' : 'bg-paper-muted/45'
+                underThumb
+                  ? 'opacity-0'
+                  : active
+                    ? 'bg-paper-ink/45'
+                    : 'bg-paper-muted/40'
               }`}
               style={{
                 left: `calc(${thumbHalfCss} + ${tickRatio} * (100% - ${thumbCss}))`,
@@ -271,10 +276,10 @@ export function Slider({
         </div>
       )}
       <div
-        className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tool-active-bg)] ring-1 ring-black/15 ${thumbSizeClass} ${
+        className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tool-active-bg)] border border-black/15 ${thumbSizeClass} ${
           dragging
-            ? 'slider-thumb-base scale-[1.16] shadow-[0_2px_8px_rgba(0,0,0,0.55)] ring-2 ring-paper-accent/40'
-            : 'slider-thumb-animated shadow-[0_1px_4px_rgba(0,0,0,0.45)] group-hover/slider:scale-110'
+            ? 'slider-thumb-base scale-[1.12] shadow-[0_2px_6px_rgba(0,0,0,0.45)] ring-2 ring-paper-accent/40'
+            : 'slider-thumb-animated shadow-[0_1px_3px_rgba(0,0,0,0.35)] group-hover/slider:scale-105'
         }`}
         style={{ left: thumbLeft }}
       />

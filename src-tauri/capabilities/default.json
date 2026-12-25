@@ -31,6 +31,10 @@
       "allow": [{ "path": "$APPCONFIG/**" }, { "path": "**" }]
     },
     {
+      "identifier": "fs:allow-remove",
+      "allow": [{ "path": "$APPCONFIG/custom-catalog/**" }]
+    },
+    {
       "identifier": "http:default",
       "allow": [
         { "url": "https://*" },

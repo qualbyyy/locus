@@ -450,7 +450,7 @@ export function App() {
     openSnapshotsModal: () => modals.setSnapshotsOpen(true),
     openBatchExportModal: () => modals.setBatchExportOpen(true),
     openQrModal: () => modals.setQrModalOpen(true),
-    openIconCatalog: () => modals.setIconCatalogOpen(true),
+    openIconCatalog: () => modals.openIconCatalog('icons'),
     openRepeatModal: () => modals.setRepeatModalOpen(true),
     openBlendModal: () => modals.setBlendModalOpen(true),
     openPrintCalc: () => modals.setPrintCalcOpen(true),
@@ -995,6 +995,7 @@ export function App() {
             }}
             onPlaceImage={() => void fileHandlers.handlePlaceImage()}
             onOpenQrModal={() => modals.setQrModalOpen(true)}
+            onOpenIconCatalog={(tab) => modals.openIconCatalog(tab ?? 'icons')}
             onToggleGrid={cmds.handleToggleGrid}
             onToggleSnap={cmds.handleToggleSnap}
             onToggleRulers={cmds.handleToggleRulers}
@@ -1308,6 +1309,7 @@ export function App() {
         setQrModalOpen={modals.setQrModalOpen}
         iconCatalogOpen={modals.iconCatalogOpen}
         setIconCatalogOpen={modals.setIconCatalogOpen}
+        iconCatalogTab={modals.iconCatalogTab}
         repeatModalOpen={modals.repeatModalOpen}
         setRepeatModalOpen={modals.setRepeatModalOpen}
         blendModalOpen={modals.blendModalOpen}

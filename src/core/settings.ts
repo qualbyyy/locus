@@ -69,6 +69,7 @@ export interface AppSettings {
   showRulers: boolean;
   showGuides: boolean;
   showPrintMarks: boolean;
+  showHoverPreview: boolean;
   areaTextPlaceholder: boolean;
   snapToGuides: boolean;
   snapToGrid: boolean;
@@ -83,6 +84,7 @@ export interface AppSettings {
   wheelZoomSpeed: number;
   performanceMode: PerformanceMode;
   showPerfStats: boolean;
+  onlineIconsEnabled: boolean;
   hideAi: boolean;
   aiLockHash: string | null;
   customShortcuts: Record<string, string>;
@@ -121,6 +123,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showRulers: false,
   showGuides: true,
   showPrintMarks: true,
+  showHoverPreview: true,
   areaTextPlaceholder: true,
   snapToGuides: true,
   snapToGrid: false,
@@ -135,6 +138,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wheelZoomSpeed: 1,
   performanceMode: 'auto',
   showPerfStats: false,
+  onlineIconsEnabled: true,
   hideAi: false,
   aiLockHash: null,
   customShortcuts: {},
@@ -262,6 +266,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     showRulers: readBool(src.showRulers, DEFAULT_SETTINGS.showRulers),
     showGuides: readBool(src.showGuides, DEFAULT_SETTINGS.showGuides),
     showPrintMarks: readBool(src.showPrintMarks, DEFAULT_SETTINGS.showPrintMarks),
+    showHoverPreview: readBool(
+      src.showHoverPreview,
+      DEFAULT_SETTINGS.showHoverPreview
+    ),
     areaTextPlaceholder:
       typeof src.areaTextPlaceholder === 'boolean'
         ? src.areaTextPlaceholder
@@ -298,6 +306,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     ),
     performanceMode: normalizePerformanceMode(src.performanceMode),
     showPerfStats: readBool(src.showPerfStats, DEFAULT_SETTINGS.showPerfStats),
+    onlineIconsEnabled: readBool(
+      src.onlineIconsEnabled,
+      DEFAULT_SETTINGS.onlineIconsEnabled
+    ),
     hideAi: aiLockHash ? true : readBool(src.hideAi, DEFAULT_SETTINGS.hideAi),
     aiLockHash,
     customShortcuts,

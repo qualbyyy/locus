@@ -184,6 +184,7 @@ export interface AppModalsHostProps {
   setQrModalOpen: (open: boolean) => void;
   iconCatalogOpen: boolean;
   setIconCatalogOpen: (open: boolean) => void;
+  iconCatalogTab?: 'icons' | 'shapes';
   repeatModalOpen: boolean;
   setRepeatModalOpen: (open: boolean) => void;
   blendModalOpen: boolean;
@@ -276,6 +277,7 @@ export function AppModalsHost({
   setQrModalOpen,
   iconCatalogOpen,
   setIconCatalogOpen,
+  iconCatalogTab = 'icons',
   repeatModalOpen,
   setRepeatModalOpen,
   blendModalOpen,
@@ -583,8 +585,10 @@ export function AppModalsHost({
       {iconCatalogOpen && (
         <Suspense fallback={null}>
           <IconCatalogModal
+            initialTab={iconCatalogTab}
             onClose={() => setIconCatalogOpen(false)}
-            onNotice={(msg) => {
+            onNotice={showNotice}
+            onInserted={(msg) => {
               setActiveTool('select');
               showNotice(msg);
             }}

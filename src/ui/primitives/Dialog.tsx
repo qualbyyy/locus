@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -32,6 +32,7 @@ export interface DialogProps {
   busy?: boolean;
   dismissOnBackdrop?: boolean;
   dismissOnEscape?: boolean;
+  initialFocusRef?: RefObject<HTMLElement | null>;
   ariaLabel?: string;
   bodyClassName?: string;
   children: ReactNode;
@@ -49,6 +50,7 @@ export function Dialog({
   busy = false,
   dismissOnBackdrop = true,
   dismissOnEscape = true,
+  initialFocusRef,
   ariaLabel,
   bodyClassName = 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4',
   children,
@@ -68,8 +70,12 @@ export function Dialog({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = dialogRef.current;
     if (el) {
-      const firstFocusable = el.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      (firstFocusable ?? el).focus();
+      const preferred = initialFocusRef?.current;
+      const target =
+        preferred && el.contains(preferred) && !preferred.hasAttribute('disabled')
+          ? preferred
+          : el.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (target ?? el).focus();
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {

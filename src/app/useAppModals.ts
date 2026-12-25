@@ -45,6 +45,7 @@ export function useAppModals({
   const [submitWorkOpen, setSubmitWorkOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [iconCatalogOpen, setIconCatalogOpen] = useState(false);
+  const [iconCatalogTab, setIconCatalogTab] = useState<'icons' | 'shapes'>('icons');
   const [repeatModalOpen, setRepeatModalOpen] = useState(false);
   const [blendModalOpen, setBlendModalOpen] = useState(false);
   const [printCalcOpen, setPrintCalcOpen] = useState(false);
@@ -119,6 +120,11 @@ export function useAppModals({
 
   const exitPresentationMode = useCallback(() => {
     setPresentationMode(false);
+  }, []);
+
+  const openIconCatalog = useCallback((tab: 'icons' | 'shapes' = 'icons') => {
+    setIconCatalogTab(tab);
+    setIconCatalogOpen(true);
   }, []);
 
   const showNotice = useCallback((message: string) => {
@@ -306,6 +312,9 @@ export function useAppModals({
     setQrModalOpen,
     iconCatalogOpen,
     setIconCatalogOpen,
+    iconCatalogTab,
+    setIconCatalogTab,
+    openIconCatalog,
     repeatModalOpen,
     setRepeatModalOpen,
     blendModalOpen,

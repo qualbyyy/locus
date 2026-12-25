@@ -1,5 +1,8 @@
 import packageJson from '../../package.json';
+import apache20Text from '../../legal/APACHE-2.0.txt?raw';
 import eulaText from '../../legal/EULA.md?raw';
+import heroiconsMitText from '../../legal/HEROICONS-MIT.txt?raw';
+import lucideLicenseText from '../../legal/LUCIDE-ISC-MIT.txt?raw';
 import privacyText from '../../legal/PRIVACY.md?raw';
 import thirdPartyNoticesText from '../../legal/THIRD_PARTY_NOTICES.md?raw';
 import licenseText from '../../LICENSE?raw';
@@ -58,8 +61,30 @@ export const APP_INFO: AppInfo = {
   documentation: `${repositoryUrl}#readme`,
   repository: repositoryUrl,
   issues: `${repositoryUrl}/issues`,
-  thirdParty: 'React, Paper.js, Zustand, Tauri и другие компоненты с открытым исходным кодом.',
+  thirdParty: 'React, Paper.js, Zustand, Tauri, Lucide Icons, Heroicons, Material 3 Expressive Shapes и другие компоненты с открытым исходным кодом.',
 };
+
+const bundledThirdPartyNotices = [
+  thirdPartyNoticesText.trim(),
+  '',
+  '---',
+  '',
+  '## Полный текст: Lucide Icons (ISC) и Feather (MIT)',
+  '',
+  lucideLicenseText.trim(),
+  '',
+  '---',
+  '',
+  '## Полный текст: Heroicons 24/solid (MIT)',
+  '',
+  heroiconsMitText.trim(),
+  '',
+  '---',
+  '',
+  '## Полный текст: Material 3 Expressive Shapes (Apache License 2.0)',
+  '',
+  apache20Text.trim(),
+].join('\n');
 
 export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
@@ -84,7 +109,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
     id: 'third-party',
     title: 'Компоненты Open-Source',
     subtitle: 'Библиотеки и лицензии',
-    content: thirdPartyNoticesText,
+    content: bundledThirdPartyNotices,
   },
 ];
 

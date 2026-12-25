@@ -138,6 +138,45 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
         </div>
       </div>
 
+      <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
+            Панель инструментов
+          </span>
+          {settings.toolbarPosition !== 'left' && (
+            <button
+              type="button"
+              onClick={() => updateSettings({ toolbarPosition: 'left' })}
+              title="Вернуть панель инструментов влево"
+              aria-label="Вернуть панель инструментов влево"
+              className="ui-focus-ring flex h-6 w-6 items-center justify-center rounded-md text-paper-muted transition-colors hover:bg-ui-control hover:text-paper-ink"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+        <div className="ui-seg-track grid grid-cols-3 gap-1 rounded-lg p-0.5">
+          {([
+            { id: 'left' as const, label: 'Слева' },
+            { id: 'right' as const, label: 'Справа' },
+            { id: 'floating' as const, label: 'Плавающая' },
+          ]).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => updateSettings({ toolbarPosition: opt.id })}
+              className={`rounded-md px-2.5 py-1.5 text-[12px] transition-colors ${
+                settings.toolbarPosition === opt.id
+                  ? 'ui-seg-active font-medium'
+                  : 'text-paper-muted hover:text-paper-ink'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-3.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-paper-muted">
@@ -186,10 +225,17 @@ export function AppearanceTab({ settings, updateSettings }: AppearanceTabProps) 
               updateSettings({ uiScale });
             }}
           />
-          <div className="flex justify-between text-[10px] text-paper-muted tabular-nums">
-            <span>{UI_SCALE_MIN}%</span>
-            <span>{UI_SCALE_DEFAULT}%</span>
-            <span>{UI_SCALE_MAX}%</span>
+          <div className="relative h-4 w-full text-[10px] text-paper-muted tabular-nums">
+            <span className="absolute top-0 left-0">{UI_SCALE_MIN}%</span>
+            <span
+              className="absolute top-0 -translate-x-1/2"
+              style={{
+                left: `calc(0.625rem + ${(UI_SCALE_DEFAULT - UI_SCALE_MIN) / (UI_SCALE_MAX - UI_SCALE_MIN)} * (100% - 1.25rem))`,
+              }}
+            >
+              {UI_SCALE_DEFAULT}%
+            </span>
+            <span className="absolute top-0 right-0">{UI_SCALE_MAX}%</span>
           </div>
         </div>
       </div>

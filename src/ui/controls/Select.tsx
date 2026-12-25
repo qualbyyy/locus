@@ -21,6 +21,7 @@ export function Select({
   className = '',
   ariaLabel,
   disabled,
+  size = 'sm',
   onHoverOption,
 }: {
   value: string;
@@ -29,6 +30,7 @@ export function Select({
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  size?: 'sm' | 'md';
   onHoverOption?: (value: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -205,7 +207,11 @@ export function Select({
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
-        className="flex h-7 w-full items-center justify-between gap-2 rounded-lg border border-transparent bg-ui-control px-2.5 text-left text-[12px] text-paper-ink transition-colors hover:bg-paper-hover focus:border-paper-accent focus:outline-none disabled:cursor-default disabled:opacity-50"
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-ui-control text-left text-paper-ink transition-colors hover:bg-paper-hover focus:border-paper-accent focus:outline-none disabled:cursor-default disabled:opacity-50 ${
+          size === 'md'
+            ? 'h-9 border-paper-border px-3 text-[13px]'
+            : 'h-7 border-transparent px-2.5 text-[12px]'
+        }`}
       >
         <span className="truncate">{selected?.label ?? '—'}</span>
         <ChevronDown

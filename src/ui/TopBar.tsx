@@ -5,13 +5,13 @@ import {
   Copy,
   Download,
   FileArchive,
-  FileCode2,
   FileImage,
   GraduationCap,
   Lock,
   Minus,
   Monitor,
   PanelLeft,
+  PenTool,
   Plus,
   Printer,
   Redo2,
@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Spline,
   Square,
   Undo2,
   X,
@@ -438,7 +439,7 @@ export function TopBar({
                     className="h-6 min-w-0 flex-1 rounded-md border border-paper-accent bg-ui-control px-1.5 text-[12px] font-medium text-paper-ink outline-none"
                   />
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-left">
+                  <span className="min-w-0 flex-1 truncate pb-[1px] text-left leading-none">
                     {tab.name}
                   </span>
                 )}
@@ -917,7 +918,7 @@ export function TopBar({
                       }}
                       className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
                     >
-                      <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                      <Spline className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
                       <span className="flex-1 truncate">Выделенное в SVG…</span>
                     </button>
                     <button
@@ -995,7 +996,7 @@ export function TopBar({
                   }}
                   className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
                 >
-                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <Spline className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
                   <span className="flex-1 truncate">Вектор SVG (.svg)…</span>
                 </button>
                 <button
@@ -1015,7 +1016,22 @@ export function TopBar({
                   }}
                   className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
                 >
-                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0 text-paper-muted"
+                  >
+                    <path d="M5 5.5A3.5 3.5 0 0 1 8.5 2H12v7H8.5A3.5 3.5 0 0 1 5 5.5Z" />
+                    <path d="M12 2h3.5a3.5 3.5 0 1 1 0 7H12V2Z" />
+                    <path d="M12 12.5a3.5 3.5 0 1 1 7 0 3.5 3.5 0 1 1-7 0Z" />
+                    <path d="M5 19.5A3.5 3.5 0 0 1 8.5 16H12v3.5a3.5 3.5 0 1 1-7 0Z" />
+                    <path d="M5 12.5A3.5 3.5 0 0 1 8.5 9H12v7H8.5A3.5 3.5 0 0 1 5 12.5Z" />
+                  </svg>
                   <span className="flex-1 truncate">Figma (.fig)…</span>
                   {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
                 </button>
@@ -1053,7 +1069,7 @@ export function TopBar({
                   }}
                   className="ui-focus-ring flex h-[30px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-paper-ink transition-colors hover:bg-ui-control"
                 >
-                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
+                  <PenTool className="h-3.5 w-3.5 shrink-0 text-paper-muted" strokeWidth={1.75} />
                   <span className="flex-1 truncate">Adobe Illustrator (.ai)…</span>
                   {!desktopWindow && <Lock className="h-3 w-3 shrink-0 text-paper-muted" />}
                 </button>
